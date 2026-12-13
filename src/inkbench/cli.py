@@ -48,6 +48,11 @@ def main():
     parser.add_argument("--limit", type=int)
     parser.add_argument("--out", type=Path)
     parser.add_argument("--profile", type=Path)
+    parser.add_argument(
+        "--direct",
+        action="store_true",
+        help="Generate only. Prefill the answer header to start directly in the text channel.",
+    )
     parser.add_argument("--routes", action="store_true")
     parser.add_argument("--cold", action="store_true")
     parser.add_argument("--seconds", type=int, default=1200)
@@ -57,6 +62,8 @@ def main():
     parser.add_argument("--port", type=int, default=8787)
     a = parser.parse_args()
     cmd = a.command
+    if a.direct and (cmd != "generate" or a.contexts):
+        parser.error("--direct requires generate without --context")
     if cmd == "pilot":
         from .pilot import pilot
 
@@ -151,6 +158,8 @@ def main():
     )
     a.out.parent.mkdir(parents=True, exist_ok=True)
     profile = json.loads(a.profile.read_text()) if a.profile else None
+    if cmd == "generate" and sys.stderr.isatty():
+        print("Loading Inkling…", file=sys.stderr)
     engine = Engine(a.drafter, a.chunk, stock_head=a.stock_head)
     if cmd == "probes":
         from .diagnostics import probes
@@ -167,14 +176,38 @@ def main():
         if not all(r["passed"] for r in checks):
             raise SystemExit(1)
     if cmd == "generate":
+        if sys.stderr.isatty():
+            print("Generating…", file=sys.stderr)
         with a.out.open("w") as f:
             r = engine.run(
-                a.prompt, a.mode, a.contexts[0], a.tokens, profile, events=f, echo=True
+                a.prompt,
+                a.mode,
+                a.contexts[0],
+                a.tokens,
+                profile,
+                events=f,
+                echo=True,
+                direct=a.direct,
             )
+        if r["stop"] == "limit":
+            print(
+                f"Reached --tokens {a.tokens}. The answer may be incomplete.",
+                file=sys.stderr,
+            )
+        if not r["answer_tokens"]:
+            print(
+                "No answer text yet. Increase --tokens or try --direct.",
+                file=sys.stderr,
+            )
+        first = r["first_answer_s"]
+        visible = f", first answer {first:.2f}s" if first is not None else ""
         print(
-            f"Interactive {r['tps']:.2f} tok/s, TTFT {r['ttft_s']:.2f}s. {a.out}",
+            f"Interactive {r['tps']:.2f} tok/s, TTFT {r['ttft_s']:.2f}s{visible}. "
+            f"{r['answer_tokens']} answer tokens / {len(r['ids'])} total. {a.out}",
             file=sys.stderr,
         )
+        if r["issues"]:
+            print("Timing warning – " + ", ".join(r["issues"]), file=sys.stderr)
     if cmd in ("feasibility", "soak", "profile"):
         if cmd == "profile":
             engine.run(a.prompt, a.mode, a.contexts[0], a.tokens, profile)

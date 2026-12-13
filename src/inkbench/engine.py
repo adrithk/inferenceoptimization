@@ -10,6 +10,7 @@ import time
 
 from . import LOCAL, ROOT, host, policy
 from .analysis import mismatch
+from .display import Answer, answer_prefix, stop_reason
 from .prompts import prompt_ids
 
 ALLOCATOR_CACHE_BYTES = 64 * 1024**2
@@ -202,6 +203,7 @@ class Engine:
         diagnostic=False,
         events=None,
         echo=False,
+        direct=False,
         route=False,
         synthetic=None,
     ):
@@ -210,7 +212,13 @@ class Engine:
         if n < 1:
             raise ValueError("max tokens must be positive")
         mx = self.mx
+        if direct and (not echo or ctx):
+            raise ValueError(
+                "--direct is for interactive generation without context padding"
+            )
         ids = prompt_ids(self.rt, text, ctx)
+        if direct:
+            ids = answer_prefix(ids)
         trace = (
             []
             if (diagnostic or events)
@@ -221,6 +229,8 @@ class Engine:
         log = [] if route else None
         it = self.stream(ids, n, mode, profile, trace, synthetic)
         decoder = _IncrementalDecoder(self.rt.tokenizer) if echo or events else None
+        answer = Answer(direct) if decoder else None
+        first_answer = None
         if events:
             write(
                 events,
@@ -229,6 +239,7 @@ class Engine:
                     prompt=text,
                     prompt_hash=digest(ids),
                     config=mode,
+                    direct=direct,
                     max_tokens=n,
                 ),
             )
@@ -250,8 +261,10 @@ class Engine:
                     num_first = len(chunk)
                 out.extend(chunk)
                 if decoder:
-                    delta = decoder.push([t for t in chunk if t not in self.eos])
-                    if echo:
+                    delta = decoder.push(answer.select(chunk))
+                    if delta and first_answer is None:
+                        first_answer = time.perf_counter() - t0
+                    if echo and delta:
                         print(delta, end="", flush=True)
                     if events:
                         info = trace[-1] if trace else {}
@@ -277,12 +290,26 @@ class Engine:
         elapsed = end - first
         tokens = len(out) - num_first
         speed = tokens / elapsed if elapsed > 0 else 0
+        reason = stop_reason(out, self.eos, n)
         if decoder:
             tail = decoder.finalize()
+            if tail and first_answer is None:
+                first_answer = end - t0
             if echo:
                 print(tail)
             if events:
-                write(events, dict(type="end", t=end - t0, text=tail, tps=speed))
+                write(
+                    events,
+                    dict(
+                        type="end",
+                        t=end - t0,
+                        text=tail,
+                        tps=speed,
+                        answer_tokens=answer.count,
+                        first_answer_s=first_answer,
+                        stop=reason,
+                    ),
+                )
         flags = host.issues(before, after)
         row = dict(
             machine=self.machine,
@@ -311,6 +338,10 @@ class Engine:
             valid=not flags and tokens > 0,
             diagnostic=bool(diagnostic or events or echo or route or synthetic),
         )
+        if decoder:
+            row.update(
+                answer_tokens=answer.count, first_answer_s=first_answer, stop=reason
+            )
         if diagnostic:
             row.update(rounds=trace, expert_routes=route_rows)
         if route:

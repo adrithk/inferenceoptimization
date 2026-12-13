@@ -24,6 +24,16 @@ INK_METAL_TEST=1 scripts/test.sh
 ./inkling generate --mode upstream --prompt "Explain the Euclidean algorithm."
 ```
 
+For an interactive answer on the 16 GB Air, try the following.
+
+```sh
+./inkling generate --mode linear4 --chunk 32 --direct --tokens 512 --prompt "Explain how black holes work."
+```
+
+By default the terminal displays only the answer. Thinking and formatting tokens still count toward the generation limit. The optional `--direct` flag starts the model in its answer channel. This changes the prompt and can change answer quality. It is limited to `generate` without context padding. A limit warning means the response may be incomplete.
+
+TTFT measures time from the start of inference to the first generated token, including control tokens. First answer measures time until visible text. Both exclude model loading. Interactive tok/s counts all decode tokens after the first chunk. Local event logs retain the prompt and all generated IDs, including hidden sections. Keep these files private.
+
 Use `scripts/first_light.sh` for the first bounded pilot. It checks files, tests the speculative loop, probes memory, compares outputs and records traces under `runs/`. The local wrapper uses offline mode for inference. Use `.venv/bin/python scripts/fetch.py` to resume an interrupted transfer.
 
 ## Experiments
