@@ -18,7 +18,7 @@ def main():
     )
     parser.add_argument(
         "command",
-        choices="status pilot generate verify profile probes calibrate benchmark feasibility compare replay autotune soak demo bandwidth groups packed".split(),
+        choices="status pilot generate verify profile probes calibrate benchmark feasibility compare replay autotune soak demo bandwidth groups packed shortlist".split(),
     )
     parser.add_argument(
         "--prompt",
@@ -27,11 +27,16 @@ def main():
     parser.add_argument(
         "--mode",
         default="serial",
-        help="serial, upstream, nocopy, linear2..8, skip, calibrated, adaptive",
+        help="serial, upstream, nocopy, copy8, linear2..8, skip, calibrated, adaptive",
     )
     parser.add_argument("--modes", nargs="+", default=["serial", "upstream"])
     parser.add_argument(
         "--drafter", choices=["none", "default", "specialist"], default="default"
+    )
+    parser.add_argument(
+        "--stock-head",
+        action="store_true",
+        help="Use the original lazy drafter head builder",
     )
     parser.add_argument("--chunk", type=int, default=256)
     parser.add_argument(
@@ -55,6 +60,8 @@ def main():
     if cmd == "pilot":
         from .pilot import pilot
 
+        if a.stock_head:
+            parser.error("pilot uses the tiled draft head")
         if not a.out or len(a.contexts or [128]) != 1:
             parser.error("pilot requires --out NEW_DIRECTORY and one context")
         return pilot(
@@ -96,6 +103,11 @@ def main():
                 parser.error("specify --tokens for the fixed oracle horizon")
             result = analysis.oracle(rows, a.tokens)
         dump(result)
+        return
+    if cmd == "shortlist":
+        from .shortlist import measure
+
+        dump(measure())
         return
     if cmd == "packed":
         from .packed import measure
@@ -139,7 +151,7 @@ def main():
     )
     a.out.parent.mkdir(parents=True, exist_ok=True)
     profile = json.loads(a.profile.read_text()) if a.profile else None
-    engine = Engine(a.drafter, a.chunk)
+    engine = Engine(a.drafter, a.chunk, stock_head=a.stock_head)
     if cmd == "probes":
         from .diagnostics import probes
 

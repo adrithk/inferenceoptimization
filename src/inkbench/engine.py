@@ -75,7 +75,7 @@ def routing(log):
 
 
 class Engine:
-    def __init__(self, drafter="default", prefill_chunk=256):
+    def __init__(self, drafter="default", prefill_chunk=256, stock_head=False):
         check_assets()
         if (
             os.getenv("LAMQ_GLOBAL_KV", "fp16") != "fp16"
@@ -110,12 +110,23 @@ class Engine:
         self.mx.synchronize()
         gc.collect()
         mx.clear_cache()
+        self.head_rows = None
+        if self.rt.drafter is not None and not stock_head:
+            from . import shortlist
+            from runtime_mlx.inkling.generate import _unwrap_model
+
+            self.head_rows = shortlist.ROWS
+            shortlist.build(
+                _unwrap_model(self.rt.model).lm_head, self.rt.drafter.shortlist_ids
+            )
+            mx.clear_cache()
         self.token = digest(
             [
                 self.machine,
                 drafter,
                 self.chunk,
                 ALLOCATOR_CACHE_BYTES,
+                self.head_rows,
                 {
                     k: v
                     for k, v in os.environ.items()
@@ -153,7 +164,14 @@ class Engine:
             )
         if mode == "upstream" and trace is None and synthetic is None:
             return stream_dspark(rt.model, rt.drafter, ids, **opts)
-        if mode not in ("upstream", "nocopy", "calibrated", "adaptive", "skip"):
+        if mode not in (
+            "upstream",
+            "nocopy",
+            "copy8",
+            "calibrated",
+            "adaptive",
+            "skip",
+        ):
             raise ValueError(mode)
         table = None
         if mode in ("calibrated", "adaptive"):
@@ -161,6 +179,7 @@ class Engine:
                 raise ValueError("Missing or incompatible calibration")
             table = profile["table"]
         ctl = policy.Control(table, mode in ("skip", "adaptive"), trace, synthetic)
+        ctl.copy_limit = 8 if mode == "copy8" else None
         return policy.patched()(
             _unwrap_model(rt.model),
             rt.drafter,
@@ -273,6 +292,7 @@ class Engine:
             drafter=self.drafter,
             prefill_chunk=self.chunk,
             allocator_cache_bytes=ALLOCATOR_CACHE_BYTES,
+            draft_tile_rows=self.head_rows,
             profile_hash=digest(profile) if profile else None,
             prompt_hash=digest(ids),
             context=len(ids),

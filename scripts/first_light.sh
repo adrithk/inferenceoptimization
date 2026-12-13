@@ -6,4 +6,4 @@ cd "$(dirname "$0")/.."
 export INK_METAL_TEST=1
 scripts/test.sh
 prefix="runs/pilot-$(date +%Y%m%d-%H%M%S)"
-./inkling pilot --chunk 64 --context 128 --tokens 32 --out "$prefix"
+./inkling pilot --chunk 32 --context 128 --tokens 32 --out "$prefix"

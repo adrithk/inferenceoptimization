@@ -97,6 +97,7 @@ class Control:
         self.ctx = 0
         self.bad = 0
         self.cooldown = 0
+        self.copy_limit = None
         self.probs = []
 
     def before(self, ctx):
@@ -171,6 +172,8 @@ def transform(source):
                 if copy_idx is not None:
                     copy_idx.reset_streak()
             elif is_copy_round:
+                if control.copy_limit is not None:
+                    copy_draft = copy_draft[:control.copy_limit]
                 draft_gpu""",
     )
     edit(

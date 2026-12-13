@@ -1,0 +1,73 @@
+{
+  "machine": {
+    "model": "Mac17,3",
+    "chip": "Apple M5",
+    "gpu_cores": 8,
+    "memory": "16 GB",
+    "os": "26.6.2",
+    "build": "25G83",
+    "python": "3.12.14",
+    "mlx": "0.32.5",
+    "mlx_lm": "0.32.2",
+    "runtime": "baf698cb094bc18e941d5726ae1f46e3ac9b898c",
+    "revisions": {
+      "weights": "05d55f3ca70d7a9556c9adfb2bf9492551d8f6fd",
+      "drafter": "066145afce01614b6b4b57b6eabc355a9e90b905"
+    }
+  },
+  "tile_rows": 2048,
+  "results": {
+    "default": {
+      "upstream": {
+        "hashes": {
+          "codes": "888fc161b6e91ff31a36b2e513e96da4799d0623508b2e6cbcc5c2db3e75f7d7",
+          "scales": "bdb55ef64bf25499e5abf6b726fa8406b02c6862e989d7c877e611f70ae1078f",
+          "biases": "994c65ed654d13a66a568d4c1039ee0bb247b3a955f796777ba53986adeedcc3",
+          "order": "cc851e14c31c7d86d73ec37ca334e651004d9fee1ca4118ec4a4a7b09aa09736"
+        },
+        "rows": 32768,
+        "bits": 4,
+        "extra_mlx_bytes": 1280860180,
+        "setup_s": 0.08022749999997814
+      },
+      "tiled": {
+        "hashes": {
+          "codes": "888fc161b6e91ff31a36b2e513e96da4799d0623508b2e6cbcc5c2db3e75f7d7",
+          "scales": "bdb55ef64bf25499e5abf6b726fa8406b02c6862e989d7c877e611f70ae1078f",
+          "biases": "994c65ed654d13a66a568d4c1039ee0bb247b3a955f796777ba53986adeedcc3",
+          "order": "cc851e14c31c7d86d73ec37ca334e651004d9fee1ca4118ec4a4a7b09aa09736"
+        },
+        "rows": 32768,
+        "bits": 4,
+        "extra_mlx_bytes": 86396272,
+        "setup_s": 0.18816275000006044
+      }
+    },
+    "specialist": {
+      "upstream": {
+        "hashes": {
+          "codes": "6a2c837d0988ed3cdf9fe2ff640a8c1f016a5b175ab1155a57c821e17a05a966",
+          "scales": "8670d732e9accc21fc6a3ce1b3e65e0a5530902ddb950d7df513b8c9a68e57ae",
+          "biases": "fc6e9bb10fa4e9fff7c01b4947c3faf6322fe53730486961c71f680cf30227ad",
+          "order": "ad01c800cbb8175c6fe79f05696ad03f6ec82f1f8fbc1674c2de6100b6fe2fa2"
+        },
+        "rows": 125037,
+        "bits": 4,
+        "extra_mlx_bytes": 1660305412,
+        "setup_s": 0.16449629200008076
+      },
+      "tiled": {
+        "hashes": {
+          "codes": "6a2c837d0988ed3cdf9fe2ff640a8c1f016a5b175ab1155a57c821e17a05a966",
+          "scales": "8670d732e9accc21fc6a3ce1b3e65e0a5530902ddb950d7df513b8c9a68e57ae",
+          "biases": "fc6e9bb10fa4e9fff7c01b4947c3faf6322fe53730486961c71f680cf30227ad",
+          "order": "ad01c800cbb8175c6fe79f05696ad03f6ec82f1f8fbc1674c2de6100b6fe2fa2"
+        },
+        "rows": 125037,
+        "bits": 4,
+        "extra_mlx_bytes": 324698144,
+        "setup_s": 0.13395791699997517
+      }
+    }
+  }
+}

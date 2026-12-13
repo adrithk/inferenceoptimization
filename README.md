@@ -35,9 +35,11 @@ Use `scripts/first_light.sh` for the first bounded pilot. It checks files, tests
 
 ## Results so far
 
+**Draft-head construction now needs 93% less peak additional MLX memory** for the default drafter. The [tiled builder](docs/memory.md) reduced this allocation from 1,281 MB to 86 MB. Both supported drafters produced byte-identical proposal heads.
+
 **The same 16 experts cost about 40% more when their assignments crossed a four-route boundary.** On layer 0 of the real mixed-format model, changing the split from 4/4 to 3/5 raised median gate/up projection time from 0.736 to 1.041 ms. All four dispatch geometries preserved the output bits. The best retile saved less than 1% in each test. [Experiment design and data](docs/packed.md) explain what this means for speculative decoding.
 
-Full-model throughput remains unverified. The initial 16 GB pilot encountered system paging. No speedup claim is based on those trials.
+Full-model throughput remains unverified. The [first full-model correctness check](evidence/pilot.json) found a mismatch at token 22 for default speculative decoding. Linear widths 3 and 4 matched all 32 reference tokens on this prompt. System paging disqualified pilot timings.
 
 ## Early measurements
 

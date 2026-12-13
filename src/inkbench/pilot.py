@@ -35,7 +35,7 @@ def pilot(path, drafter, chunk, context, tokens):
     path = Path(path)
     path.mkdir(parents=True, exist_ok=False)
     text = suite("dev")[0][2]
-    modes = ["serial", "upstream", "nocopy", "linear3", "linear4"]
+    modes = ["serial", "upstream", "nocopy", "copy8", "linear3", "linear4"]
     initial = host.sample()
     engine = Engine(drafter, chunk)
     loaded = host.sample()
@@ -47,6 +47,7 @@ def pilot(path, drafter, chunk, context, tokens):
         prompt_id=suite("dev")[0][0],
         max_tokens=tokens,
         prefill_chunk=chunk,
+        draft_tile_rows=engine.head_rows,
         load_swap_delta_mb=loaded["swap_mb"] - initial["swap_mb"],
         runs=[],
     )

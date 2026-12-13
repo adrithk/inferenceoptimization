@@ -1,0 +1,143 @@
+{
+  "purpose": "Correctness and memory diagnostic only",
+  "machine": {
+    "model": "Mac17,3",
+    "chip": "Apple M5",
+    "gpu_cores": 8,
+    "memory": "16 GB",
+    "os": "26.6.2",
+    "build": "25G83",
+    "python": "3.12.14",
+    "mlx": "0.32.5",
+    "mlx_lm": "0.32.2",
+    "runtime": "baf698cb094bc18e941d5726ae1f46e3ac9b898c",
+    "revisions": {
+      "weights": "05d55f3ca70d7a9556c9adfb2bf9492551d8f6fd",
+      "drafter": "066145afce01614b6b4b57b6eabc355a9e90b905"
+    }
+  },
+  "drafter": "default",
+  "context": 128,
+  "prompt_id": "code-0",
+  "max_tokens": 32,
+  "prefill_chunk": 32,
+  "draft_tile_rows": 2048,
+  "load_swap_delta_mb": 1205.6900000000005,
+  "runs": [
+    {
+      "mode": "serial",
+      "tokens": 32,
+      "ids_hash": "9708f68f8573085f74b9dae59f29af0ea4ce26271a6dd17198813b55e9dd0973",
+      "first_difference": null,
+      "peak_mlx_mb": 9298.1,
+      "vm_delta": {
+        "pageouts": 0,
+        "swapouts": 16680,
+        "swapins": 60292,
+        "swap_mb": -691.4300000000003
+      },
+      "issues": [
+        "swapouts",
+        "paging"
+      ]
+    },
+    {
+      "mode": "upstream",
+      "tokens": 32,
+      "ids_hash": "2de4ccb6bb8120580757ac8be368b263ff51c6e45787fca9e3b04c8297435a0a",
+      "first_difference": 21,
+      "peak_mlx_mb": 9302.8,
+      "vm_delta": {
+        "pageouts": 0,
+        "swapouts": 0,
+        "swapins": 31,
+        "swap_mb": 0.0
+      },
+      "issues": []
+    },
+    {
+      "mode": "nocopy",
+      "tokens": 32,
+      "ids_hash": "2de4ccb6bb8120580757ac8be368b263ff51c6e45787fca9e3b04c8297435a0a",
+      "first_difference": 21,
+      "peak_mlx_mb": 9382.1,
+      "vm_delta": {
+        "pageouts": 0,
+        "swapouts": 0,
+        "swapins": 882,
+        "swap_mb": -8.0
+      },
+      "issues": []
+    },
+    {
+      "mode": "copy8",
+      "tokens": 32,
+      "ids_hash": "2de4ccb6bb8120580757ac8be368b263ff51c6e45787fca9e3b04c8297435a0a",
+      "first_difference": 21,
+      "peak_mlx_mb": 9382.2,
+      "vm_delta": {
+        "pageouts": 2,
+        "swapouts": 0,
+        "swapins": 20,
+        "swap_mb": 0.0
+      },
+      "issues": [
+        "pageouts"
+      ]
+    },
+    {
+      "mode": "linear3",
+      "tokens": 32,
+      "ids_hash": "9708f68f8573085f74b9dae59f29af0ea4ce26271a6dd17198813b55e9dd0973",
+      "first_difference": null,
+      "peak_mlx_mb": 9382.5,
+      "vm_delta": {
+        "pageouts": 1,
+        "swapouts": 0,
+        "swapins": 175,
+        "swap_mb": -8.0
+      },
+      "issues": [
+        "pageouts"
+      ]
+    },
+    {
+      "mode": "linear4",
+      "tokens": 32,
+      "ids_hash": "9708f68f8573085f74b9dae59f29af0ea4ce26271a6dd17198813b55e9dd0973",
+      "first_difference": null,
+      "peak_mlx_mb": 9381.6,
+      "vm_delta": {
+        "pageouts": 0,
+        "swapouts": 0,
+        "swapins": 20,
+        "swap_mb": 0.0
+      },
+      "issues": []
+    }
+  ],
+  "prompt_hash": "bd237add56172c8bd7e5421c52d8ee4728bce3b273345155146c165e970396bc",
+  "allocator_cache_bytes": 67108864,
+  "serial_replay": {
+    "21": {
+      "top_ids": [
+        170289,
+        149917
+      ],
+      "top_logits": [
+        28.05888557434082,
+        27.875167846679688
+      ],
+      "margin": 0.1837177276611328
+    }
+  },
+  "synthetic_passed": [
+    true,
+    true,
+    true,
+    true,
+    true
+  ],
+  "traced_rounds": 8,
+  "traced_matches_upstream": true
+}
