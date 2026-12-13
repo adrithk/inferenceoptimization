@@ -1,0 +1,42 @@
+# Inkbench
+
+**How fast can one stream of Inkling 2 Mini run on a fanless 16 GB M5 MacBook Air while preserving the serial decoder’s output?**
+
+Inkbench is a local inference and measurement project for the 8-core Apple M5 GPU. It uses [LookAtMyQuant](https://github.com/ShinMegamiBoson/lookatmyquant) for packed weights, model execution and the reference decoder. The project adds a machine-calibrated scheduler, speculative replay, routing diagnostics, controlled Metal experiments and a side-by-side replay interface.
+
+The target is a **25% sustained decoding improvement** over the strongest tested exact-compatible baseline on this Mac. This is a research goal. A faster individual GPU kernel does not establish a faster model.
+
+## Why this might work
+
+Inkling routes each token to eight experts per layer and visits 24 physical layers 48 times. Checking more draft tokens together can save memory reads, but verifying discarded branches still costs time. The upstream [scheduler](https://github.com/ShinMegamiBoson/lookatmyquant/blob/baf698cb094bc18e941d5726ae1f46e3ac9b898c/runtime_mlx/inkling_codec.py#L96-L162) interpolates between two latency tables up to a context of 700. Inkbench tests whether measuring real round costs at longer contexts improves the choice between a single step, a chain and a branching tree.
+
+The second question is hardware-specific. The [grouped expert kernel](https://github.com/ShinMegamiBoson/lookatmyquant/blob/baf698cb094bc18e941d5726ae1f46e3ac9b898c/runtime_mlx/inkling/fast_kernels.py#L3471-L3503) processes up to four assignments to one expert together. The fifth assignment creates another work unit. Does counting these units predict verification costs better than counting distinct experts?
+
+## Get started
+
+Use Apple Silicon macOS, Python 3.12, Git and [uv](https://docs.astral.sh/uv/). Metal access is required for inference. Run from the repository root. Setup fetches a pinned runtime and approximately 9.2 GB of public model files, including two drafters. It verifies their hashes and omits vision weights.
+
+```sh
+scripts/bootstrap.sh
+./inkling status
+INK_METAL_TEST=1 scripts/test.sh
+./inkling generate --mode serial --prompt "Why does a soap bubble show colors?"
+./inkling generate --mode upstream --prompt "Explain the Euclidean algorithm."
+```
+
+Use `scripts/first_light.sh` for the first bounded pilot. It checks files, tests the speculative loop, probes memory, compares outputs and records traces under `runs/`. The local wrapper uses offline mode for inference. Use `.venv/bin/python scripts/fetch.py` to resume an interrupted transfer.
+
+## Experiments
+
+- [Benchmark protocol and commands](docs/experiments.md) covers warmup, paired comparisons, calibration, counterfactual replay, exclusions and the demo.
+- [Metal experiments](evidence/) contains the raw timings and an interactive report. Open `evidence/index.html` locally or run `./inkling demo`.
+- [LookAtMyQuant compiler](https://lookatmyquant.com/compiler/) explains the quantization approach. [Inkling](https://huggingface.co/thinkingmachines/Inkling-2-Mini), the [8.9 GB build](https://huggingface.co/shinmegamiboson/Inkling-2-Mini-LookAtMyQuant-8.9GB), and [DSpark drafters](https://huggingface.co/shinmegamiboson/Inkling-2-Mini-LookAtMyQuant-drafter) are upstream artifacts.
+- Prior work includes [EcoSpec](https://arxiv.org/abs/2607.12696), [EVICT](https://arxiv.org/abs/2605.00342) and [Thinking Machines on reproducible decoding](https://thinkingmachines.ai/blog/defeating-nondeterminism-in-llm-inference/).
+
+## Early measurements
+
+The December 12 microbenchmarks used MLX 0.32.4 on the base M5 with 8 GPU cores. A 256 MiB GPU copy reached **112.8 GB/s** median logical read plus write throughput. In a synthetic 4-bit projection at group width four, changing 16 experts from four assignments each to alternating three and five raised median time from **1.057 to 1.172 ms**. These runs used generated inputs and affine weights. The full model uses mixed formats. The pinned Python environment uses MLX 0.32.5, so treat the early results as separate experiments.
+
+## Attribution
+
+The upstream runtime is MIT-licensed by Shin Megami Boson. See [UPSTREAM-LICENSE](UPSTREAM-LICENSE). Model weights and drafters remain at their original sources under their respective terms. This repository contains code, artifact identifiers, checksums and selected experiment data. Local model files, prompts used in personal sessions, and raw generation logs are excluded from Git.

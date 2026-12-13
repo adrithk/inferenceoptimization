@@ -1,0 +1,283 @@
+{
+  "upstream": "baf698cb094bc18e941d5726ae1f46e3ac9b898c",
+  "weights": {
+    "repo": "shinmegamiboson/Inkling-2-Mini-LookAtMyQuant-8.9GB",
+    "rev": "05d55f3ca70d7a9556c9adfb2bf9492551d8f6fd",
+    "files": {
+      "chat_template.jinja": [
+        6868,
+        "cae99e08917fe3d9ff21551a7c9a835981c69032"
+      ],
+      "config.json": [
+        2699,
+        "b7de677835af1c95e3a8794bf2215b75ff7d9c3b"
+      ],
+      "embed_meta.json": [
+        867,
+        "aefcc3504e6d3daa25fe94acb369370695dba400"
+      ],
+      "embed_packed.safetensors": [
+        218334720,
+        "cc3d319a8934fc13f5e273502393874b3d013e77f6efdbe323f677d2e6992257"
+      ],
+      "generation_config.json": [
+        98,
+        "1b5d49d129001d2be58c2f254bfae3221eab6d96"
+      ],
+      "head_meta.json": [
+        867,
+        "132718942f96432c08014be2ebdba5fd8cd5dbfd"
+      ],
+      "head_packed.safetensors": [
+        231690836,
+        "d09f4c03995921ae805349626785015bb6728d4dc40d4401217f1d9164dc39d1"
+      ],
+      "hf_quant_config.json": [
+        67924,
+        "ec915fa4d2b07bfe26240f71e981d34778022baf"
+      ],
+      "layer_00_meta.json": [
+        1625,
+        "5eba54b52a4a2a5e76ddabbc8e2c3662a8c9f5b7"
+      ],
+      "layer_00_packed.safetensors": [
+        274273568,
+        "7266026848cba762d93d6ef100c63096ee385ff4dc0e2138202a5c70c50c0f96"
+      ],
+      "layer_01_meta.json": [
+        1674,
+        "e10c737504b1f68904a30502ffad9d1de6b2ff38"
+      ],
+      "layer_01_packed.safetensors": [
+        233281152,
+        "c52efed179d201598f28017a6972edf5420794eef0bbeb64955d42950831dd0d"
+      ],
+      "layer_02_meta.json": [
+        1592,
+        "eca13f4b10a7edd69cddcea09a3aec30a5855bb3"
+      ],
+      "layer_02_packed.safetensors": [
+        258109096,
+        "acd76e070667672594c0b3e405c81b5fad4d0840329eebf446317201b1869cbd"
+      ],
+      "layer_03_meta.json": [
+        1669,
+        "e8db7c70833a7d0a45b4f8f73eb1c364f708273a"
+      ],
+      "layer_03_packed.safetensors": [
+        287397512,
+        "4693f4d2a4f3e3433cf83348f0988f4ed9be4b7f79287d899b8c6a3963c43d8c"
+      ],
+      "layer_04_meta.json": [
+        1671,
+        "cc45122c0ea41c4c1e5d461947946bf8cc5d1cea"
+      ],
+      "layer_04_packed.safetensors": [
+        295562888,
+        "dba6facb233356082066a32f45b71caa2b6c5a6187d7a6323f8554d74d4bd4a5"
+      ],
+      "layer_05_meta.json": [
+        1617,
+        "b4f680aa3467f896ab275a2b244dc2e270e4589a"
+      ],
+      "layer_05_packed.safetensors": [
+        289794016,
+        "4c4e768d089a4c9dd74fde1f5416c0522935da39a3fbcbd2cd2e5c91862c973a"
+      ],
+      "layer_06_meta.json": [
+        1551,
+        "3c0177261705ba480c3ea0e60863b9cb3dfa1f88"
+      ],
+      "layer_06_packed.safetensors": [
+        331396296,
+        "123bb8916dcaabc793107c128db22f0a023a4dc468c4f62ffe1936fb211bf705"
+      ],
+      "layer_07_meta.json": [
+        1411,
+        "3a6fb72f8af3b0ea92789931821eed2b59ad0d9a"
+      ],
+      "layer_07_packed.safetensors": [
+        337995112,
+        "8c29c65d8bb37246311a567f9072634c2d8d80864e9f779a547e32e9a59e3c4c"
+      ],
+      "layer_08_meta.json": [
+        1687,
+        "f4469510434cdd5d05c24a1649f353931aa8eec9"
+      ],
+      "layer_08_packed.safetensors": [
+        359689032,
+        "0c19a422467a3d8c9d1ff30971eb8179b95bc11b2e006b5776dcdee5898d661b"
+      ],
+      "layer_09_meta.json": [
+        1496,
+        "4d2362723de359a7acfd42bf3a07b91369b967f5"
+      ],
+      "layer_09_packed.safetensors": [
+        399080552,
+        "459012e2047a76d2b544920fcfec9b57973b7348b60e869fdd7687b0024d1cc9"
+      ],
+      "layer_10_meta.json": [
+        1580,
+        "402f389270ccd201eceb5baea587588432d90394"
+      ],
+      "layer_10_packed.safetensors": [
+        382232080,
+        "0999de03839e2ca3da34cb4e0da9d3e808478cd28df481482d8561537b3e4fec"
+      ],
+      "layer_11_meta.json": [
+        1409,
+        "97ba5e78aeafc56e093d850566d5187afcb57715"
+      ],
+      "layer_11_packed.safetensors": [
+        434819672,
+        "8844711af26e342d9511d27ed3835acf404b956ed2d9e0e804aef0bac1484e43"
+      ],
+      "layer_12_meta.json": [
+        1530,
+        "5211f2e1e07f5127a4bea26b69b012c84c4c039e"
+      ],
+      "layer_12_packed.safetensors": [
+        350602128,
+        "c8baa0d7ef2b0ff9ae5aededc5b689b7faebcd7b045b39c658068aeeee0b69f4"
+      ],
+      "layer_13_meta.json": [
+        1502,
+        "cff3f9c79f2a3ec1b17b36fe312565e46def2d50"
+      ],
+      "layer_13_packed.safetensors": [
+        386932272,
+        "6783e205b5aee4d6a2216678b4b8f7c165578320ad6b83dbae8fc2ae416035b8"
+      ],
+      "layer_14_meta.json": [
+        1613,
+        "61070cc3131818b1c664bb0e0fba2db99e16c724"
+      ],
+      "layer_14_packed.safetensors": [
+        365089640,
+        "aa5110d3f75f3cf931e907c9bf3c4bd7067e007f9e4395ba075858050a4c526e"
+      ],
+      "layer_15_meta.json": [
+        1482,
+        "251cbf4086c35496db2f40c26527d3a205d3ee07"
+      ],
+      "layer_15_packed.safetensors": [
+        443132168,
+        "3a79ea3871b4c7b746c5a1ad49074a44b60c31971d00185e03f61e00efd9d749"
+      ],
+      "layer_16_meta.json": [
+        1632,
+        "c4b0b115c4a72b95f1eb7e61e5283b03ff9c8178"
+      ],
+      "layer_16_packed.safetensors": [
+        362766624,
+        "27ecaa3ba065b25ad1fea8715e96f9d0ee05a4118ed6934034af38efaf7f2086"
+      ],
+      "layer_17_meta.json": [
+        1451,
+        "4a89049db8c6d3668add4ffb37eec9960092d98c"
+      ],
+      "layer_17_packed.safetensors": [
+        356556288,
+        "c7d0d792163e382c7571e1f5eac313ee123a57dc958ee82bf5c1685877213507"
+      ],
+      "layer_18_meta.json": [
+        1499,
+        "d40c74ed1d43be50eedaba6588f0c48215be9ab5"
+      ],
+      "layer_18_packed.safetensors": [
+        302236832,
+        "d88fd345ab7acc71803e4d610640000d182fa20f0c5ec76f2c08955e3d5a2a69"
+      ],
+      "layer_19_meta.json": [
+        1594,
+        "6ac8894b5723613b6beb893723f27f99c1da5e95"
+      ],
+      "layer_19_packed.safetensors": [
+        365772328,
+        "0dc2be98dcdf6d4d6bf6f3fad639e64d49c75e8d4f769f12f3da372b8ef9966e"
+      ],
+      "layer_20_meta.json": [
+        1536,
+        "2b76670d8b0cb71a0564f518cfdce3a01f3b5cec"
+      ],
+      "layer_20_packed.safetensors": [
+        388995704,
+        "9ad62cfb18f29ae1078d5f80a092fd3ab3b5dda4e855d2782f37a6d28aa4bed4"
+      ],
+      "layer_21_meta.json": [
+        1623,
+        "d79564e2bc41247fd3657be846709484d9ebe923"
+      ],
+      "layer_21_packed.safetensors": [
+        338860760,
+        "b2f23132e835ac4dc49cd4e184e5497d5f64b6063cc0eb6bd4a65ebd9fd48651"
+      ],
+      "layer_22_meta.json": [
+        1562,
+        "74c07d997f9307231827f7228b04ec779684281b"
+      ],
+      "layer_22_packed.safetensors": [
+        342896832,
+        "3f3b04ebe37b1debfc12764264de4db1fc58b537a9d5037334d03de0bd0de95c"
+      ],
+      "layer_23_meta.json": [
+        1545,
+        "c93b270cb92f6478a07ae3349d68f9fe79f7e957"
+      ],
+      "layer_23_packed.safetensors": [
+        363209360,
+        "1d424acfb9a2a0e3749bb4a46c12fe180e81f7ffeb64027aa4d56726b812f8a7"
+      ],
+      "luts.safetensors": [
+        83832,
+        "9a3e719d8fd06e2b4ea97cd1bc964b34c0030ab107db08dbc5c0412125429534"
+      ],
+      "manifest.json": [
+        7768,
+        "d767deab2a45c445e1c8aad9b3d712fbbd65c688"
+      ],
+      "processor_config.json": [
+        461,
+        "0e6df76a75a15f8af795dc08346dad6741f6421e"
+      ],
+      "special_tokens_map.json": [
+        529,
+        "e4fe9735b528be1c630eb832d655fc8c4c2c309f"
+      ],
+      "steering.safetensors": [
+        121820328,
+        "97ac372a18b1ee57a6f5fa38d34c05c02ffb4093abd539ea1f2de00b894b1b45"
+      ],
+      "tokenizer.json": [
+        26178678,
+        "7f332727f9a3f093dd452a39cc978e6757627e5dad1b0673aa4e75174f236dd6"
+      ],
+      "tokenizer_config.json": [
+        13235,
+        "abf8fb60451e6c33d2cfa3c4dfab9f8c1e7516aa"
+      ]
+    }
+  },
+  "drafter": {
+    "repo": "shinmegamiboson/Inkling-2-Mini-LookAtMyQuant-drafter",
+    "rev": "066145afce01614b6b4b57b6eabc355a9e90b905",
+    "files": {
+      "config.json": [
+        2699,
+        "b7de677835af1c95e3a8794bf2215b75ff7d9c3b"
+      ],
+      "manifest.json": [
+        311,
+        "9173a8ea49859d62c7225c12b36a4b8daa39f4d8"
+      ],
+      "mtp_4bit.safetensors": [
+        179006848,
+        "93edf26b05bb4f04fb66e1aa1abbd0344a6eef8ed94a191c0ffb99110c0053a5"
+      ],
+      "mtp_4bit_8p9gb_v2.safetensors": [
+        178875695,
+        "cbe59b512a67a28bb63fe4d36dad43492f9c114ccde361b1a17317d5623ee32d"
+      ]
+    }
+  }
+}

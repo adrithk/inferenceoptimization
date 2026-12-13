@@ -1,0 +1,14 @@
+.DS_Store
+.venv/
+.local/
+runs/
+__pycache__/
+*.pyc
+*.egg-info/
+build/
+dist/
+*.safetensors
+*.gputrace
+*.trace
+
+.ruff_cache/

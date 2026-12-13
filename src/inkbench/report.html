@@ -1,0 +1,71 @@
+<!doctype html><html lang=en><meta charset=utf-8><meta name=viewport content="width=device-width,initial-scale=1">
+<title>Inkbench · M5 experiments</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#f5f4ee;color:#192b2b;font:16px/1.5 -apple-system,BlinkMacSystemFont,Arial,sans-serif}main{max-width:1100px;margin:auto;padding:28px 5% 60px}header,.row,.tabs,.legend{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}header{border-bottom:1px solid #a8b1aa;padding-bottom:18px}b{font-weight:650}.mono,small,button,select{font:12px/1.45 ui-monospace,Menlo,monospace;letter-spacing:.015em}header b{font-size:21px;letter-spacing:-1px}h1,h2,p{margin:0}h1{font:normal clamp(36px,5vw,62px)/1.05 Georgia,serif;letter-spacing:-.045em;margin:14px 0}h2{letter-spacing:-.04em;font-size:23px}p{max-width:745px;color:#445753}.intro{padding:36px 0 24px}small{color:#297263;text-transform:uppercase;letter-spacing:.08em}section{border-top:1px solid #bdc5bd;padding:23px 0}button,select{border:1px solid #96a7a0;background:transparent;padding:8px 12px;color:inherit;cursor:pointer;border-radius:5px}button[aria-pressed=true]{background:#194d46;color:white;border-color:#194d46}.tabs{gap:4px;justify-content:flex-start}.columns{display:grid;grid-template-columns:1fr 1fr;gap:24px}.stat{font:38px/1.2 Georgia;letter-spacing:-.05em}.box{padding:24px;background:#e3eae3;border-radius:10px;margin:14px 0}#chart{display:grid;grid-template-columns:65px 1fr;gap:12px;align-items:center;margin:24px 0}.bar{height:12px;margin:3px 0;background:var(--ink);position:relative;transition:width .3s}.bar span{position:absolute;left:calc(100% + 6px);font:11px/12px Menlo,monospace}.legend{justify-content:flex-start;margin-top:15px;gap:20px}.legend i{display:inline-block;width:10px;height:10px;margin-right:6px}pre{white-space:pre-wrap;overflow:auto;max-height:300px;overflow-wrap:anywhere;font:14px/1.5 Menlo,monospace}.note{font-size:14px;margin-top:12px}#verdict{color:#15534d;font-weight:600}[hidden]{display:none!important}#heat{display:flex;gap:2px;flex-wrap:wrap}#heat i{width:9px;height:16px;background:#01796a}#bands{display:flex;align-items:flex-end;gap:12px;height:90px}.band{padding:8px;color:white;background:#194d46;flex:1}footer{border-top:1px solid #bdc5bd;padding:14px 0} @media(max-width:640px){.columns{grid-template-columns:1fr}.box{padding:16px}.legend{gap:8px}.band{font-size:10px}#chart{grid-template-columns:46px 1fr}main{padding:20px 4%}}
+</style>
+<main><header><b>◩ &nbsp; Inkbench</b><span class=mono>Apple M5 &nbsp; / &nbsp; 8 GPU cores &nbsp; / &nbsp; 16 GB</span></header>
+<div id=race hidden><div class=intro><small>Inkling 2 Mini · Local inference</small><h1>Token race</h1><p id=prompt></p></div>
+<div class=columns><div class=box id=left></div><div class=box id=right></div></div>
+<div class=row><button id=restart>Replay from start</button><span id=verdict>Waiting for streams…</span></div><div id=heat></div><p class=note id=details></p></div>
+<div class=intro><small>Metal microbenchmark &nbsp; / &nbsp; 01</small><h1>When does grouping pay off?</h1>
+<p>Each expert can share its packed weights across a group of tokens. A fifth token overflows a four-slot group. Here we hold the total work and expert count fixed within each set and change how the tokens are distributed.</p></div>
+<section><div class=row><h2>GPU time per projection</h2><div class=tabs id=tabs></div></div>
+<div class="legend mono" id=legend></div>
+<div id=chart></div>
+<div class=box><div id=stat class=stat></div><p id=caption></p></div>
+<p class=note>Labels show the routes assigned to alternating experts across 16 experts. The first four patterns each have 64 routes, the last two have 128. Bars show the median of 21 timed batches in milliseconds. Shorter is faster.</p>
+</section>
+<section class=columns><div><small>Bandwidth &nbsp; / &nbsp; 02</small><h2>Metal streaming copy</h2><div id=bands class=mono></div><p class=note>Logical read + write GB/s by buffer size. Median of 11 trials. The 256 MiB run used eight copies per trial.</p></div>
+<div><small>Scope &nbsp; / &nbsp; 03</small><h2>What this measures</h2><p class=note>These are real M5 timings for a synthetic 2,304 × 2,304 affine 4-bit projection. Every width passed the bitwise output check in each run. The test isolates GPU work and uses generated inputs. Inkling uses mixed weight formats. Its end-to-end speed remains a separate measurement.</p></div></section>
+<footer class=mono id=footer></footer></main>
+<script>
+const data=/*RESULTS*/null;
+const raceMode=false;
+const el=id=>document.getElementById(id), colors=['#7e8d92','#007765','#b6532b'];
+function plot(key) {
+ const rows=data['groups_'+key].measurements,peak=Math.max(...rows.flatMap(r=>Object.values(r.median_ms)));
+ for(let button of el('tabs').children)button.setAttribute('aria-pressed',String(button.value===key));
+ el('chart').replaceChildren();
+ for(const row of rows){
+  let label=document.createElement('b'),bars=document.createElement('div');label.className='mono';label.textContent=row.pattern.join(' / ');
+  for(const [i,w] of [1,4,8].entries()){
+   const t=row.median_ms[w],b=document.createElement('div');b.className='bar';b.style.width=(t/peak*80)+'%';b.style.setProperty('--ink',colors[i]);
+   b.title='Group width '+w+' · '+row.units[w]+' work units';const txt=document.createElement('span');txt.textContent=t.toFixed(3);b.append(txt);bars.append(b);
+  } el('chart').append(label,bars)
+ }
+ const a=rows[0].median_ms[4],b=rows[1].median_ms[4];
+ el('stat').textContent=(b>a?'+':'')+((b/a-1)*100).toFixed(1)+'%';
+ el('caption').textContent='Change in latency at width four, moving from 4 / 4 to 3 / 5 routes. '+(key==='mixed'?'This view also changes vectorization between width one and the grouped kernels.':'All widths use the same '+key+' implementation.');
+}
+for(const key of ['vector','scalar','mixed']){let b=document.createElement('button');b.textContent=key[0].toUpperCase()+key.slice(1);b.value=key;b.onclick=()=>plot(key);el('tabs').append(b)}
+for(const [i,w] of [1,4,8].entries()){let s=document.createElement('span'),dot=document.createElement('i');dot.style.background=colors[i];s.append(dot,'Width '+w+' · ms');el('legend').append(s)}
+plot('vector');
+for(const r of data.bandwidth.results){let d=document.createElement('div');d.className='band';d.style.height=(r.median_GBs*.78)+'px';d.textContent=r.mib+' MiB · '+r.median_GBs.toFixed(1);el('bands').append(d)}
+el('footer').textContent='MLX '+data.bandwidth.mlx+'  /  '+data.bandwidth.device.architecture+'  /  Local measurements · December 2026';
+if(raceMode){
+ el('race').hidden=false;let start=0,live=false;
+ el('restart').onclick=()=>{start=performance.now();live=false};
+ function draw(id,list,now,title){
+  const panel=el(id),chunks=list.filter(x=>x.type==='chunk'&&x.t<=now),ids=chunks.flatMap(x=>x.ids),end=list.find(x=>x.type==='end'&&x.t<=now);
+  panel.replaceChildren();
+  for(const [tag,value] of [['small',title+' · '+list[0].config],['h2',ids.length+' tokens'+(end?' · '+end.tps.toFixed(1)+' tok/s':'')],['pre',chunks.map(c=>c.text).join('')+(end?.text||'')]]){
+    const p=document.createElement(tag);p.textContent=value;panel.append(p);if(tag==='pre')p.scrollTop=p.scrollHeight;
+  }
+  return {ids,end,chunks}
+ }
+ async function tick(){
+  const res=await fetch('/race');if(!res.ok){el('verdict').textContent='Input streams do not match.';return}
+  const [a,b]=await res.json();if(!a.length||!b.length){setTimeout(tick,250);return}
+  if(!start){start=performance.now();live=b.at(-1).type!=='end'}
+  el('prompt').textContent=a[0].prompt;
+  const t=(performance.now()-start)/1000,x=draw('left',a,t,'Baseline replay'),y=draw('right',b,live?Infinity:t,live?'Live capture':'Candidate replay');
+  let i=0;while(i<x.ids.length&&x.ids[i]===y.ids[i])i++;
+  el('verdict').textContent=i<Math.min(x.ids.length,y.ids.length)?'Mismatch at token '+(i+1):x.end&&y.end?(x.ids.length===y.ids.length?'Exact token match':'Length mismatch'):i+' identical tokens so far';
+  el('heat').replaceChildren();
+  for(const c of y.chunks.filter(c=>c.kind)){const tile=document.createElement('i');tile.style.opacity=.25+.75*c.accepted/Math.max(1,c.proposed);tile.title=c.kind+' · '+c.accepted+' of '+c.proposed+' accepted';el('heat').append(tile)}
+  const c=y.chunks.at(-1);
+  el('details').textContent=c?'Candidate · '+Math.round(c.memory_mb)+' MB allocated'+(c.kind?' · '+c.kind+' · '+c.accepted+' / '+c.proposed+' accepted in last round':''):'';
+  setTimeout(tick,x.end&&y.end?1000:120)
+ }tick()
+}
+</script></html>

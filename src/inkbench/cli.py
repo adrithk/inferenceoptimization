@@ -1,0 +1,199 @@
+import argparse
+import json
+import sys
+from pathlib import Path
+
+from . import LOCAL, ROOT, analysis, bench, policy
+from .engine import Engine, write
+from .prompts import suite
+
+
+def dump(x):
+    print(json.dumps(x, indent=2, default=str))
+
+
+def main():
+    parser = argparse.ArgumentParser(
+        description="Inkling on the M5 Air. Use generate for text and benchmark for timings."
+    )
+    parser.add_argument(
+        "command",
+        choices="status generate verify profile probes calibrate benchmark feasibility compare replay autotune soak demo bandwidth groups".split(),
+    )
+    parser.add_argument(
+        "--prompt",
+        default="Write an efficient stable priority queue in Python. Explain your implementation.",
+    )
+    parser.add_argument(
+        "--mode",
+        default="serial",
+        help="serial, upstream, linear2..8, skip, calibrated, adaptive",
+    )
+    parser.add_argument("--modes", nargs="+", default=["serial", "upstream"])
+    parser.add_argument(
+        "--drafter", choices=["none", "default", "specialist"], default="default"
+    )
+    parser.add_argument("--chunk", type=int, default=256)
+    parser.add_argument(
+        "--suite", choices=["smoke", "dev", "sweep", "aa", "held"], default="smoke"
+    )
+    parser.add_argument("--context", "--contexts", nargs="+", dest="contexts", type=int)
+    parser.add_argument("--tokens", type=int)
+    parser.add_argument("--reps", type=int)
+    parser.add_argument("--limit", type=int)
+    parser.add_argument("--out", type=Path)
+    parser.add_argument("--profile", type=Path)
+    parser.add_argument("--routes", action="store_true")
+    parser.add_argument("--cold", action="store_true")
+    parser.add_argument("--seconds", type=int, default=1200)
+    parser.add_argument("--base", default="serial")
+    parser.add_argument("--candidate", default="upstream")
+    parser.add_argument("--input", nargs="+", type=Path)
+    parser.add_argument("--port", type=int, default=8787)
+    a = parser.parse_args()
+    cmd = a.command
+    if cmd == "status":
+        lock = json.loads((ROOT / "artifacts.json").read_text())
+        sizes = [
+            (LOCAL / k / f, n)
+            for k in ("weights", "drafter")
+            for f, (n, _) in lock[k]["files"].items()
+        ]
+        ready = sum(p.exists() and p.stat().st_size == n for p, n in sizes)
+        present = sum(
+            (p if p.exists() else Path(str(p) + ".part")).stat().st_size
+            for p, n in sizes
+            if p.exists() or Path(str(p) + ".part").exists()
+        )
+        dump(
+            dict(
+                files=len(sizes),
+                complete=ready,
+                bytes_on_disk=present,
+                bytes_needed=sum(n for _, n in sizes),
+                runtime=(LOCAL / "upstream/runtime_mlx").exists(),
+            )
+        )
+        return
+    if cmd in ("replay", "compare", "autotune"):
+        if not a.input:
+            parser.error("provide --input JSONL file(s)")
+        rows = [r for path in a.input for r in bench.read(path)]
+        if cmd == "compare":
+            result = analysis.summarize(rows, a.base, a.candidate)
+        elif cmd == "autotune":
+            result = bench.rank(rows)
+        else:
+            if not a.tokens:
+                parser.error("specify --tokens for the fixed oracle horizon")
+            result = analysis.oracle(rows, a.tokens)
+        dump(result)
+        return
+    if cmd in ("groups", "bandwidth"):
+        if cmd == "groups":
+            from .group_probe import measure
+        else:
+            from .bandwidth import measure
+        dump(measure())
+        return
+    if cmd == "demo":
+        from .demo import serve
+
+        return serve(a.input, a.port)
+    if not a.contexts:
+        if cmd == "feasibility":
+            a.contexts = [128, 512, 2048, 4096, 8192, 16384]
+        elif cmd == "benchmark" and a.suite == "held":
+            a.contexts = [512, 2048, 4096]
+        elif cmd in ("benchmark", "calibrate", "profile", "soak"):
+            a.contexts = [512]
+        else:
+            a.contexts = [0]
+    if a.tokens is None:
+        a.tokens = (
+            256
+            if cmd in ("soak", "feasibility", "generate") or a.suite == "held"
+            else 8
+            if cmd == "probes"
+            else 64
+        )
+    if a.reps is None:
+        a.reps = 5 if a.suite == "held" else 1
+    if min(a.tokens, a.reps, a.seconds) < 1 or min(a.contexts) < 0:
+        parser.error("invalid experiment dimensions")
+    a.out = a.out or ROOT / "runs" / (
+        cmd + (".json" if cmd == "calibrate" else ".jsonl")
+    )
+    a.out.parent.mkdir(parents=True, exist_ok=True)
+    profile = json.loads(a.profile.read_text()) if a.profile else None
+    engine = Engine(a.drafter, a.chunk)
+    if cmd == "probes":
+        from .diagnostics import probes
+
+        with a.out.open("x") as f:
+            for row in probes(engine, a.prompt, a.tokens, a.reps, a.contexts[0]):
+                write(f, row)
+        return
+    if cmd == "benchmark":
+        return bench.bench(engine, a, profile)
+    if cmd == "verify":
+        checks = list(engine.verify(a.prompt))
+        dump(checks)
+        if not all(r["passed"] for r in checks):
+            raise SystemExit(1)
+    if cmd == "generate":
+        with a.out.open("w") as f:
+            r = engine.run(
+                a.prompt, a.mode, a.contexts[0], a.tokens, profile, events=f, echo=True
+            )
+        print(
+            f"Interactive {r['tps']:.2f} tok/s, TTFT {r['ttft_s']:.2f}s. {a.out}",
+            file=sys.stderr,
+        )
+    if cmd in ("feasibility", "soak", "profile"):
+        if cmd == "profile":
+            engine.run(a.prompt, a.mode, a.contexts[0], a.tokens, profile)
+            rows = (
+                engine.run(
+                    a.prompt,
+                    a.mode,
+                    c,
+                    a.tokens,
+                    profile,
+                    diagnostic=True,
+                    route=a.routes,
+                )
+                for c in a.contexts
+            )
+        else:
+            rows = (
+                bench.feasibility(engine, a)
+                if cmd == "feasibility"
+                else bench.soak(engine, a, profile)
+            )
+        with a.out.open("x") as f:
+            for r in rows:
+                write(f, r)
+                print(r["mode"], r["context"], r["tps"], r["issues"], flush=True)
+                if not r["valid"]:
+                    raise SystemExit(1)
+    if cmd == "calibrate":
+        records = []
+        with a.out.with_suffix(".rounds.jsonl").open("x") as f:
+            for c in a.contexts:
+                engine.run(a.prompt, "upstream", c, a.tokens)
+                for _, _, text in suite("dev")[: a.limit]:
+                    ref = engine.run(text, "serial", c, a.tokens)
+                    r = engine.run(text, "upstream", c, a.tokens, diagnostic=True)
+                    if not r["valid"] or not ref["valid"] or ref["ids"] != r["ids"]:
+                        raise RuntimeError("unclean calibration or divergent IDs")
+                    write(f, r)
+                    records.extend(r["rounds"])
+        calibration = policy.calibrate(records)
+        calibration["device_key"] = engine.token
+        a.out.write_text(json.dumps(calibration, indent=2))
+        dump(calibration)
+
+
+if __name__ == "__main__":
+    main()

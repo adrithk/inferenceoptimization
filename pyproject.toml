@@ -1,0 +1,16 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name="inkbench"
+version="0.1.0"
+description="Exact-output Inkling inference experiments on base Apple M5"
+requires-python=">=3.12,<3.13"
+dependencies=["mlx","mlx-lm","numpy","pillow","huggingface-hub"]
+
+[project.scripts]
+inkling="inkbench.cli:main"
+
+[tool.setuptools.package-data]
+inkbench=["*.html"]
