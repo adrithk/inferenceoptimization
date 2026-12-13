@@ -18,7 +18,7 @@ def main():
     )
     parser.add_argument(
         "command",
-        choices="status generate verify profile probes calibrate benchmark feasibility compare replay autotune soak demo bandwidth groups".split(),
+        choices="status pilot generate verify profile probes calibrate benchmark feasibility compare replay autotune soak demo bandwidth groups packed".split(),
     )
     parser.add_argument(
         "--prompt",
@@ -27,7 +27,7 @@ def main():
     parser.add_argument(
         "--mode",
         default="serial",
-        help="serial, upstream, linear2..8, skip, calibrated, adaptive",
+        help="serial, upstream, nocopy, linear2..8, skip, calibrated, adaptive",
     )
     parser.add_argument("--modes", nargs="+", default=["serial", "upstream"])
     parser.add_argument(
@@ -52,6 +52,14 @@ def main():
     parser.add_argument("--port", type=int, default=8787)
     a = parser.parse_args()
     cmd = a.command
+    if cmd == "pilot":
+        from .pilot import pilot
+
+        if not a.out or len(a.contexts or [128]) != 1:
+            parser.error("pilot requires --out NEW_DIRECTORY and one context")
+        return pilot(
+            a.out, a.drafter, a.chunk, (a.contexts or [128])[0], a.tokens or 32
+        )
     if cmd == "status":
         lock = json.loads((ROOT / "artifacts.json").read_text())
         sizes = [
@@ -88,6 +96,11 @@ def main():
                 parser.error("specify --tokens for the fixed oracle horizon")
             result = analysis.oracle(rows, a.tokens)
         dump(result)
+        return
+    if cmd == "packed":
+        from .packed import measure
+
+        dump(measure(reps=a.reps if a.reps is not None else 21))
         return
     if cmd in ("groups", "bandwidth"):
         if cmd == "groups":

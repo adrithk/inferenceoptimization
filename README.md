@@ -33,6 +33,12 @@ Use `scripts/first_light.sh` for the first bounded pilot. It checks files, tests
 - [LookAtMyQuant compiler](https://lookatmyquant.com/compiler/) explains the quantization approach. [Inkling](https://huggingface.co/thinkingmachines/Inkling-2-Mini), the [8.9 GB build](https://huggingface.co/shinmegamiboson/Inkling-2-Mini-LookAtMyQuant-8.9GB), and [DSpark drafters](https://huggingface.co/shinmegamiboson/Inkling-2-Mini-LookAtMyQuant-drafter) are upstream artifacts.
 - Prior work includes [EcoSpec](https://arxiv.org/abs/2607.12696), [EVICT](https://arxiv.org/abs/2605.00342) and [Thinking Machines on reproducible decoding](https://thinkingmachines.ai/blog/defeating-nondeterminism-in-llm-inference/).
 
+## Results so far
+
+**The same 16 experts cost about 40% more when their assignments crossed a four-route boundary.** On layer 0 of the real mixed-format model, changing the split from 4/4 to 3/5 raised median gate/up projection time from 0.736 to 1.041 ms. All four dispatch geometries preserved the output bits. The best retile saved less than 1% in each test. [Experiment design and data](docs/packed.md) explain what this means for speculative decoding.
+
+Full-model throughput remains unverified. The initial 16 GB pilot encountered system paging. No speedup claim is based on those trials.
+
 ## Early measurements
 
 The December 12 microbenchmarks used MLX 0.32.4 on the base M5 with 8 GPU cores. A 256 MiB GPU copy reached **112.8 GB/s** median logical read plus write throughput. In a synthetic 4-bit projection at group width four, changing 16 experts from four assignments each to alternating three and five raised median time from **1.057 to 1.172 ms**. These runs used generated inputs and affine weights. The full model uses mixed formats. The pinned Python environment uses MLX 0.32.5, so treat the early results as separate experiments.

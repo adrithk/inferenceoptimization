@@ -1,6 +1,7 @@
 """Single-stream inference. No app, disk or trace callbacks in benchmark timings."""
 
 import contextlib
+import gc
 import hashlib
 import json
 import os
@@ -10,6 +11,8 @@ import time
 from . import LOCAL, ROOT, host, policy
 from .analysis import mismatch
 from .prompts import prompt_ids
+
+ALLOCATOR_CACHE_BYTES = 64 * 1024**2
 
 
 def digest(x):
@@ -95,6 +98,9 @@ class Engine:
             "specialist": "mtp_4bit_8p9gb_v2.safetensors",
             "none": None,
         }[drafter]
+        # Bound reusable buffers before constructing the packed layers. This
+        # controls only MLX's process-local pool, independently of KV state.
+        mx.set_cache_limit(ALLOCATOR_CACHE_BYTES)
         self.rt = Runtime.load(
             LOCAL / "weights",
             drafter=LOCAL / "drafter" / draft if draft else None,
@@ -102,11 +108,14 @@ class Engine:
         )
         self.eos = _eos_ids(self.rt.tokenizer) or {200006}
         self.mx.synchronize()
+        gc.collect()
+        mx.clear_cache()
         self.token = digest(
             [
                 self.machine,
                 drafter,
                 self.chunk,
+                ALLOCATOR_CACHE_BYTES,
                 {
                     k: v
                     for k, v in os.environ.items()
@@ -144,7 +153,7 @@ class Engine:
             )
         if mode == "upstream" and trace is None and synthetic is None:
             return stream_dspark(rt.model, rt.drafter, ids, **opts)
-        if mode not in ("upstream", "calibrated", "adaptive", "skip"):
+        if mode not in ("upstream", "nocopy", "calibrated", "adaptive", "skip"):
             raise ValueError(mode)
         table = None
         if mode in ("calibrated", "adaptive"):
@@ -161,6 +170,7 @@ class Engine:
             th_state=None,
             prefill_chunk=self.chunk,
             control=ctl,
+            enable_wide_copy=mode != "nocopy",
         )
 
     def run(
@@ -262,6 +272,7 @@ class Engine:
             config=mode,
             drafter=self.drafter,
             prefill_chunk=self.chunk,
+            allocator_cache_bytes=ALLOCATOR_CACHE_BYTES,
             profile_hash=digest(profile) if profile else None,
             prompt_hash=digest(ids),
             context=len(ids),

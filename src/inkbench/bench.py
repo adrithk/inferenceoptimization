@@ -19,6 +19,17 @@ def read(path):
                 yield json.loads(line)
 
 
+def startup(engine, args):
+    """Record initial residency separately. Never retry a failed measured row."""
+    row = engine.run(suite("dev")[0][2], ctx=min(args.contexts), n=8)
+    row.update(diagnostic=True, stage="startup")
+    with Path(args.out).with_suffix(".startup.jsonl").open("a") as f:
+        write(f, row)
+    if row["issues"]:
+        print("Startup excluded", row["issues"], flush=True)
+        time.sleep(5)
+
+
 def bench(engine, args, profile):
     split = args.suite
     tasks = suite("dev" if split != "held" else "held")
@@ -72,6 +83,7 @@ def bench(engine, args, profile):
                     "invalid previous trial, preserve evidence and use a fresh output"
                 )
             done.add((r["rep"], r["context"], r["prompt_id"], r["config"]))
+    startup(engine, args)
     rng = random.Random(1954)
     if args.cold:
         host.recover()
@@ -146,6 +158,7 @@ def bench(engine, args, profile):
 
 def feasibility(engine, args):
     question = suite("dev")[0][2]
+    startup(engine, args)
     for mode in args.modes:
         for ctx in sorted(args.contexts):
             r = engine.run(question, mode, ctx, args.tokens)
@@ -157,6 +170,7 @@ def feasibility(engine, args):
 def soak(engine, args, profile):
     text = suite("dev")[0][2]
     ctx = args.contexts[0]
+    startup(engine, args)
     reference = engine.run(text, ctx=ctx, n=args.tokens)
     if not reference["valid"]:
         raise ValueError("unstable reference")
