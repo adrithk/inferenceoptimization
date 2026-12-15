@@ -18,7 +18,7 @@ def main():
     )
     parser.add_argument(
         "command",
-        choices="status pilot generate verify profile probes calibrate benchmark feasibility compare replay autotune soak demo bandwidth groups packed shortlist".split(),
+        choices="status study timeline chat pilot generate verify profile probes calibrate benchmark feasibility compare replay autotune soak demo bandwidth groups packed shortlist".split(),
     )
     parser.add_argument(
         "--prompt",
@@ -26,10 +26,12 @@ def main():
     )
     parser.add_argument(
         "--mode",
-        default="serial",
+        default=None,
         help="serial, upstream, nocopy, copy8, linear2..8, skip, calibrated, adaptive",
     )
-    parser.add_argument("--modes", nargs="+", default=["serial", "upstream"])
+    parser.add_argument("--modes", nargs="+")
+    parser.add_argument("--aa-pairs", type=int, default=4)
+    parser.add_argument("--long-reps", type=int, default=2)
     parser.add_argument(
         "--drafter", choices=["none", "default", "specialist"], default="default"
     )
@@ -38,7 +40,13 @@ def main():
         action="store_true",
         help="Use the original lazy drafter head builder",
     )
-    parser.add_argument("--chunk", type=int, default=256)
+    parser.add_argument("--chunk", type=int)
+    parser.add_argument(
+        "--history-tokens",
+        type=int,
+        default=2048,
+        help="Chat input budget including the current message",
+    )
     parser.add_argument(
         "--suite", choices=["smoke", "dev", "sweep", "aa", "held"], default="smoke"
     )
@@ -51,7 +59,7 @@ def main():
     parser.add_argument(
         "--direct",
         action="store_true",
-        help="Generate only. Prefill the answer header to start directly in the text channel.",
+        help="Generate or chat. Prefill the answer header to start directly in the text channel.",
     )
     parser.add_argument("--routes", action="store_true")
     parser.add_argument("--cold", action="store_true")
@@ -62,8 +70,57 @@ def main():
     parser.add_argument("--port", type=int, default=8787)
     a = parser.parse_args()
     cmd = a.command
-    if a.direct and (cmd != "generate" or a.contexts):
-        parser.error("--direct requires generate without --context")
+    if a.chunk is None:
+        a.chunk = 32 if cmd in ("chat", "study", "timeline") else 256
+    if a.mode is None:
+        a.mode = "linear4" if cmd == "chat" and a.drafter != "none" else "serial"
+    if cmd == "chat" and (a.contexts or a.out or a.history_tokens < 1):
+        parser.error(
+            "chat uses in-memory history and a positive --history-tokens limit"
+        )
+    if a.direct and (cmd not in ("generate", "chat") or a.contexts):
+        parser.error("--direct requires generate or chat without --context")
+    if cmd in ("study", "timeline"):
+        from . import study
+
+        if not a.out or a.drafter == "none":
+            parser.error("supply --out NEW_FILE and a drafter")
+        if (
+            a.tokens is not None
+            and a.tokens < 2
+            or a.reps is not None
+            and a.reps < 1
+            or a.chunk < 1
+        ):
+            parser.error(
+                "expected at least two tokens, a positive chunk and positive repetitions"
+            )
+        if cmd == "study":
+            return study.collect(
+                a.out,
+                a.drafter,
+                a.stock_head,
+                a.reps or 2,
+                a.tokens or 32,
+                a.chunk,
+                a.modes or study.MODES,
+                a.aa_pairs,
+                a.long_reps,
+                a.contexts or (),
+            )
+        from .profile import profile as capture_timeline
+
+        if a.contexts or a.stock_head:
+            parser.error("timeline uses the native prompt length and tiled head")
+        return capture_timeline(
+            a.out,
+            a.drafter,
+            a.chunk,
+            a.modes or ["serial", "linear4", "upstream"],
+            a.tokens or 256,
+            a.reps or 1,
+        )
+    a.modes = a.modes or ["serial", "upstream"]
     if cmd == "pilot":
         from .pilot import pilot
 
@@ -144,7 +201,7 @@ def main():
     if a.tokens is None:
         a.tokens = (
             256
-            if cmd in ("soak", "feasibility", "generate") or a.suite == "held"
+            if cmd in ("soak", "feasibility", "generate", "chat") or a.suite == "held"
             else 8
             if cmd == "probes"
             else 64
@@ -158,9 +215,13 @@ def main():
     )
     a.out.parent.mkdir(parents=True, exist_ok=True)
     profile = json.loads(a.profile.read_text()) if a.profile else None
-    if cmd == "generate" and sys.stderr.isatty():
+    if cmd in ("generate", "chat") and sys.stderr.isatty():
         print("Loading Inkling…", file=sys.stderr)
     engine = Engine(a.drafter, a.chunk, stock_head=a.stock_head)
+    if cmd == "chat":
+        from .chat import chat
+
+        return chat(engine, a, profile)
     if cmd == "probes":
         from .diagnostics import probes
 

@@ -1,0 +1,121 @@
+"""Independent attribution passes on a warmed, resident decoder."""
+
+import re
+import threading
+import time
+from contextlib import nullcontext
+from pathlib import Path
+
+from . import host
+from .engine import Engine, digest, write
+from .study import REPLAY
+from .timeline import Timeline, attribute, host_calls, split_ops
+
+
+def gpu_samples(stop, values):
+    while not stop.is_set():
+        try:
+            data = host.capture(
+                "/usr/sbin/ioreg", "-r", "-c", "IOAccelerator", "-d1", "-w0"
+            )
+            m = re.search(r'"Device Utilization %"=(\d+)', data)
+            if m:
+                values.append(int(m[1]))
+        except (OSError, RuntimeError):
+            return
+        stop.wait(0.25)
+
+
+def observe(eng, trace, mode, n, split=False):
+    mx = eng.mx
+    prompt = eng.rt.encode_prompt(REPLAY[2])
+    before = host.sample()
+    if before["thermal"] in ("serious", "critical"):
+        raise RuntimeError("thermal stop")
+    it = eng.stream(prompt, n, mode)
+    mx.synchronize()
+    mx.reset_peak_memory()
+    trace.start()
+    first = next(it)
+    mx.synchronize()
+    _, prefill = trace.stop()
+    stop = threading.Event()
+    gpu = []
+    worker = threading.Thread(target=gpu_samples, args=(stop, gpu), daemon=True)
+    if not split:
+        worker.start()
+    output = list(first)
+    rounds = []
+    try:
+        with (
+            host_calls(mx) as calls,
+            split_ops(mx, trace) if split else nullcontext() as spans,
+        ):
+            trace.start()
+            cpu = time.thread_time()
+            for block in it:
+                output.extend(block)
+                rounds.append((len(block), time.perf_counter() - trace.t0))
+            mx.synchronize()
+            thread = time.thread_time() - cpu
+            samples, decode = trace.stop()
+    finally:
+        stop.set()
+        if not split:
+            worker.join()
+        it.close()
+    after = host.sample()
+    return dict(
+        diagnostic=True,
+        mode=mode,
+        split=split,
+        prompt_hash=digest(prompt),
+        max_tokens=n,
+        output_hash=digest(output),
+        tokens=len(output),
+        ids=output,
+        context=len(prompt),
+        prefill=prefill,
+        decode=decode,
+        thread_s=thread,
+        host=calls,
+        rounds=rounds,
+        device_pct=gpu,
+        attribution=attribute(samples, spans) if split else None,
+        peak_mb=mx.get_peak_memory() / 1e6,
+        before=before,
+        after=after,
+        issues=host.issues(before, after),
+        samples=samples,
+    )
+
+
+def profile(path, drafter, chunk, modes, n, reps):
+    path = Path(path)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    trace = Timeline()
+    with path.open("x") as f:
+        eng = Engine(drafter, chunk)
+        write(
+            f,
+            dict(
+                stage="load",
+                diagnostic=True,
+                machine=eng.machine,
+                drafter=drafter,
+                device_key=eng.token,
+                chunk=chunk,
+            ),
+        )
+        for mode in modes:
+            r = eng.run(REPLAY[2], mode, n=min(32, n))
+            print("warm", mode, r["issues"], flush=True)
+        for rep in range(reps):
+            for mode in modes if rep % 2 == 0 else reversed(modes):
+                row = observe(eng, trace, mode, n)
+                write(f, dict(row, rep=rep))
+                print("normal", mode, row["decode"], row["issues"], flush=True)
+        for mode in modes:
+            row = observe(eng, trace, mode, min(16, n), True)
+            write(f, dict(row, rep=0))
+            print("split", mode, row["attribution"], row["issues"], flush=True)

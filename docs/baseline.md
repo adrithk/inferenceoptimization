@@ -1,0 +1,35 @@
+# Resident baseline and profiling
+
+## Run a conversation
+
+```sh
+./inkling chat --direct --tokens 512
+```
+
+Chat loads the model once and streams each answer. It retains the text of the conversation in memory, re-encodes visible turns each time and creates fresh KV state for each response. The default input budget is 2,048 tokens. Set `--history-tokens` to adjust it. Chat drops the oldest complete turn when the budget would be exceeded. Use `/clear` to start over and `/quit` to release the model. There is no chat log on disk. Default decoding uses linear width 4 and 32-token chunks. Use `--mode serial --drafter none` for a standalone reference session.
+
+## Compare baseline decoders
+
+Use a new output path per run. Close other model processes first.
+
+```sh
+./inkling study --out runs/default-study.jsonl --context 128 512 2048 4096
+./inkling study --drafter specialist --aa-pairs 0 --long-reps 1 --out runs/specialist-study.jsonl
+```
+
+Each study loads the packed model and one drafter once. It records load and first-request latency, warms each mode, generates separate serial references, then randomizes the order of prompt and mode trials. The short screen runs two repetitions of three original development prompts with a 32-token cap. It compares serial, LookAtMyQuant’s default EAGLE-2 and fixed widths 2, 3, 4, 6 and 8. Width includes the anchor. The optional A/A check uses two consecutive serial runs per pair. The longer replay compares serial and linear width 4 on the same black-hole question at a 256-token cap. Replay order reverses between repetitions.
+
+All baseline modes call the pinned upstream generation loops. The harness sets the same 64 MiB MLX reusable buffer limit and 32-token prompt chunk size for each. The tiled proposal head is the default. Use `--stock-head` to include the upstream lazy head construction instead. Model loading, first request and prefill are separate from steady decode. Throughput is generated tokens after the first chunk divided by elapsed decode seconds including final synchronization. The hardware, power and VM snapshots are taken outside that clock.
+
+Keep every trial, including failed ones. A timing is ineligible on a token mismatch, swap growth, swapouts, pageouts, over 1,024 swapins, a power transition or critical thermals. Repeated heavy swapping or serious thermal pressure stops the screen. The context probe stops at the first flagged length for each mode. An incomplete set of clean pairs cannot support a winner. The screen is for development. A claim about sustained speed requires longer testing.
+
+## Diagnose GPU activity
+
+```sh
+scripts/timeline.sh
+./inkling timeline --out runs/timeline.jsonl
+```
+
+This separate worker builds on the macOS SDK and Command Line Tools. The native helper registers Metal completion handlers by wrapping the concrete command buffer class's commit method within the diagnostic process. Its lifetime ends with that process. Benchmark and chat processes never load the helper. Each buffer yields a submission time and GPU start and end timestamps. Coverage is the union of GPU intervals within the synchronized wall-time window. This can include GPU stalls. Device utilization samples from IORegistry include all processes on the machine.
+
+The first pass preserves normal graph boundaries, counts MLX evaluation calls, samples GPU utilization and records committed tokens per round. Host evaluation time overlaps GPU work. The second pass forces evaluation around operator families and assigns command buffers by their submission time. This changes concurrency and command counts. Use the resulting shares to prioritize profiling targets. Unattributed work includes normalization, KV updates, residual operations and evaluation overhead. These diagnostics do not qualify as throughput measurements.

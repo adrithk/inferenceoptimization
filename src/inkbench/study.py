@@ -1,0 +1,139 @@
+"""Bounded development screen on one resident model. Keep every trial."""
+
+import random
+import time
+from pathlib import Path
+
+from . import host
+from .analysis import mismatch
+from .engine import Engine, write
+from .prompts import suite
+
+MODES = ("serial", "upstream", "linear2", "linear3", "linear4", "linear6", "linear8")
+REPLAY = ("explain", "prose", "Explain how black holes work.")
+
+
+def schedule(reps, modes=MODES):
+    rng = random.Random(5123)
+    tasks = suite("dev")[:3]
+    for rep in range(reps):
+        rng.shuffle(tasks)
+        for task in tasks:
+            order = list(modes)
+            rng.shuffle(order)
+            for mode in order:
+                yield rep, task, mode
+
+
+def collect(
+    path,
+    drafter="default",
+    stock=False,
+    reps=2,
+    tokens=32,
+    chunk=32,
+    modes=MODES,
+    aa=4,
+    replay=2,
+    contexts=(),
+):
+    if min(tokens, chunk, reps) < 1 or min(aa, replay) < 0:
+        raise ValueError("invalid study dimensions")
+    if len(set(modes)) != len(modes) or not set(modes) <= set(MODES) or not modes:
+        raise ValueError("use distinct baseline modes")
+    path = Path(path)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with path.open("x") as f:
+        before = host.sample()
+        t = time.perf_counter()
+        eng = Engine(drafter, chunk, stock_head=stock)
+        load = time.perf_counter() - t
+        after = host.sample()
+        write(
+            f,
+            dict(
+                stage="load",
+                seconds=load,
+                before=before,
+                after=after,
+                issues=host.issues(before, after),
+                machine=eng.machine,
+                device_key=eng.token,
+                drafter=drafter,
+                stock_head=stock,
+                chunk=chunk,
+                reps=reps,
+                tokens=tokens,
+                modes=modes,
+                aa=aa,
+                replay=replay,
+                contexts=contexts,
+            ),
+        )
+        print("loaded", drafter, round(load, 2), host.issues(before, after), flush=True)
+        refs = {}
+        heavy = 0
+
+        def trial(stage, task, mode, n, rep=0, ctx=0):
+            nonlocal heavy
+            pid, category, text = task
+            if host.thermal() in ("serious", "critical"):
+                raise RuntimeError("thermal stop")
+            r = eng.run(text, mode, ctx, n)
+            key = (r["prompt_hash"], n)
+            if mode == "serial":
+                refs.setdefault(key, r["ids"])
+            diff = mismatch(refs[key], r["ids"]) if key in refs else None
+            r.update(
+                stage=stage,
+                prompt_id=pid,
+                category=category,
+                rep=rep,
+                reference=key in refs,
+                difference=diff,
+            )
+            r["valid"] &= (
+                stage in ("screen", "repeat", "aa") and key in refs and diff is None
+            )
+            write(f, r)
+            print(
+                stage,
+                rep,
+                pid,
+                mode,
+                round(r["tps"], 2),
+                r["issues"],
+                diff["index"] if diff else "-",
+                r["after"]["thermal"],
+                flush=True,
+            )
+            # Bound disruption if macOS keeps evicting large amounts after startup.
+            delta = r["after"]["swapouts"] - r["before"]["swapouts"]
+            heavy = heavy + 1 if delta > 16384 else 0
+            if heavy >= 2 or "critical" in r["issues"]:
+                raise RuntimeError("sustained pressure")
+            return r
+
+        trial("cold", REPLAY, "linear4", 32)
+        time.sleep(5)
+        for mode in modes:
+            trial("warmup", REPLAY, mode, 16)
+        for task in suite("dev")[:3]:
+            trial("reference", task, "serial", tokens)
+        for pair in range(aa):
+            for arm in range(2):
+                trial("aa", suite("dev")[pair % 3], "serial", tokens, 2 * pair + arm)
+        for rep, task, mode in schedule(reps, modes):
+            trial("screen", task, mode, tokens, rep)
+        if replay:
+            trial("reference", REPLAY, "serial", 256)
+            for rep in range(replay):
+                for mode in (
+                    ("linear4", "serial") if rep % 2 == 0 else ("serial", "linear4")
+                ):
+                    trial("repeat", REPLAY, mode, 256, rep)
+        for mode in ("serial", "upstream", "linear4"):
+            for ctx in contexts:
+                r = trial("fit", suite("dev")[0], mode, tokens, ctx=ctx)
+                if r["issues"]:
+                    break

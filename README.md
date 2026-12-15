@@ -36,7 +36,11 @@ TTFT measures time from the start of inference to the first generated token, inc
 
 Use `scripts/first_light.sh` for the first bounded pilot. It checks files, tests the speculative loop, probes memory, compares outputs and records traces under `runs/`. The local wrapper uses offline mode for inference. Use `.venv/bin/python scripts/fetch.py` to resume an interrupted transfer.
 
+Start a persistent conversation with `./inkling chat --direct --tokens 512`. Use `/clear` for a fresh conversation or `/quit` to exit. The model stays resident between turns.
+
 ## Experiments
+
+- [Resident baseline and profiling](docs/baseline.md) describes the two-drafter screen, command-buffer timeline and operator measurements.
 
 - [Benchmark protocol and commands](docs/experiments.md) covers warmup, paired comparisons, calibration, counterfactual replay, exclusions and the demo.
 - [Metal experiments](evidence/) contains the raw timings and an interactive report. Open `evidence/index.html` locally or run `./inkling demo`.
