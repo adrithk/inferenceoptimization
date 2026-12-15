@@ -68,3 +68,11 @@ PYTHONPATH=src .venv/bin/python -m inkbench.results screen runs/serial-only.json
 With no drafter, the cold request, A/A checks, development screen, long replay and context ladder all use the same serial decoder. This control also avoids allocating the proposal head. Add `--idle-seconds 6` to any study to record equal-duration idle intervals immediately before loading and after warmup. Neither interval counts toward throughput.
 
 New measurements include process page-ins and disk read deltas from Darwin's `proc_pid_rusage` alongside system counters. The resident size and physical footprint are process snapshots at interval boundaries. Active MLX allocation, peak MLX allocation and Metal's recommended working set describe different quantities. Peak process memory can exceed the two snapshots. All snapshots sit outside the timed decode interval. Background paging can interfere even if the model process reads nothing from storage. The same machine-level exclusion rules apply.
+
+## Replay an exactness failure
+
+```sh
+./inkling divergence --input runs/traffic.jsonl --out runs/divergence.json
+```
+
+Use the raw local routing file. The diagnostic verifies the source sequence hashes, device key and prompt, then reproduces each first mismatch. It requires a differing token after prefill. It checks the recovered serial and speculative decisions before exporting a four-way comparison of cache history and verification shape. Each cell records signed logit margins, hidden-state RMS differences at 49 taps and the visits with changed expert sets. Indices start at zero. The export contains no generated text or token IDs. This is a correctness diagnostic only.

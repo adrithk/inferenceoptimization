@@ -73,3 +73,20 @@ The [byte model](../src/inkbench/diagnostics.py) adds packed expert weights per 
 The bandwidth column divides an earlier MLX 0.32.4 copy measurement by the modeled bytes. Serial achieved about 43% of this proxy rate in the instrumented replay. Neither the copy test nor the model measures physical DRAM traffic in the decoder. Cache reuse, extra reads, draft work, unmodeled tensors and compute costs all affect real execution. These rates are conditional estimates, not hardware limits.
 
 The [upstream planner](https://github.com/ShinMegamiBoson/lookatmyquant/blob/baf698cb094bc18e941d5726ae1f46e3ac9b898c/runtime_mlx/inkling/fast_kernels.py#L3471-L3503) already groups four routes to an expert. Replacing the grouped count by one read per distinct expert leaves little additional traffic to remove here. This bound holds for the recorded routing decisions and the same set of verified positions. Reducing rejected verification work or speeding up the projections themselves could still help. The decoders eventually generate different continuations, so this table cannot rank exact performance.
+
+## Which part of speculation changed the token?
+
+**For both first mismatches, changing the history used to build the cache flipped the winner. Changing only the current batch shape left the winner unchanged.** This matters for an exact decoder. Simply checking a close call one token at a time on the existing speculative cache would still have returned the speculative token in both cases.
+
+We [replayed](../src/inkbench/divergence.py) the original speculative stream through the differing round. We cloned its state before verification and rebuilt a second cache from scratch by running serial on the same tokens. Both histories had the same prefix, including the same anchor. With a fresh clone in each cell we then scored the common path one token at a time or verified the exact original block, including its rejected suffix. Every earlier decision in the round matched.
+
+The [recorded values](../evidence/m5/divergence.json) are softcapped target logits for the serial token minus the speculative token. A positive number favors serial.
+
+| First mismatch | Serial history, one step at a time | Serial history, original block | Speculative history, one step at a time | Speculative history, original block |
+| --- | ---: | ---: | ---: | ---: |
+| Linear 4, token 186 | +0.01051 | +0.01399 | −0.01632 | −0.01899 |
+| Upstream, token 24 | +0.00814 | +0.00884 | −0.00307 | −0.00744 |
+
+As controls we changed only draft values outside the causal path, preserving shape, and separately reran just the vocabulary projection on a single row. The first control left the entire selected logit vector unchanged. The second never changed the winning token. On the original block with speculative history, linear 4 changed the selected expert set at visit 33 (zero-based) compared with serial. Upstream changed no expert sets at this position. Both differed in hidden state after the first layer.
+
+This isolates a history effect at these two positions. The cache includes attention and convolution state. These results alone do not distinguish accumulated numerical differences from rollback errors or identify the first operator that introduced a difference.

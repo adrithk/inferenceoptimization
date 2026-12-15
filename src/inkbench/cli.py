@@ -18,7 +18,7 @@ def main():
     )
     parser.add_argument(
         "command",
-        choices="status study timeline traffic chat pilot generate verify profile probes calibrate benchmark feasibility compare replay autotune soak demo bandwidth groups packed shortlist".split(),
+        choices="status study timeline traffic divergence chat pilot generate verify profile probes calibrate benchmark feasibility compare replay autotune soak demo bandwidth groups packed shortlist".split(),
     )
     parser.add_argument(
         "--prompt",
@@ -89,6 +89,12 @@ def main():
         )
     if a.direct and (cmd not in ("generate", "chat") or a.contexts):
         parser.error("--direct requires generate or chat without --context")
+    if cmd == "divergence":
+        from .divergence import run
+
+        if not a.input or len(a.input) != 1 or not a.out:
+            parser.error("divergence requires --input ROUTING_JSONL --out NEW_JSON")
+        return run(a.input[0], a.out)
     if cmd in ("study", "timeline", "traffic"):
         from . import study
 
