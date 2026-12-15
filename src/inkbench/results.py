@@ -153,8 +153,21 @@ def timeline(path):
 def traffic(path):
     meta, *rows = read(path)
     result = []
+    if not meta.get("diagnostic") or not rows or rows[0]["mode"] != "serial":
+        raise ValueError("expected diagnostic routing file starting with serial")
+    reference = rows[0]
     for row in rows:
-        if not row["diagnostic"] or digest(row["ids"]) != row["ids_hash"]:
+        diff = mismatch(reference["ids"], row["ids"])
+        if (
+            not row["diagnostic"]
+            or digest(row["ids"]) != row["ids_hash"]
+            or row["first_difference"] != (diff["index"] if diff else None)
+            or row["decode_tokens"] != len(row["ids"]) - 1
+            or any(
+                row[k] != reference[k]
+                for k in ("prompt_hash", "context", "max_tokens", "device_key")
+            )
+        ):
             raise ValueError("corrupt routing pass")
         record = subset(
             row,
@@ -165,7 +178,16 @@ def traffic(path):
         )
         record.update(condition(row))
         parts = defaultdict(list)
+        ctx = row["context"]
         for block in row["traffic"]:
+            data = block["expert_bytes"]
+            if (
+                block["ctx"] != ctx
+                or not 0 < block["commits"] <= block["positions"]
+                or not 0 < data["unique"] <= data["grouped"] <= data["naive"]
+            ):
+                raise ValueError("inconsistent block or expert accounting")
+            ctx += block["commits"]
             key = "first_32" if block["ctx"] - row["context"] + 1 < 32 else "later"
             parts[key].append(block)
             parts["all"].append(block)

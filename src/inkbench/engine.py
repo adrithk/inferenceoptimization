@@ -298,7 +298,7 @@ class Engine:
             if tail and first_answer is None:
                 first_answer = end - t0
             if echo:
-                print(tail)
+                print(tail, flush=True)
             if events:
                 write(
                     events,

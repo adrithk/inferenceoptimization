@@ -48,3 +48,12 @@ export PYTHONPATH=src
 ```
 
 The exporter checks output hashes and the short screen schedule. A missing matched rate means at least one observation was ineligible. Diagnostic rates include all observations so the table cannot silently select the cleanest subset.
+
+## Count model traffic separately
+
+```sh
+./inkling traffic --out runs/traffic.jsonl
+PYTHONPATH=src .venv/bin/python -m inkbench.results traffic runs/traffic.jsonl
+```
+
+The routing worker records expert selections for each layer visit and replays the serial prefix at the first mismatch. It forces array reads. Use the separate timeline for round durations and the normal study for wall-clock speed. Each routing export checks the serial reference, contexts, output hashes and totals before aggregating.

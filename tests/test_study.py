@@ -96,3 +96,35 @@ class RoutingTests(unittest.TestCase):
                 )
                 if rec["clean_exact"] < 6:
                     self.assertIsNone(rec["matched_tps"])
+
+    def test_matched_routing_and_timeline(self):
+        from inkbench import ROOT
+        import json
+
+        base = ROOT / "evidence/m5"
+        routes = json.loads((base / "traffic.json").read_text())["passes"]
+        traces = json.loads((base / "timeline.json").read_text())["passes"]
+        full = {r["mode"]: r for r in traces if not r["split"]}
+        self.assertEqual(set(full), {r["mode"] for r in routes})
+        for row in routes:
+            trace = full[row["mode"]]
+            self.assertEqual(row["ids_hash"], trace["output_hash"])
+            self.assertEqual(row["prompt_hash"], trace["prompt_hash"])
+            for window in ("first_32", "later"):
+                t = trace["windows"][window]
+                r = row["windows"][window]
+                self.assertEqual(t["tokens"], r["tokens"])
+                self.assertEqual(t["rounds"], r["rounds"])
+            total = row["windows"]["all"]
+            self.assertEqual(total["tokens"], trace["tokens"] - 1)
+            expert = total["expert_bytes"]
+            self.assertTrue(
+                0 < expert["unique"] <= expert["grouped"] <= expert["naive"]
+            )
+            self.assertAlmostEqual(
+                total["bytes_per_token"],
+                (total["dense_and_head"] + total["kv"] + expert["grouped"])
+                / total["tokens"],
+            )
+            if row["first_difference"] is not None:
+                self.assertTrue(row["serial_gap"]["reproduced"])

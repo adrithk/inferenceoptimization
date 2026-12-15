@@ -46,3 +46,19 @@ A separate 16-token run forced graph boundaries around operator families. The th
 | Output head | 7.7% | 4.3% | 3.1% |
 
 The remaining work includes the drafter where used, routing, normalization, activation, KV updates and unassigned commands. [Reproduce these runs](baseline.md) to investigate a different workload. Local traces retain generated IDs. The public exports omit them.
+
+## How much more can expert reuse save?
+
+The [routing replay](../evidence/m5/traffic.json) matched the output hashes, number of rounds and committed token counts of the independent GPU timeline for each decoder. It recorded all verification positions, including rejected proposals. The serial replay reproduced the winning token at each first mismatch. Its top-two softcapped logit gap was 0.01051 for the linear 4 divergence and 0.00814 for the upstream divergence. A small gap helps localize a failure. It does not excuse it.
+
+| Decoder | Positions checked for 255 decode tokens | Modeled GB/token | Rate at 112.8 GB/s | Additional bytes saved by perfect reuse within a visit |
+| --- | ---: | ---: | ---: | ---: |
+| Serial | 255 | 2.143 | 52.6 tok/s | 0% |
+| Linear 4 | 532 | 1.885 | 59.8 tok/s | 0% |
+| Upstream | 377 | 1.587 | 71.1 tok/s | 1.43% |
+
+The [byte model](../src/inkbench/diagnostics.py) adds packed expert weights per group of up to four assignments, dense projections and output head once per verification round, plus one FP16 key/value scan per layer visit. It uses the actual mixed-format slab offsets, 48 visits and each layer's attention window. Before the 32-token boundary, linear 4 required 1.312 modeled GB per committed token. Later it required 1.964. An entire round belongs to the window in which it starts.
+
+The bandwidth column divides an earlier MLX 0.32.4 copy measurement by the modeled bytes. Serial achieved about 43% of this proxy rate in the instrumented replay. Neither the copy test nor the model measures physical DRAM traffic in the decoder. Cache reuse, extra reads, draft work, unmodeled tensors and compute costs all affect real execution. These rates are conditional estimates, not hardware limits.
+
+The [upstream planner](https://github.com/ShinMegamiBoson/lookatmyquant/blob/baf698cb094bc18e941d5726ae1f46e3ac9b898c/runtime_mlx/inkling/fast_kernels.py#L3471-L3503) already groups four routes to an expert. Replacing the grouped count by one read per distinct expert leaves little additional traffic to remove here. This bound holds for the recorded routing decisions and the same set of verified positions. Reducing rejected verification work or speeding up the projections themselves could still help. The decoders eventually generate different continuations, so this table cannot rank exact performance.
