@@ -3,6 +3,7 @@
 import ctypes as C
 import functools
 import json
+import os
 import platform
 import re
 import subprocess
@@ -39,6 +40,42 @@ def thermal():
     return thermal_reader()()
 
 
+class _UsageV2(C.Structure):
+    """Darwin sys/resource.h rusage_info_v2. Export only this process's counters."""
+
+    _fields_ = [("uuid", C.c_uint8 * 16)] + [
+        (k, C.c_uint64)
+        for k in (
+            "user_time system_time pkg_idle_wkups interrupt_wkups pageins wired_size "
+            "resident_size phys_footprint proc_start_abstime proc_exit_abstime "
+            "child_user_time child_system_time child_pkg_idle_wkups child_interrupt_wkups "
+            "child_pageins child_elapsed_abstime diskio_bytesread diskio_byteswritten"
+        ).split()
+    ]
+
+
+@functools.cache
+def _rusage():
+    fn = C.CDLL("/usr/lib/libproc.dylib", use_errno=True).proc_pid_rusage
+    fn.argtypes = (C.c_int, C.c_int, C.POINTER(_UsageV2))
+    fn.restype = C.c_int
+    return fn
+
+
+def process_memory():
+    """Process-level context for global VM flags. Never replaces the global gate."""
+    usage = _UsageV2()
+    if _rusage()(os.getpid(), 2, C.byref(usage)) != 0:
+        err = C.get_errno()
+        raise OSError(err, os.strerror(err))
+    return dict(
+        pageins=usage.pageins,
+        disk_read_bytes=usage.diskio_bytesread,
+        footprint_bytes=usage.phys_footprint,
+        resident_bytes=usage.resident_size,
+    )
+
+
 def sample():
     stats = capture("/usr/bin/vm_stat")
     counts = {k: int(v) for k, v in re.findall(r"^([^:\n]+):\s+(\d+)\.", stats, re.M)}
@@ -53,6 +90,7 @@ def sample():
         pageouts=counts["Pageouts"],
         compressed_pages=counts["Pages occupied by compressor"],
         power=capture("/usr/bin/pmset", "-g", "batt").splitlines()[0],
+        process=process_memory(),
     )
 
 

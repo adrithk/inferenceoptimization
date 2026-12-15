@@ -18,7 +18,7 @@ def subset(row, keys):
 
 def condition(row):
     a, b = row["before"], row["after"]
-    return dict(
+    measures = dict(
         issues=row["issues"],
         thermal=[a["thermal"], b["thermal"]],
         power=a["power"],
@@ -27,6 +27,17 @@ def condition(row):
             for k in ("swap_mb", "swapouts", "swapins", "pageouts")
         },
     )
+    if "process" in a:
+        start, end = a["process"], b["process"]
+        changes = {k: end[k] - start[k] for k in ("pageins", "disk_read_bytes")}
+        if min(changes.values()) < 0:
+            raise ValueError("process counters decreased")
+        measures["process"] = dict(
+            **changes,
+            footprint_bytes=[start["footprint_bytes"], end["footprint_bytes"]],
+            resident_bytes=[start["resident_bytes"], end["resident_bytes"]],
+        )
+    return measures
 
 
 def rate(rows):
@@ -44,10 +55,16 @@ def screen(path):
     header.update(
         condition(meta), long_modes=meta.get("long_modes", ["linear4", "serial"])
     )
+    if "idle_seconds" in meta:
+        header.update(subset(meta, "idle_seconds recommended_bytes resident_mlx_bytes"))
+        header["idle"] = []
     observations = []
     groups = defaultdict(list)
     refs = {}
     for r in rows:
+        if r["stage"] in ("unloaded", "resident"):
+            header["idle"].append(dict(**subset(r, "stage seconds"), **condition(r)))
+            continue
         if (
             r["device_key"] != meta["device_key"]
             or r["diagnostic"]
@@ -79,6 +96,11 @@ def screen(path):
             ):
                 raise ValueError("screen eligibility mismatch")
             groups[r["mode"]].append(record)
+    if meta.get("idle_seconds") and [r["stage"] for r in header["idle"]] != [
+        "unloaded",
+        "resident",
+    ]:
+        raise ValueError("missing idle controls")
     planned = [(i, t[0], m) for i, t, m in schedule(meta["reps"], meta["modes"])]
     actual = [
         (r["rep"], r["prompt_id"], r["mode"])

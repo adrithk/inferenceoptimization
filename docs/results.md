@@ -28,6 +28,17 @@ Default linear 4 observed 22.37 and 22.39 tokens/s against 22.44 and 22.49 for s
 
 **The first mismatch was token 186 for linear 4 with either drafter and either tested builder, and token 24 for stock upstream.** Stock linear 3 also diverged at token 186. Ordinals here start at one. The data files use zero-based indices. We require the complete token sequence to match, including thinking and control tokens.
 
+### Does removing the drafter solve paging?
+
+The [serial-only control](../evidence/m5/serial-only.json) loaded no drafter or proposal head. MLX reported a 12.71 GB recommended working set for this GPU, 8.71 GB active after load and a peak of 9.16 GB across the control. The process footprint at the start of the warmed idle period was 9.20 GB. System swap use grew by 2,561 MiB at load. A model fitting inside Metal's working-set recommendation does not ensure the whole machine fits in physical memory.
+
+| Six-second idle control | System pageouts | System swapins | Process page-ins | Process disk reads |
+| --- | ---: | ---: | ---: | ---: |
+| Before model load | 4 | 539 | 0 | 0 |
+| Model resident after warmup | 77 | 7,371 | 0 | 0 |
+
+Eleven of 12 A/A timings were flagged even though this process recorded no page-ins or disk reads in those intervals. No complete A/A pair passed. All six short screen trials matched, with zero eligible timings. The 256-token replay regenerated the serial hash observed with the default drafter loaded. It recorded 84 process page-ins and 2,310,144 disk bytes read, with 276 system pageouts. The 128-token context probe again stopped the ladder. These controls show why system counters alone cannot attribute the source of paging. Keeping them as a conservative gate also prevents us from mistaking background contention for an optimization.
+
 ## Phase 2 · Explain the slowdown
 
 ![Linear 4 advances fewer tokens per round later in the same response](../evidence/m5/rounds.svg)

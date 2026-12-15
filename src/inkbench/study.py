@@ -37,11 +37,16 @@ def collect(
     replay=2,
     contexts=(),
     long_modes=("linear4", "serial"),
+    idle_seconds=0,
 ):
-    if (tokens < 2 or min(chunk, reps) < 1 or any(ctx < 1 for ctx in contexts)) or min(
-        aa, replay
-    ) < 0:
+    if (
+        (tokens < 2 or min(chunk, reps) < 1 or any(ctx < 1 for ctx in contexts))
+        or min(aa, replay) < 0
+        or idle_seconds < 0
+    ):
         raise ValueError("invalid study dimensions")
+    if drafter == "none" and (stock or set(modes) | set(long_modes) != {"serial"}):
+        raise ValueError("without a drafter use serial only and omit --stock-head")
     if len(set(modes)) != len(modes) or not set(modes) <= set(MODES) or not modes:
         raise ValueError("use distinct baseline modes")
     if (
@@ -53,6 +58,20 @@ def collect(
     path = Path(path)
     path.parent.mkdir(parents=True, exist_ok=True)
     with path.open("x") as f:
+
+        def idle(stage):
+            a = host.sample()
+            time.sleep(idle_seconds)
+            b = host.sample()
+            return dict(
+                stage=stage,
+                seconds=b["at"] - a["at"],
+                before=a,
+                after=b,
+                issues=host.issues(a, b),
+            )
+
+        unloaded = idle("unloaded") if idle_seconds else None
         before = host.sample()
         t = time.perf_counter()
         eng = Engine(drafter, chunk, stock_head=stock)
@@ -78,8 +97,15 @@ def collect(
                 replay=replay,
                 contexts=contexts,
                 long_modes=long_modes,
+                idle_seconds=idle_seconds,
+                recommended_bytes=eng.mx.device_info(eng.mx.gpu).get(
+                    "max_recommended_working_set_size"
+                ),
+                resident_mlx_bytes=eng.mx.get_active_memory(),
             ),
         )
+        if unloaded:
+            write(f, unloaded)
         print("loaded", drafter, round(load, 2), host.issues(before, after), flush=True)
         refs = {}
         heavy = 0
@@ -124,10 +150,12 @@ def collect(
                 raise RuntimeError("sustained pressure")
             return r
 
-        trial("cold", REPLAY, "linear4", 32)
+        trial("cold", REPLAY, "linear4" if "linear4" in modes else modes[0], 32)
         time.sleep(5)
         for mode in modes:
             trial("warmup", REPLAY, mode, 16)
+        if idle_seconds:
+            write(f, idle("resident"))
         for task in suite("dev")[:3]:
             trial("reference", task, "serial", tokens)
         for pair in range(aa):
@@ -141,6 +169,8 @@ def collect(
                 for mode in long_modes if rep % 2 == 0 else reversed(long_modes):
                     trial("repeat", REPLAY, mode, 256, rep)
         for mode in ("serial", "upstream", "linear4"):
+            if mode not in modes:
+                continue
             for ctx in contexts:
                 r = trial("fit", suite("dev")[0], mode, tokens, ctx=ctx)
                 if r["issues"]:

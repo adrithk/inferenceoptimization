@@ -57,3 +57,14 @@ PYTHONPATH=src .venv/bin/python -m inkbench.results traffic runs/traffic.jsonl
 ```
 
 The routing worker records expert selections for each layer visit and replays the serial prefix at the first mismatch. It forces array reads. Use the separate timeline for round durations and the normal study for wall-clock speed. Each routing export checks the serial reference, contexts, output hashes and totals before aggregating.
+
+## Isolate model memory from background VM activity
+
+```sh
+./inkling study --drafter none --idle-seconds 6 --context 128 512 2048 4096 --aa-pairs 6 --long-reps 1 --out runs/serial-only.jsonl
+PYTHONPATH=src .venv/bin/python -m inkbench.results screen runs/serial-only.jsonl
+```
+
+With no drafter, the cold request, A/A checks, development screen, long replay and context ladder all use the same serial decoder. This control also avoids allocating the proposal head. Add `--idle-seconds 6` to any study to record equal-duration idle intervals immediately before loading and after warmup. Neither interval counts toward throughput.
+
+New measurements include process page-ins and disk read deltas from Darwin's `proc_pid_rusage` alongside system counters. The resident size and physical footprint are process snapshots at interval boundaries. Active MLX allocation, peak MLX allocation and Metal's recommended working set describe different quantities. Peak process memory can exceed the two snapshots. All snapshots sit outside the timed decode interval. Background paging can interfere even if the model process reads nothing from storage. The same machine-level exclusion rules apply.

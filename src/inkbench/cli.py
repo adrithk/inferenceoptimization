@@ -31,7 +31,13 @@ def main():
     )
     parser.add_argument("--modes", nargs="+")
     parser.add_argument("--aa-pairs", type=int, default=4)
-    parser.add_argument("--long-modes", nargs="+", default=["linear4", "serial"])
+    parser.add_argument("--long-modes", nargs="+")
+    parser.add_argument(
+        "--idle-seconds",
+        type=int,
+        default=0,
+        help="Study only. Sample VM activity before load and during a warmed idle interval.",
+    )
     parser.add_argument("--long-reps", type=int, default=2)
     parser.add_argument(
         "--drafter", choices=["none", "default", "specialist"], default="default"
@@ -71,6 +77,8 @@ def main():
     parser.add_argument("--port", type=int, default=8787)
     a = parser.parse_args()
     cmd = a.command
+    if a.idle_seconds < 0 or (a.idle_seconds and cmd != "study"):
+        parser.error("--idle-seconds requires study and a nonnegative integer")
     if a.chunk is None:
         a.chunk = 32 if cmd in ("chat", "study", "timeline", "traffic") else 256
     if a.mode is None:
@@ -84,8 +92,8 @@ def main():
     if cmd in ("study", "timeline", "traffic"):
         from . import study
 
-        if not a.out or a.drafter == "none":
-            parser.error("supply --out NEW_FILE and a drafter")
+        if not a.out or (cmd != "study" and a.drafter == "none"):
+            parser.error("supply --out NEW_FILE and a drafter for timeline or traffic")
         if (
             a.tokens is not None
             and a.tokens < 2
@@ -97,6 +105,7 @@ def main():
                 "expected at least two tokens, a positive chunk and positive repetitions"
             )
         if cmd == "study":
+            serial_only = a.drafter == "none"
             return study.collect(
                 a.out,
                 a.drafter,
@@ -104,11 +113,12 @@ def main():
                 a.reps or 2,
                 a.tokens or 32,
                 a.chunk,
-                a.modes or study.MODES,
+                a.modes or (["serial"] if serial_only else study.MODES),
                 a.aa_pairs,
                 a.long_reps,
                 a.contexts or (),
-                a.long_modes,
+                a.long_modes or (["serial"] if serial_only else ["linear4", "serial"]),
+                a.idle_seconds,
             )
         if cmd == "traffic":
             from .profile import traffic
