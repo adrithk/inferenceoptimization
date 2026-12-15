@@ -194,12 +194,14 @@ def compare(condition, base, order, cap, serial, other, expected):
 def probe(engine, prompt, ref, row):
     import numpy as np
     from runtime_mlx.inkling.generate import _unwrap_model
+    from .cache_probe import cache_delta, early, hybrid
 
     start, offset, j = locate(row)
     i = start + offset
     if i >= len(ref["ids"]):
         raise ValueError("length differences require a separate EOS investigation")
     model = _unwrap_model(engine.rt.model)
+    origin = early(engine, model, prompt, ref, row, capture, serial_history)
     snapshot = capture(engine, model, prompt, row, start, j)
     draft, tree = snapshot["draft"], snapshot["tree"]
     parents = tree["parents"] if tree is not None else list(range(-1, len(draft) - 1))
@@ -233,6 +235,17 @@ def probe(engine, prompt, ref, row):
     for key, side in (("serial_step", "serial"), ("speculative_block", "speculative")):
         if result[key]["winner"] != side or not result[key]["earlier_decisions_match"]:
             raise RuntimeError(f"{key} failed to reproduce the recorded decision")
+    mixed = {}
+    spec = snapshot["cache"]
+    if serial.seq_len <= 1024:
+        for name, cache in (
+            ("speculative_kv_serial_conv", hybrid(spec, serial)),
+            ("serial_kv_speculative_conv", hybrid(serial, spec)),
+        ):
+            sample = evaluate(engine.mx, model, cache, draft, tree, nodes, True)
+            mixed[name] = compare(
+                sample, base, order, model.lm_head.cap, *choices, expected
+            )
     return dict(
         mode=row["mode"],
         diagnostic=True,
@@ -246,6 +259,9 @@ def probe(engine, prompt, ref, row):
         reference_hash=ref["ids_hash"],
         prompt_hash=row["prompt_hash"],
         cells=result,
+        origin=origin,
+        history_delta=cache_delta(serial, spec) if mixed else None,
+        mixed_block=mixed,
     )
 
 

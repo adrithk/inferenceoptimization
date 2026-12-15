@@ -89,4 +89,22 @@ The [recorded values](../evidence/m5/divergence.json) are softcapped target logi
 
 As controls we changed only draft values outside the causal path, preserving shape, and separately reran just the vocabulary projection on a single row. The first control left the entire selected logit vector unchanged. The second never changed the winning token. On the original block with speculative history, linear 4 changed the selected expert set at visit 33 (zero-based) compared with serial. Upstream changed no expert sets at this position. Both differed in hidden state after the first layer.
 
-This isolates a history effect at these two positions. The cache includes attention and convolution state. These results alone do not distinguish accumulated numerical differences from rollback errors or identify the first operator that introduced a difference.
+### Which state mattered?
+
+With block shape fixed, we swapped the attention cache (keys and values, or KV) separately from the four short convolution histories at every layer visit. Both hybrids preserved the common earlier decisions. The winning token followed **the source of the KV cache** at both positions.
+
+| History used for the original verification block | Linear 4 signed margin | Upstream signed margin |
+| --- | ---: | ---: |
+| Speculative KV, serial convolution | −0.02237 | −0.00883 |
+| Serial KV, speculative convolution | +0.01833 | +0.00774 |
+
+The [cache diagnostic](../src/inkbench/cache_probe.py) found equal active KV and convolution values immediately after prompt processing. Both first verification blocks were fully accepted. By the end of those blocks, the active KV buffers differed in 296,583 elements for linear 4 and 448,916 for upstream. There had been no rejection. This comparison ignores unused buffer capacity and treats signed zero as equal.
+
+We then ran only layer zero from the same serial prompt state and compared the anchor token alone and in the exact first draft. These were the first unequal outputs among the recorded intermediates.
+
+| First block | Last equal value checked | First unequal value checked | Largest absolute difference |
+| --- | --- | --- | ---: |
+| Linear 4, width 4 | Rotated gated attention output | Attention output projection including its output rotation | 0.00017304 |
+| Upstream, width 6 | Rotated input to the fused projections | Fused Q/K/V, relative position and output gate projections | 0.00001144 |
+
+For the next partially accepted block we checked all 48 visits against an independent slice of the pre-rollback KV state and a reconstruction of each three-position convolution history. Linear 4 kept two of four positions. Upstream kept three of eight. Both checks had zero unequal values. These measurements locate early numerical differences and test two linear rollback cases. They do not prove tree rollback correctness or that a single kernel accounts for either later flip.

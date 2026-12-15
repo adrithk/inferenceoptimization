@@ -72,3 +72,63 @@ class DivergenceTests(unittest.TestCase):
                 self.assertEqual(
                     cell["winner"] == "serial", cell["serial_minus_speculative"] > 0
                 )
+
+
+class CacheTests(unittest.TestCase):
+    def snapshot(self):
+        from types import SimpleNamespace
+
+        return SimpleNamespace(
+            seq_len=2,
+            kv_len=[2],
+            kv_start=[0],
+            l18_state=None,
+            kv_f16=[np.zeros((2, 1, 4, 8))],
+            conv_states=[[np.zeros((1, 3, 8)) for _ in range(4)]],
+        )
+
+    def test_cache_ignores_unused_capacity_and_separates_state(self):
+        from inkbench.cache_probe import cache_delta, hybrid
+
+        a, b = self.snapshot(), self.snapshot()
+        b.kv_f16[0][:, :, 2:, :] = np.nan
+        b.conv_states[0][1][0, 0, 3] = 1
+        summary = cache_delta(a, b)
+        self.assertEqual(summary["kv"]["changed"], 0)
+        self.assertEqual(summary["conv"]["changed"], 1)
+        b.kv_f16[0][1, 0, 1, 5] = 0.5
+        summary = cache_delta(a, hybrid(b, a))
+        self.assertEqual(summary["kv"]["changed"], 1)
+        self.assertEqual(summary["conv"]["changed"], 0)
+        self.assertEqual(cache_delta(a, b)["conv"]["changed"], 1)
+
+    def test_different_layouts_fail(self):
+        from inkbench.cache_probe import cache_delta
+
+        a, b = self.snapshot(), self.snapshot()
+        b.kv_len[0] = 1
+        with self.assertRaises(ValueError):
+            cache_delta(a, b)
+        with self.assertRaises(ValueError):
+            cache_delta(b, b)
+
+    def test_measured_prefill_and_trim(self):
+        import json
+        from inkbench import ROOT
+
+        passes = json.loads((ROOT / "evidence/m5/divergence.json").read_text())[
+            "passes"
+        ]
+        for record in passes:
+            origin = record["origin"]
+            for name in ("kv", "conv"):
+                self.assertEqual(origin["prefill"][name]["changed"], 0)
+                self.assertGreater(origin["after_full_acceptance"][name]["changed"], 0)
+                self.assertEqual(origin["rollback"][name]["changed"], 0)
+            self.assertTrue(
+                all(
+                    c["earlier_decisions_match"] for c in record["mixed_block"].values()
+                )
+            )
+            self.assertEqual(origin["anchor_first_layer"]["embedding"]["changed"], 0)
+            self.assertGreater(origin["anchor_first_layer"]["out"]["changed"], 0)

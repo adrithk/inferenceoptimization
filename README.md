@@ -8,6 +8,8 @@ The target is a **25% sustained decoding improvement** over the strongest tested
 
 **[M5 baseline and GPU profile](docs/results.md)** · All 84 short trials with the two drafters reproduced serial output. Only 43 passed the machine checks. In a longer replay, linear 4 slowed as accepted tokens per round fell, then diverged at token 186. No sustained speedup has qualified.
 
+**[Why the same prefix produced different tokens](docs/results.md#which-part-of-speculation-changed-the-token)** · Replaying the failing round one token at a time still produced the speculative answer. Restoring the serial attention cache changed the winner back on both tested mismatches. The first numerical differences appeared before any rejected proposal.
+
 ## Why this might work
 
 Inkling routes each token to eight experts per layer and visits 24 physical layers 48 times. Checking more draft tokens together can save memory reads, but verifying discarded branches still costs time. The upstream [scheduler](https://github.com/ShinMegamiBoson/lookatmyquant/blob/baf698cb094bc18e941d5726ae1f46e3ac9b898c/runtime_mlx/inkling_codec.py#L96-L162) interpolates between two latency tables up to a context of 700. Inkbench tests whether measuring real round costs at longer contexts improves the choice between a single step, a chain and a branching tree.
