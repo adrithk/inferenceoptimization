@@ -1,0 +1,2221 @@
+{
+  "setup": {
+    "machine": {
+      "model": "Mac17,3",
+      "chip": "Apple M5",
+      "gpu_cores": 8,
+      "memory": "16 GB",
+      "os": "26.6.2",
+      "build": "25G83",
+      "python": "3.12.14",
+      "mlx": "0.32.5",
+      "mlx_lm": "0.32.2",
+      "runtime": "baf698cb094bc18e941d5726ae1f46e3ac9b898c",
+      "revisions": {
+        "weights": "05d55f3ca70d7a9556c9adfb2bf9492551d8f6fd",
+        "drafter": "066145afce01614b6b4b57b6eabc355a9e90b905"
+      }
+    },
+    "drafter": "default",
+    "device_key": "ae5dc8fd2a344ff83b6da8dddd31e7d20bfb58cec30e2ca0ba6b419c188917b3",
+    "stock_head": false,
+    "chunk": 32,
+    "tokens": 32,
+    "modes": [
+      "serial",
+      "upstream",
+      "linear2",
+      "linear3",
+      "linear4",
+      "linear6",
+      "linear8"
+    ],
+    "reps": 2,
+    "aa": 4,
+    "replay": 2,
+    "contexts": [
+      128,
+      512,
+      2048,
+      4096
+    ],
+    "seconds": 5.728745208994951,
+    "issues": [
+      "swap_mb",
+      "swapouts",
+      "pageouts"
+    ],
+    "thermal": [
+      "nominal",
+      "nominal"
+    ],
+    "power": "Now drawing from 'Battery Power'",
+    "vm_delta": {
+      "swap_mb": 2947.62,
+      "swapouts": 188227,
+      "swapins": 204,
+      "pageouts": 880
+    },
+    "long_modes": [
+      "linear4",
+      "serial"
+    ]
+  },
+  "screen": {
+    "linear4": {
+      "trials": 6,
+      "clean_exact": 3,
+      "exact": 6,
+      "diagnostic_all_tps": 38.603364845042805,
+      "matched_tps": null,
+      "median_ttft_s": 0.4733775205022539
+    },
+    "upstream": {
+      "trials": 6,
+      "clean_exact": 2,
+      "exact": 6,
+      "diagnostic_all_tps": 41.96705569204606,
+      "matched_tps": null,
+      "median_ttft_s": 0.4751564789985423
+    },
+    "linear8": {
+      "trials": 6,
+      "clean_exact": 2,
+      "exact": 6,
+      "diagnostic_all_tps": 34.20976020589253,
+      "matched_tps": null,
+      "median_ttft_s": 0.4746193130049505
+    },
+    "linear6": {
+      "trials": 6,
+      "clean_exact": 3,
+      "exact": 6,
+      "diagnostic_all_tps": 38.82742496730504,
+      "matched_tps": null,
+      "median_ttft_s": 0.47562462499627145
+    },
+    "linear2": {
+      "trials": 6,
+      "clean_exact": 4,
+      "exact": 6,
+      "diagnostic_all_tps": 30.292140613922776,
+      "matched_tps": null,
+      "median_ttft_s": 0.475299374491442
+    },
+    "linear3": {
+      "trials": 6,
+      "clean_exact": 3,
+      "exact": 6,
+      "diagnostic_all_tps": 34.25430950530495,
+      "matched_tps": null,
+      "median_ttft_s": 0.477122791497095
+    },
+    "serial": {
+      "trials": 6,
+      "clean_exact": 3,
+      "exact": 6,
+      "diagnostic_all_tps": 22.64742572173259,
+      "matched_tps": null,
+      "median_ttft_s": 0.47448500000609783
+    }
+  },
+  "observations": [
+    {
+      "stage": "cold",
+      "rep": 0,
+      "prompt_id": "explain",
+      "mode": "linear4",
+      "context": 19,
+      "max_tokens": 32,
+      "ids_hash": "c6ee88187d950170c180de2574344ca172ec7a462478672b75bd5edf53998816",
+      "prompt_hash": "e71a8ef66083e61a0a67b767799fce64073f55f1111a936eb373de6d76863f57",
+      "ttft_s": 4.221502375003183,
+      "decode_tokens": 31,
+      "decode_s": 0.9840339999936987,
+      "peak_mb": 9233.585864,
+      "valid": false,
+      "issues": [
+        "swapouts",
+        "paging"
+      ],
+      "thermal": [
+        "nominal",
+        "nominal"
+      ],
+      "power": "Now drawing from 'Battery Power'",
+      "vm_delta": {
+        "swap_mb": -513.81,
+        "swapouts": 44944,
+        "swapins": 77003,
+        "pageouts": 0
+      },
+      "reference": false,
+      "first_difference": null
+    },
+    {
+      "stage": "warmup",
+      "rep": 0,
+      "prompt_id": "explain",
+      "mode": "serial",
+      "context": 19,
+      "max_tokens": 16,
+      "ids_hash": "640ed8a3c2ee2d739f112d567c7b4e976b495c7eb2625e41fe25e68f0847ae99",
+      "prompt_hash": "e71a8ef66083e61a0a67b767799fce64073f55f1111a936eb373de6d76863f57",
+      "ttft_s": 1.0058453329984332,
+      "decode_tokens": 15,
+      "decode_s": 0.6829826250032056,
+      "peak_mb": 9299.59631,
+      "valid": false,
+      "issues": [
+        "pageouts"
+      ],
+      "thermal": [
+        "nominal",
+        "nominal"
+      ],
+      "power": "Now drawing from 'Battery Power'",
+      "vm_delta": {
+        "swap_mb": -8.0,
+        "swapouts": 0,
+        "swapins": 568,
+        "pageouts": 91
+      },
+      "reference": true,
+      "first_difference": null
+    },
+    {
+      "stage": "warmup",
+      "rep": 0,
+      "prompt_id": "explain",
+      "mode": "upstream",
+      "context": 19,
+      "max_tokens": 16,
+      "ids_hash": "640ed8a3c2ee2d739f112d567c7b4e976b495c7eb2625e41fe25e68f0847ae99",
+      "prompt_hash": "e71a8ef66083e61a0a67b767799fce64073f55f1111a936eb373de6d76863f57",
+      "ttft_s": 0.23901295899122488,
+      "decode_tokens": 15,
+      "decode_s": 0.3962909160036361,
+      "peak_mb": 9297.314994,
+      "valid": false,
+      "issues": [],
+      "thermal": [
+        "nominal",
+        "nominal"
+      ],
+      "power": "Now drawing from 'Battery Power'",
+      "vm_delta": {
+        "swap_mb": -16.07,
+        "swapouts": 0,
+        "swapins": 808,
+        "pageouts": 0
+      },
+      "reference": true,
+      "first_difference": null
+    },
+    {
+      "stage": "warmup",
+      "rep": 0,
+      "prompt_id": "explain",
+      "mode": "linear2",
+      "context": 19,
+      "max_tokens": 16,
+      "ids_hash": "640ed8a3c2ee2d739f112d567c7b4e976b495c7eb2625e41fe25e68f0847ae99",
+      "prompt_hash": "e71a8ef66083e61a0a67b767799fce64073f55f1111a936eb373de6d76863f57",
+      "ttft_s": 0.24079158299718983,
+      "decode_tokens": 15,
+      "decode_s": 0.5283103340043453,
+      "peak_mb": 9291.807048,
+      "valid": false,
+      "issues": [
+        "pageouts",
+        "paging"
+      ],
+      "thermal": [
+        "nominal",
+        "nominal"
+      ],
+      "power": "Now drawing from 'Battery Power'",
+      "vm_delta": {
+        "swap_mb": -48.0,
+        "swapouts": 0,
+        "swapins": 3200,
+        "pageouts": 12
+      },
+      "reference": true,
+      "first_difference": null
+    },
+    {
+      "stage": "warmup",
+      "rep": 0,
+      "prompt_id": "explain",
+      "mode": "linear3",
+      "context": 19,
+      "max_tokens": 16,
+      "ids_hash": "640ed8a3c2ee2d739f112d567c7b4e976b495c7eb2625e41fe25e68f0847ae99",
+      "prompt_hash": "e71a8ef66083e61a0a67b767799fce64073f55f1111a936eb373de6d76863f57",
+      "ttft_s": 0.2388726250064792,
+      "decode_tokens": 15,
+      "decode_s": 0.3903715829947032,
+      "peak_mb": 9296.512326,
+      "valid": false,
+      "issues": [
+        "pageouts"
+      ],
+      "thermal": [
+        "nominal",
+        "nominal"
+      ],
+      "power": "Now drawing from 'Battery Power'",
+      "vm_delta": {
+        "swap_mb": -8.0,
+        "swapouts": 0,
+        "swapins": 507,
+        "pageouts": 4
+      },
+      "reference": true,
+      "first_difference": null
+    },
+    {
+      "stage": "warmup",
+      "rep": 0,
+      "prompt_id": "explain",
+      "mode": "linear4",
+      "context": 19,
+      "max_tokens": 16,
+      "ids_hash": "640ed8a3c2ee2d739f112d567c7b4e976b495c7eb2625e41fe25e68f0847ae99",
+      "prompt_hash": "e71a8ef66083e61a0a67b767799fce64073f55f1111a936eb373de6d76863f57",
+      "ttft_s": 0.23846008299733512,
+      "decode_tokens": 15,
+      "decode_s": 0.4459576249937527,
+      "peak_mb": 9296.868182,
+      "valid": false,
+      "issues": [
+        "pageouts",
+        "paging"
+      ],
+      "thermal": [
+        "nominal",
+        "nominal"
+      ],
+      "power": "Now drawing from 'Battery Power'",
+      "vm_delta": {
+        "swap_mb": -24.0,
+        "swapouts": 0,
+        "swapins": 1384,
+        "pageouts": 30
+      },
+      "reference": true,
+      "first_difference": null
+    },
+    {
+      "stage": "warmup",
+      "rep": 0,
+      "prompt_id": "explain",
+      "mode": "linear6",
+      "context": 19,
+      "max_tokens": 16,
+      "ids_hash": "640ed8a3c2ee2d739f112d567c7b4e976b495c7eb2625e41fe25e68f0847ae99",
+      "prompt_hash": "e71a8ef66083e61a0a67b767799fce64073f55f1111a936eb373de6d76863f57",
+      "ttft_s": 0.23790795799868647,
+      "decode_tokens": 15,
+      "decode_s": 0.3459936250001192,
+      "peak_mb": 9298.092982,
+      "valid": false,
+      "issues": [],
+      "thermal": [
+        "nominal",
+        "nominal"
+      ],
+      "power": "Now drawing from 'Battery Power'",
+      "vm_delta": {
+        "swap_mb": 0.0,
+        "swapouts": 0,
+        "swapins": 8,
+        "pageouts": 0
+      },
+      "reference": true,
+      "first_difference": null
+    },
+    {
+      "stage": "warmup",
+      "rep": 0,
+      "prompt_id": "explain",
+      "mode": "linear8",
+      "context": 19,
+      "max_tokens": 16,
+      "ids_hash": "640ed8a3c2ee2d739f112d567c7b4e976b495c7eb2625e41fe25e68f0847ae99",
+      "prompt_hash": "e71a8ef66083e61a0a67b767799fce64073f55f1111a936eb373de6d76863f57",
+      "ttft_s": 0.23866845799784642,
+      "decode_tokens": 15,
+      "decode_s": 0.40707566699711606,
+      "peak_mb": 9291.923432,
+      "valid": false,
+      "issues": [
+        "pageouts",
+        "paging"
+      ],
+      "thermal": [
+        "nominal",
+        "nominal"
+      ],
+      "power": "Now drawing from 'Battery Power'",
+      "vm_delta": {
+        "swap_mb": -16.0,
+        "swapouts": 0,
+        "swapins": 1272,
+        "pageouts": 18
+      },
+      "reference": true,
+      "first_difference": null
+    },
+    {
+      "stage": "reference",
+      "rep": 0,
+      "prompt_id": "code-0",
+      "mode": "serial",
+      "context": 41,
+      "max_tokens": 32,
+      "ids_hash": "c30d5465078ae2baa0d46d6627b9a0f21df0cc6f5638bc69ff701230a0cd8696",
+      "prompt_hash": "e66f13ca5b51c8fe23b1d389fdbcaa44fa403b2b94ff25994da98a55fe4a5528",
+      "ttft_s": 0.48220358400430996,
+      "decode_tokens": 31,
+      "decode_s": 1.3619570000009844,
+      "peak_mb": 9355.602696,
+      "valid": false,
+      "issues": [
+        "pageouts",
+        "paging"
+      ],
+      "thermal": [
+        "nominal",
+        "nominal"
+      ],
+      "power": "Now drawing from 'Battery Power'",
+      "vm_delta": {
+        "swap_mb": -8.0,
+        "swapouts": 0,
+        "swapins": 1048,
+        "pageouts": 41
+      },
+      "reference": true,
+      "first_difference": null
+    },
+    {
+      "stage": "reference",
+      "rep": 0,
+      "prompt_id": "reasoning-0",
+      "mode": "serial",
+      "context": 61,
+      "max_tokens": 32,
+      "ids_hash": "ee37c8cc0d9cd43a8908fd55f1be637ab1a363ba651c6ac37c793e9ba9e189cc",
+      "prompt_hash": "2587d463df5cdacaa83ad5b744b4e998f51e6bc7e80b32268fcb2877dc0f9435",
+      "ttft_s": 0.6354581659979885,
+      "decode_tokens": 31,
+      "decode_s": 1.3589921670063632,
+      "peak_mb": 9379.9272,
+      "valid": false,
+      "issues": [
+        "pageouts",
+        "paging"
+      ],
+      "thermal": [
+        "nominal",
+        "nominal"
+      ],
+      "power": "Now drawing from 'Battery Power'",
+      "vm_delta": {
+        "swap_mb": -40.0,
+        "swapouts": 0,
+        "swapins": 2908,
+        "pageouts": 19
+      },
+      "reference": true,
+      "first_difference": null
+    },
+    {
+      "stage": "reference",
+      "rep": 0,
+      "prompt_id": "prose-0",
+      "mode": "serial",
+      "context": 39,
+      "max_tokens": 32,
+      "ids_hash": "21d104eb59410b968db8c9187b6921089cccec6c7edb6b75030054a7b7fe4955",
+      "prompt_hash": "a622e35609d0b4784ea9d292d90b4d9cae0db270712b250bd296de3741009be9",
+      "ttft_s": 0.46056895900983363,
+      "decode_tokens": 31,
+      "decode_s": 1.360321957996348,
+      "peak_mb": 9355.750724,
+      "valid": false,
+      "issues": [],
+      "thermal": [
+        "nominal",
+        "nominal"
+      ],
+      "power": "Now drawing from 'Battery Power'",
+      "vm_delta": {
+        "swap_mb": 0.0,
+        "swapouts": 0,
+        "swapins": 176,
+        "pageouts": 0
+      },
+      "reference": true,
+      "first_difference": null
+    },
+    {
+      "stage": "aa",
+      "rep": 0,
+      "prompt_id": "code-0",
+      "mode": "serial",
+      "context": 41,
+      "max_tokens": 32,
+      "ids_hash": "c30d5465078ae2baa0d46d6627b9a0f21df0cc6f5638bc69ff701230a0cd8696",
+      "prompt_hash": "e66f13ca5b51c8fe23b1d389fdbcaa44fa403b2b94ff25994da98a55fe4a5528",
+      "ttft_s": 0.4718037499987986,
+      "decode_tokens": 31,
+      "decode_s": 1.363073832995724,
+      "peak_mb": 9355.759472,
+      "valid": true,
+      "issues": [],
+      "thermal": [
+        "nominal",
+        "nominal"
+      ],
+      "power": "Now drawing from 'Battery Power'",
+      "vm_delta": {
+        "swap_mb": -8.0,
+        "swapouts": 0,
+        "swapins": 344,
+        "pageouts": 0
+      },
+      "reference": true,
+      "first_difference": null
+    },
+    {
+      "stage": "aa",
+      "rep": 1,
+      "prompt_id": "code-0",
+      "mode": "serial",
+      "context": 41,
+      "max_tokens": 32,
+      "ids_hash": "c30d5465078ae2baa0d46d6627b9a0f21df0cc6f5638bc69ff701230a0cd8696",
+      "prompt_hash": "e66f13ca5b51c8fe23b1d389fdbcaa44fa403b2b94ff25994da98a55fe4a5528",
+      "ttft_s": 0.4718684160034172,
+      "decode_tokens": 31,
+      "decode_s": 1.3615554590069223,
+      "peak_mb": 9355.7731,
+      "valid": true,
+      "issues": [],
+      "thermal": [
+        "nominal",
+        "nominal"
+      ],
+      "power": "Now drawing from 'Battery Power'",
+      "vm_delta": {
+        "swap_mb": -8.0,
+        "swapouts": 0,
+        "swapins": 464,
+        "pageouts": 0
+      },
+      "reference": true,
+      "first_difference": null
+    },
+    {
+      "stage": "aa",
+      "rep": 2,
+      "prompt_id": "reasoning-0",
+      "mode": "serial",
+      "context": 61,
+      "max_tokens": 32,
+      "ids_hash": "ee37c8cc0d9cd43a8908fd55f1be637ab1a363ba651c6ac37c793e9ba9e189cc",
+      "prompt_hash": "2587d463df5cdacaa83ad5b744b4e998f51e6bc7e80b32268fcb2877dc0f9435",
+      "ttft_s": 0.6353731249982957,
+      "decode_tokens": 31,
+      "decode_s": 1.360307124996325,
+      "peak_mb": 9379.849584,
+      "valid": false,
+      "issues": [
+        "pageouts"
+      ],
+      "thermal": [
+        "nominal",
+        "nominal"
+      ],
+      "power": "Now drawing from 'Battery Power'",
+      "vm_delta": {
+        "swap_mb": -8.0,
+        "swapouts": 0,
+        "swapins": 480,
+        "pageouts": 1
+      },
+      "reference": true,
+      "first_difference": null
+    },
+    {
+      "stage": "aa",
+      "rep": 3,
+      "prompt_id": "reasoning-0",
+      "mode": "serial",
+      "context": 61,
+      "max_tokens": 32,
+      "ids_hash": "ee37c8cc0d9cd43a8908fd55f1be637ab1a363ba651c6ac37c793e9ba9e189cc",
+      "prompt_hash": "2587d463df5cdacaa83ad5b744b4e998f51e6bc7e80b32268fcb2877dc0f9435",
+      "ttft_s": 0.6395382499904372,
+      "decode_tokens": 31,
+      "decode_s": 1.363624792007613,
+      "peak_mb": 9380.087184,
+      "valid": false,
+      "issues": [
+        "pageouts"
+      ],
+      "thermal": [
+        "nominal",
+        "nominal"
+      ],
+      "power": "Now drawing from 'Battery Power'",
+      "vm_delta": {
+        "swap_mb": -16.0,
+        "swapouts": 0,
+        "swapins": 992,
+        "pageouts": 96
+      },
+      "reference": true,
+      "first_difference": null
+    },
+    {
+      "stage": "aa",
+      "rep": 4,
+      "prompt_id": "prose-0",
+      "mode": "serial",
+      "context": 39,
+      "max_tokens": 32,
+      "ids_hash": "21d104eb59410b968db8c9187b6921089cccec6c7edb6b75030054a7b7fe4955",
+      "prompt_hash": "a622e35609d0b4784ea9d292d90b4d9cae0db270712b250bd296de3741009be9",
+      "ttft_s": 0.4551926660060417,
+      "decode_tokens": 31,
+      "decode_s": 1.3612167919927742,
+      "peak_mb": 9354.429568,
+      "valid": true,
+      "issues": [],
+      "thermal": [
+        "nominal",
+        "nominal"
+      ],
+      "power": "Now drawing from 'Battery Power'",
+      "vm_delta": {
+        "swap_mb": 0.0,
+        "swapouts": 0,
+        "swapins": 228,
+        "pageouts": 0
+      },
+      "reference": true,
+      "first_difference": null
+    },
+    {
+      "stage": "aa",
+      "rep": 5,
+      "prompt_id": "prose-0",
+      "mode": "serial",
+      "context": 39,
+      "max_tokens": 32,
+      "ids_hash": "21d104eb59410b968db8c9187b6921089cccec6c7edb6b75030054a7b7fe4955",
+      "prompt_hash": "a622e35609d0b4784ea9d292d90b4d9cae0db270712b250bd296de3741009be9",
+      "ttft_s": 0.45463420799933374,
+      "decode_tokens": 31,
+      "decode_s": 1.3612472499953583,
+      "peak_mb": 9355.659616,
+      "valid": false,
+      "issues": [
+        "pageouts"
+      ],
+      "thermal": [
+        "nominal",
+        "nominal"
+      ],
+      "power": "Now drawing from 'Battery Power'",
+      "vm_delta": {
+        "swap_mb": -8.0,
+        "swapouts": 0,
+        "swapins": 680,
+        "pageouts": 7
+      },
+      "reference": true,
+      "first_difference": null
+    },
+    {
+      "stage": "aa",
+      "rep": 6,
+      "prompt_id": "code-0",
+      "mode": "serial",
+      "context": 41,
+      "max_tokens": 32,
+      "ids_hash": "c30d5465078ae2baa0d46d6627b9a0f21df0cc6f5638bc69ff701230a0cd8696",
+      "prompt_hash": "e66f13ca5b51c8fe23b1d389fdbcaa44fa403b2b94ff25994da98a55fe4a5528",
+      "ttft_s": 0.4724409999907948,
+      "decode_tokens": 31,
+      "decode_s": 1.362458500007051,
+      "peak_mb": 9355.753456,
+      "valid": true,
+      "issues": [],
+      "thermal": [
+        "nominal",
+        "nominal"
+      ],
+      "power": "Now drawing from 'Battery Power'",
+      "vm_delta": {
+        "swap_mb": -8.0,
+        "swapouts": 0,
+        "swapins": 388,
+        "pageouts": 0
+      },
+      "reference": true,
+      "first_difference": null
+    },
+    {
+      "stage": "aa",
+      "rep": 7,
+      "prompt_id": "code-0",
+      "mode": "serial",
+      "context": 41,
+      "max_tokens": 32,
+      "ids_hash": "c30d5465078ae2baa0d46d6627b9a0f21df0cc6f5638bc69ff701230a0cd8696",
+      "prompt_hash": "e66f13ca5b51c8fe23b1d389fdbcaa44fa403b2b94ff25994da98a55fe4a5528",
+      "ttft_s": 0.47207749998779036,
+      "decode_tokens": 31,
+      "decode_s": 1.3617669170052977,
+      "peak_mb": 9355.790504,
+      "valid": true,
+      "issues": [],
+      "thermal": [
+        "nominal",
+        "nominal"
+      ],
+      "power": "Now drawing from 'Battery Power'",
+      "vm_delta": {
+        "swap_mb": -8.0,
+        "swapouts": 0,
+        "swapins": 248,
+        "pageouts": 0
+      },
+      "reference": true,
+      "first_difference": null
+    },
+    {
+      "stage": "screen",
+      "rep": 0,
+      "prompt_id": "reasoning-0",
+      "mode": "linear4",
+      "context": 61,
+      "max_tokens": 32,
+      "ids_hash": "ee37c8cc0d9cd43a8908fd55f1be637ab1a363ba651c6ac37c793e9ba9e189cc",
+      "prompt_hash": "2587d463df5cdacaa83ad5b744b4e998f51e6bc7e80b32268fcb2877dc0f9435",
+      "ttft_s": 0.6364654159988277,
+      "decode_tokens": 31,
+      "decode_s": 0.6932022500113817,
+      "peak_mb": 9381.282216,
+      "valid": false,
+      "issues": [
+        "pageouts"
+      ],
+      "thermal": [
+        "nominal",
+        "nominal"
+      ],
+      "power": "Now drawing from 'Battery Power'",
+      "vm_delta": {
+        "swap_mb": -8.0,
+        "swapouts": 0,
+        "swapins": 68,
+        "pageouts": 2
+      },
+      "reference": true,
+      "first_difference": null
+    },
+    {
+      "stage": "screen",
+      "rep": 0,
+      "prompt_id": "reasoning-0",
+      "mode": "upstream",
+      "context": 61,
+      "max_tokens": 32,
+      "ids_hash": "ee37c8cc0d9cd43a8908fd55f1be637ab1a363ba651c6ac37c793e9ba9e189cc",
+      "prompt_hash": "2587d463df5cdacaa83ad5b744b4e998f51e6bc7e80b32268fcb2877dc0f9435",
+      "ttft_s": 0.6399344999954337,
+      "decode_tokens": 31,
+      "decode_s": 0.6504473330132896,
+      "peak_mb": 9381.864104,
+      "valid": false,
+      "issues": [
+        "pageouts",
+        "paging"
+      ],
+      "thermal": [
+        "nominal",
+        "nominal"
+      ],
+      "power": "Now drawing from 'Battery Power'",
+      "vm_delta": {
+        "swap_mb": -88.06,
+        "swapouts": 0,
+        "swapins": 5679,
+        "pageouts": 5
+      },
+      "reference": true,
+      "first_difference": null
+    },
+    {
+      "stage": "screen",
+      "rep": 0,
+      "prompt_id": "reasoning-0",
+      "mode": "linear8",
+      "context": 61,
+      "max_tokens": 32,
+      "ids_hash": "ee37c8cc0d9cd43a8908fd55f1be637ab1a363ba651c6ac37c793e9ba9e189cc",
+      "prompt_hash": "2587d463df5cdacaa83ad5b744b4e998f51e6bc7e80b32268fcb2877dc0f9435",
+      "ttft_s": 0.639372290999745,
+      "decode_tokens": 31,
+      "decode_s": 0.9511532089964021,
+      "peak_mb": 9381.117888,
+      "valid": true,
+      "issues": [],
+      "thermal": [
+        "nominal",
+        "nominal"
+      ],
+      "power": "Now drawing from 'Battery Power'",
+      "vm_delta": {
+        "swap_mb": -8.0,
+        "swapouts": 0,
+        "swapins": 128,
+        "pageouts": 0
+      },
+      "reference": true,
+      "first_difference": null
+    },
+    {
+      "stage": "screen",
+      "rep": 0,
+      "prompt_id": "reasoning-0",
+      "mode": "linear6",
+      "context": 61,
+      "max_tokens": 32,
+      "ids_hash": "ee37c8cc0d9cd43a8908fd55f1be637ab1a363ba651c6ac37c793e9ba9e189cc",
+      "prompt_hash": "2587d463df5cdacaa83ad5b744b4e998f51e6bc7e80b32268fcb2877dc0f9435",
+      "ttft_s": 0.641302457996062,
+      "decode_tokens": 31,
+      "decode_s": 0.7961899590009125,
+      "peak_mb": 9381.296056,
+      "valid": true,
+      "issues": [],
+      "thermal": [
+        "nominal",
+        "nominal"
+      ],
+      "power": "Now drawing from 'Battery Power'",
+      "vm_delta": {
+        "swap_mb": 0.0,
+        "swapouts": 0,
+        "swapins": 76,
+        "pageouts": 0
+      },
+      "reference": true,
+      "first_difference": null
+    },
+    {
+      "stage": "screen",
+      "rep": 0,
+      "prompt_id": "reasoning-0",
+      "mode": "linear2",
+      "context": 61,
+      "max_tokens": 32,
+      "ids_hash": "ee37c8cc0d9cd43a8908fd55f1be637ab1a363ba651c6ac37c793e9ba9e189cc",
+      "prompt_hash": "2587d463df5cdacaa83ad5b744b4e998f51e6bc7e80b32268fcb2877dc0f9435",
+      "ttft_s": 0.6415457500115735,
+      "decode_tokens": 31,
+      "decode_s": 1.018039457994746,
+      "peak_mb": 9380.822796,
+      "valid": true,
+      "issues": [],
+      "thermal": [
+        "nominal",
+        "nominal"
+      ],
+      "power": "Now drawing from 'Battery Power'",
+      "vm_delta": {
+        "swap_mb": 0.0,
+        "swapouts": 0,
+        "swapins": 68,
+        "pageouts": 0
+      },
+      "reference": true,
+      "first_difference": null
+    },
+    {
+      "stage": "screen",
+      "rep": 0,
+      "prompt_id": "reasoning-0",
+      "mode": "linear3",
+      "context": 61,
+      "max_tokens": 32,
+      "ids_hash": "ee37c8cc0d9cd43a8908fd55f1be637ab1a363ba651c6ac37c793e9ba9e189cc",
+      "prompt_hash": "2587d463df5cdacaa83ad5b744b4e998f51e6bc7e80b32268fcb2877dc0f9435",
+      "ttft_s": 0.6405391670123208,
+      "decode_tokens": 31,
+      "decode_s": 0.9063187499996275,
+      "peak_mb": 9380.863872,
+      "valid": true,
+      "issues": [],
+      "thermal": [
+        "nominal",
+        "nominal"
+      ],
+      "power": "Now drawing from 'Battery Power'",
+      "vm_delta": {
+        "swap_mb": 0.0,
+        "swapouts": 0,
+        "swapins": 576,
+        "pageouts": 0
+      },
+      "reference": true,
+      "first_difference": null
+    },
+    {
+      "stage": "screen",
+      "rep": 0,
+      "prompt_id": "reasoning-0",
+      "mode": "serial",
+      "context": 61,
+      "max_tokens": 32,
+      "ids_hash": "ee37c8cc0d9cd43a8908fd55f1be637ab1a363ba651c6ac37c793e9ba9e189cc",
+      "prompt_hash": "2587d463df5cdacaa83ad5b744b4e998f51e6bc7e80b32268fcb2877dc0f9435",
+      "ttft_s": 0.6359279169992078,
+      "decode_tokens": 31,
+      "decode_s": 1.3593780000082916,
+      "peak_mb": 9379.250388,
+      "valid": false,
+      "issues": [
+        "pageouts"
+      ],
+      "thermal": [
+        "nominal",
+        "nominal"
+      ],
+      "power": "Now drawing from 'Battery Power'",
+      "vm_delta": {
+        "swap_mb": -8.0,
+        "swapouts": 0,
+        "swapins": 216,
+        "pageouts": 55
+      },
+      "reference": true,
+      "first_difference": null
+    },
+    {
+      "stage": "screen",
+      "rep": 0,
+      "prompt_id": "code-0",
+      "mode": "linear6",
+      "context": 41,
+      "max_tokens": 32,
+      "ids_hash": "c30d5465078ae2baa0d46d6627b9a0f21df0cc6f5638bc69ff701230a0cd8696",
+      "prompt_hash": "e66f13ca5b51c8fe23b1d389fdbcaa44fa403b2b94ff25994da98a55fe4a5528",
+      "ttft_s": 0.4728809999942314,
+      "decode_tokens": 31,
+      "decode_s": 0.6822771669976646,
+      "peak_mb": 9353.171156,
+      "valid": true,
+      "issues": [],
+      "thermal": [
+        "nominal",
+        "nominal"
+      ],
+      "power": "Now drawing from 'Battery Power'",
+      "vm_delta": {
+        "swap_mb": 0.0,
+        "swapouts": 0,
+        "swapins": 12,
+        "pageouts": 0
+      },
+      "reference": true,
+      "first_difference": null
+    },
+    {
+      "stage": "screen",
+      "rep": 0,
+      "prompt_id": "code-0",
+      "mode": "linear3",
+      "context": 41,
+      "max_tokens": 32,
+      "ids_hash": "c30d5465078ae2baa0d46d6627b9a0f21df0cc6f5638bc69ff701230a0cd8696",
+      "prompt_hash": "e66f13ca5b51c8fe23b1d389fdbcaa44fa403b2b94ff25994da98a55fe4a5528",
+      "ttft_s": 0.47578720799356233,
+      "decode_tokens": 31,
+      "decode_s": 0.8536555000027874,
+      "peak_mb": 9353.291436,
+      "valid": true,
+      "issues": [],
+      "thermal": [
+        "nominal",
+        "nominal"
+      ],
+      "power": "Now drawing from 'Battery Power'",
+      "vm_delta": {
+        "swap_mb": 0.0,
+        "swapouts": 0,
+        "swapins": 40,
+        "pageouts": 0
+      },
+      "reference": true,
+      "first_difference": null
+    },
+    {
+      "stage": "screen",
+      "rep": 0,
+      "prompt_id": "code-0",
+      "mode": "serial",
+      "context": 41,
+      "max_tokens": 32,
+      "ids_hash": "c30d5465078ae2baa0d46d6627b9a0f21df0cc6f5638bc69ff701230a0cd8696",
+      "prompt_hash": "e66f13ca5b51c8fe23b1d389fdbcaa44fa403b2b94ff25994da98a55fe4a5528",
+      "ttft_s": 0.47622562501055654,
+      "decode_tokens": 31,
+      "decode_s": 1.3647810839902377,
+      "peak_mb": 9355.494924,
+      "valid": true,
+      "issues": [],
+      "thermal": [
+        "nominal",
+        "nominal"
+      ],
+      "power": "Now drawing from 'Battery Power'",
+      "vm_delta": {
+        "swap_mb": -8.0,
+        "swapouts": 0,
+        "swapins": 508,
+        "pageouts": 0
+      },
+      "reference": true,
+      "first_difference": null
+    },
+    {
+      "stage": "screen",
+      "rep": 0,
+      "prompt_id": "code-0",
+      "mode": "linear4",
+      "context": 41,
+      "max_tokens": 32,
+      "ids_hash": "c30d5465078ae2baa0d46d6627b9a0f21df0cc6f5638bc69ff701230a0cd8696",
+      "prompt_hash": "e66f13ca5b51c8fe23b1d389fdbcaa44fa403b2b94ff25994da98a55fe4a5528",
+      "ttft_s": 0.47221049999643583,
+      "decode_tokens": 31,
+      "decode_s": 0.8053145000012591,
+      "peak_mb": 9353.184788,
+      "valid": true,
+      "issues": [],
+      "thermal": [
+        "nominal",
+        "nominal"
+      ],
+      "power": "Now drawing from 'Battery Power'",
+      "vm_delta": {
+        "swap_mb": -8.0,
+        "swapouts": 0,
+        "swapins": 205,
+        "pageouts": 0
+      },
+      "reference": true,
+      "first_difference": null
+    },
+    {
+      "stage": "screen",
+      "rep": 0,
+      "prompt_id": "code-0",
+      "mode": "linear8",
+      "context": 41,
+      "max_tokens": 32,
+      "ids_hash": "c30d5465078ae2baa0d46d6627b9a0f21df0cc6f5638bc69ff701230a0cd8696",
+      "prompt_hash": "e66f13ca5b51c8fe23b1d389fdbcaa44fa403b2b94ff25994da98a55fe4a5528",
+      "ttft_s": 0.4726214170077583,
+      "decode_tokens": 31,
+      "decode_s": 0.6875882080057636,
+      "peak_mb": 9353.648344,
+      "valid": true,
+      "issues": [],
+      "thermal": [
+        "nominal",
+        "nominal"
+      ],
+      "power": "Now drawing from 'Battery Power'",
+      "vm_delta": {
+        "swap_mb": 0.0,
+        "swapouts": 0,
+        "swapins": 24,
+        "pageouts": 0
+      },
+      "reference": true,
+      "first_difference": null
+    },
+    {
+      "stage": "screen",
+      "rep": 0,
+      "prompt_id": "code-0",
+      "mode": "linear2",
+      "context": 41,
+      "max_tokens": 32,
+      "ids_hash": "c30d5465078ae2baa0d46d6627b9a0f21df0cc6f5638bc69ff701230a0cd8696",
+      "prompt_hash": "e66f13ca5b51c8fe23b1d389fdbcaa44fa403b2b94ff25994da98a55fe4a5528",
+      "ttft_s": 0.47359545799554326,
+      "decode_tokens": 31,
+      "decode_s": 1.0261946250102483,
+      "peak_mb": 9353.125012,
+      "valid": true,
+      "issues": [],
+      "thermal": [
+        "nominal",
+        "nominal"
+      ],
+      "power": "Now drawing from 'Battery Power'",
+      "vm_delta": {
+        "swap_mb": -8.0,
+        "swapouts": 0,
+        "swapins": 248,
+        "pageouts": 0
+      },
+      "reference": true,
+      "first_difference": null
+    },
+    {
+      "stage": "screen",
+      "rep": 0,
+      "prompt_id": "code-0",
+      "mode": "upstream",
+      "context": 41,
+      "max_tokens": 32,
+      "ids_hash": "c30d5465078ae2baa0d46d6627b9a0f21df0cc6f5638bc69ff701230a0cd8696",
+      "prompt_hash": "e66f13ca5b51c8fe23b1d389fdbcaa44fa403b2b94ff25994da98a55fe4a5528",
+      "ttft_s": 0.47341537500324193,
+      "decode_tokens": 31,
+      "decode_s": 0.6719175419857493,
+      "peak_mb": 9353.131368,
+      "valid": false,
+      "issues": [
+        "pageouts",
+        "paging"
+      ],
+      "thermal": [
+        "nominal",
+        "nominal"
+      ],
+      "power": "Now drawing from 'Battery Power'",
+      "vm_delta": {
+        "swap_mb": -72.0,
+        "swapouts": 0,
+        "swapins": 5256,
+        "pageouts": 25
+      },
+      "reference": true,
+      "first_difference": null
+    },
+    {
+      "stage": "screen",
+      "rep": 0,
+      "prompt_id": "prose-0",
+      "mode": "upstream",
+      "context": 39,
+      "max_tokens": 32,
+      "ids_hash": "21d104eb59410b968db8c9187b6921089cccec6c7edb6b75030054a7b7fe4955",
+      "prompt_hash": "a622e35609d0b4784ea9d292d90b4d9cae0db270712b250bd296de3741009be9",
+      "ttft_s": 0.45660983299603686,
+      "decode_tokens": 31,
+      "decode_s": 0.9051552079909015,
+      "peak_mb": 9353.106692,
+      "valid": false,
+      "issues": [
+        "pageouts"
+      ],
+      "thermal": [
+        "nominal",
+        "nominal"
+      ],
+      "power": "Now drawing from 'Battery Power'",
+      "vm_delta": {
+        "swap_mb": -8.0,
+        "swapouts": 0,
+        "swapins": 116,
+        "pageouts": 19
+      },
+      "reference": true,
+      "first_difference": null
+    },
+    {
+      "stage": "screen",
+      "rep": 0,
+      "prompt_id": "prose-0",
+      "mode": "linear8",
+      "context": 39,
+      "max_tokens": 32,
+      "ids_hash": "21d104eb59410b968db8c9187b6921089cccec6c7edb6b75030054a7b7fe4955",
+      "prompt_hash": "a622e35609d0b4784ea9d292d90b4d9cae0db270712b250bd296de3741009be9",
+      "ttft_s": 0.4556935830041766,
+      "decode_tokens": 31,
+      "decode_s": 1.0881178340059705,
+      "peak_mb": 9349.655584,
+      "valid": false,
+      "issues": [
+        "pageouts"
+      ],
+      "thermal": [
+        "nominal",
+        "nominal"
+      ],
+      "power": "Now drawing from 'Battery Power'",
+      "vm_delta": {
+        "swap_mb": 0.0,
+        "swapouts": 0,
+        "swapins": 184,
+        "pageouts": 11
+      },
+      "reference": true,
+      "first_difference": null
+    },
+    {
+      "stage": "screen",
+      "rep": 0,
+      "prompt_id": "prose-0",
+      "mode": "linear6",
+      "context": 39,
+      "max_tokens": 32,
+      "ids_hash": "21d104eb59410b968db8c9187b6921089cccec6c7edb6b75030054a7b7fe4955",
+      "prompt_hash": "a622e35609d0b4784ea9d292d90b4d9cae0db270712b250bd296de3741009be9",
+      "ttft_s": 0.4565289159945678,
+      "decode_tokens": 31,
+      "decode_s": 0.9177159590035444,
+      "peak_mb": 9353.018512,
+      "valid": false,
+      "issues": [
+        "pageouts"
+      ],
+      "thermal": [
+        "nominal",
+        "nominal"
+      ],
+      "power": "Now drawing from 'Battery Power'",
+      "vm_delta": {
+        "swap_mb": 0.0,
+        "swapouts": 0,
+        "swapins": 40,
+        "pageouts": 1
+      },
+      "reference": true,
+      "first_difference": null
+    },
+    {
+      "stage": "screen",
+      "rep": 0,
+      "prompt_id": "prose-0",
+      "mode": "linear4",
+      "context": 39,
+      "max_tokens": 32,
+      "ids_hash": "21d104eb59410b968db8c9187b6921089cccec6c7edb6b75030054a7b7fe4955",
+      "prompt_hash": "a622e35609d0b4784ea9d292d90b4d9cae0db270712b250bd296de3741009be9",
+      "ttft_s": 0.45685995800886303,
+      "decode_tokens": 31,
+      "decode_s": 0.9051181249960791,
+      "peak_mb": 9348.628136,
+      "valid": true,
+      "issues": [],
+      "thermal": [
+        "nominal",
+        "nominal"
+      ],
+      "power": "Now drawing from 'Battery Power'",
+      "vm_delta": {
+        "swap_mb": 0.0,
+        "swapouts": 0,
+        "swapins": 120,
+        "pageouts": 0
+      },
+      "reference": true,
+      "first_difference": null
+    },
+    {
+      "stage": "screen",
+      "rep": 0,
+      "prompt_id": "prose-0",
+      "mode": "serial",
+      "context": 39,
+      "max_tokens": 32,
+      "ids_hash": "21d104eb59410b968db8c9187b6921089cccec6c7edb6b75030054a7b7fe4955",
+      "prompt_hash": "a622e35609d0b4784ea9d292d90b4d9cae0db270712b250bd296de3741009be9",
+      "ttft_s": 0.4551685000042198,
+      "decode_tokens": 31,
+      "decode_s": 1.3612948329973733,
+      "peak_mb": 9355.70512,
+      "valid": true,
+      "issues": [],
+      "thermal": [
+        "nominal",
+        "nominal"
+      ],
+      "power": "Now drawing from 'Battery Power'",
+      "vm_delta": {
+        "swap_mb": -8.0,
+        "swapouts": 0,
+        "swapins": 136,
+        "pageouts": 0
+      },
+      "reference": true,
+      "first_difference": null
+    },
+    {
+      "stage": "screen",
+      "rep": 0,
+      "prompt_id": "prose-0",
+      "mode": "linear3",
+      "context": 39,
+      "max_tokens": 32,
+      "ids_hash": "21d104eb59410b968db8c9187b6921089cccec6c7edb6b75030054a7b7fe4955",
+      "prompt_hash": "a622e35609d0b4784ea9d292d90b4d9cae0db270712b250bd296de3741009be9",
+      "ttft_s": 0.45492204099718947,
+      "decode_tokens": 31,
+      "decode_s": 0.9290350000082981,
+      "peak_mb": 9353.08118,
+      "valid": true,
+      "issues": [],
+      "thermal": [
+        "nominal",
+        "nominal"
+      ],
+      "power": "Now drawing from 'Battery Power'",
+      "vm_delta": {
+        "swap_mb": 0.0,
+        "swapouts": 0,
+        "swapins": 212,
+        "pageouts": 0
+      },
+      "reference": true,
+      "first_difference": null
+    },
+    {
+      "stage": "screen",
+      "rep": 0,
+      "prompt_id": "prose-0",
+      "mode": "linear2",
+      "context": 39,
+      "max_tokens": 32,
+      "ids_hash": "21d104eb59410b968db8c9187b6921089cccec6c7edb6b75030054a7b7fe4955",
+      "prompt_hash": "a622e35609d0b4784ea9d292d90b4d9cae0db270712b250bd296de3741009be9",
+      "ttft_s": 0.45629537499917205,
+      "decode_tokens": 31,
+      "decode_s": 1.0254276250052499,
+      "peak_mb": 9352.956968,
+      "valid": false,
+      "issues": [
+        "pageouts"
+      ],
+      "thermal": [
+        "nominal",
+        "nominal"
+      ],
+      "power": "Now drawing from 'Battery Power'",
+      "vm_delta": {
+        "swap_mb": 0.0,
+        "swapouts": 0,
+        "swapins": 56,
+        "pageouts": 8
+      },
+      "reference": true,
+      "first_difference": null
+    },
+    {
+      "stage": "screen",
+      "rep": 1,
+      "prompt_id": "reasoning-0",
+      "mode": "linear3",
+      "context": 61,
+      "max_tokens": 32,
+      "ids_hash": "ee37c8cc0d9cd43a8908fd55f1be637ab1a363ba651c6ac37c793e9ba9e189cc",
+      "prompt_hash": "2587d463df5cdacaa83ad5b744b4e998f51e6bc7e80b32268fcb2877dc0f9435",
+      "ttft_s": 0.6411999579868279,
+      "decode_tokens": 31,
+      "decode_s": 0.949869458010653,
+      "peak_mb": 9381.162036,
+      "valid": false,
+      "issues": [
+        "pageouts",
+        "paging"
+      ],
+      "thermal": [
+        "nominal",
+        "nominal"
+      ],
+      "power": "Now drawing from 'Battery Power'",
+      "vm_delta": {
+        "swap_mb": -64.0,
+        "swapouts": 0,
+        "swapins": 3745,
+        "pageouts": 43
+      },
+      "reference": true,
+      "first_difference": null
+    },
+    {
+      "stage": "screen",
+      "rep": 1,
+      "prompt_id": "reasoning-0",
+      "mode": "upstream",
+      "context": 61,
+      "max_tokens": 32,
+      "ids_hash": "ee37c8cc0d9cd43a8908fd55f1be637ab1a363ba651c6ac37c793e9ba9e189cc",
+      "prompt_hash": "2587d463df5cdacaa83ad5b744b4e998f51e6bc7e80b32268fcb2877dc0f9435",
+      "ttft_s": 0.647735582999303,
+      "decode_tokens": 31,
+      "decode_s": 0.6458761249959935,
+      "peak_mb": 9380.712352,
+      "valid": true,
+      "issues": [],
+      "thermal": [
+        "nominal",
+        "nominal"
+      ],
+      "power": "Now drawing from 'Battery Power'",
+      "vm_delta": {
+        "swap_mb": -8.0,
+        "swapouts": 0,
+        "swapins": 464,
+        "pageouts": 0
+      },
+      "reference": true,
+      "first_difference": null
+    },
+    {
+      "stage": "screen",
+      "rep": 1,
+      "prompt_id": "reasoning-0",
+      "mode": "linear6",
+      "context": 61,
+      "max_tokens": 32,
+      "ids_hash": "ee37c8cc0d9cd43a8908fd55f1be637ab1a363ba651c6ac37c793e9ba9e189cc",
+      "prompt_hash": "2587d463df5cdacaa83ad5b744b4e998f51e6bc7e80b32268fcb2877dc0f9435",
+      "ttft_s": 0.6488492089993088,
+      "decode_tokens": 31,
+      "decode_s": 0.7992323749931529,
+      "peak_mb": 9381.079048,
+      "valid": false,
+      "issues": [
+        "pageouts"
+      ],
+      "thermal": [
+        "nominal",
+        "nominal"
+      ],
+      "power": "Now drawing from 'Battery Power'",
+      "vm_delta": {
+        "swap_mb": 0.0,
+        "swapouts": 0,
+        "swapins": 446,
+        "pageouts": 6
+      },
+      "reference": true,
+      "first_difference": null
+    },
+    {
+      "stage": "screen",
+      "rep": 1,
+      "prompt_id": "reasoning-0",
+      "mode": "linear2",
+      "context": 61,
+      "max_tokens": 32,
+      "ids_hash": "ee37c8cc0d9cd43a8908fd55f1be637ab1a363ba651c6ac37c793e9ba9e189cc",
+      "prompt_hash": "2587d463df5cdacaa83ad5b744b4e998f51e6bc7e80b32268fcb2877dc0f9435",
+      "ttft_s": 0.6423536249931203,
+      "decode_tokens": 31,
+      "decode_s": 1.0186035840015393,
+      "peak_mb": 9380.691964,
+      "valid": true,
+      "issues": [],
+      "thermal": [
+        "nominal",
+        "nominal"
+      ],
+      "power": "Now drawing from 'Battery Power'",
+      "vm_delta": {
+        "swap_mb": 0.0,
+        "swapouts": 0,
+        "swapins": 96,
+        "pageouts": 0
+      },
+      "reference": true,
+      "first_difference": null
+    },
+    {
+      "stage": "screen",
+      "rep": 1,
+      "prompt_id": "reasoning-0",
+      "mode": "serial",
+      "context": 61,
+      "max_tokens": 32,
+      "ids_hash": "ee37c8cc0d9cd43a8908fd55f1be637ab1a363ba651c6ac37c793e9ba9e189cc",
+      "prompt_hash": "2587d463df5cdacaa83ad5b744b4e998f51e6bc7e80b32268fcb2877dc0f9435",
+      "ttft_s": 0.6398894160083728,
+      "decode_tokens": 31,
+      "decode_s": 1.3970567920041503,
+      "peak_mb": 9379.31816,
+      "valid": false,
+      "issues": [
+        "pageouts",
+        "paging"
+      ],
+      "thermal": [
+        "nominal",
+        "nominal"
+      ],
+      "power": "Now drawing from 'Battery Power'",
+      "vm_delta": {
+        "swap_mb": -24.0,
+        "swapouts": 0,
+        "swapins": 1166,
+        "pageouts": 10
+      },
+      "reference": true,
+      "first_difference": null
+    },
+    {
+      "stage": "screen",
+      "rep": 1,
+      "prompt_id": "reasoning-0",
+      "mode": "linear4",
+      "context": 61,
+      "max_tokens": 32,
+      "ids_hash": "ee37c8cc0d9cd43a8908fd55f1be637ab1a363ba651c6ac37c793e9ba9e189cc",
+      "prompt_hash": "2587d463df5cdacaa83ad5b744b4e998f51e6bc7e80b32268fcb2877dc0f9435",
+      "ttft_s": 0.6450871249980992,
+      "decode_tokens": 31,
+      "decode_s": 0.7035736670077313,
+      "peak_mb": 9381.122848,
+      "valid": false,
+      "issues": [
+        "pageouts"
+      ],
+      "thermal": [
+        "nominal",
+        "nominal"
+      ],
+      "power": "Now drawing from 'Battery Power'",
+      "vm_delta": {
+        "swap_mb": 0.0,
+        "swapouts": 0,
+        "swapins": 247,
+        "pageouts": 11
+      },
+      "reference": true,
+      "first_difference": null
+    },
+    {
+      "stage": "screen",
+      "rep": 1,
+      "prompt_id": "reasoning-0",
+      "mode": "linear8",
+      "context": 61,
+      "max_tokens": 32,
+      "ids_hash": "ee37c8cc0d9cd43a8908fd55f1be637ab1a363ba651c6ac37c793e9ba9e189cc",
+      "prompt_hash": "2587d463df5cdacaa83ad5b744b4e998f51e6bc7e80b32268fcb2877dc0f9435",
+      "ttft_s": 0.6468980830104556,
+      "decode_tokens": 31,
+      "decode_s": 0.9440656669903547,
+      "peak_mb": 9382.044952,
+      "valid": false,
+      "issues": [
+        "pageouts"
+      ],
+      "thermal": [
+        "nominal",
+        "nominal"
+      ],
+      "power": "Now drawing from 'Battery Power'",
+      "vm_delta": {
+        "swap_mb": -8.0,
+        "swapouts": 0,
+        "swapins": 431,
+        "pageouts": 17
+      },
+      "reference": true,
+      "first_difference": null
+    },
+    {
+      "stage": "screen",
+      "rep": 1,
+      "prompt_id": "code-0",
+      "mode": "linear6",
+      "context": 41,
+      "max_tokens": 32,
+      "ids_hash": "c30d5465078ae2baa0d46d6627b9a0f21df0cc6f5638bc69ff701230a0cd8696",
+      "prompt_hash": "e66f13ca5b51c8fe23b1d389fdbcaa44fa403b2b94ff25994da98a55fe4a5528",
+      "ttft_s": 0.4783682499983115,
+      "decode_tokens": 31,
+      "decode_s": 0.6906038750021253,
+      "peak_mb": 9353.106464,
+      "valid": true,
+      "issues": [],
+      "thermal": [
+        "nominal",
+        "nominal"
+      ],
+      "power": "Now drawing from 'Battery Power'",
+      "vm_delta": {
+        "swap_mb": 0.0,
+        "swapouts": 0,
+        "swapins": 64,
+        "pageouts": 0
+      },
+      "reference": true,
+      "first_difference": null
+    },
+    {
+      "stage": "screen",
+      "rep": 1,
+      "prompt_id": "code-0",
+      "mode": "linear3",
+      "context": 41,
+      "max_tokens": 32,
+      "ids_hash": "c30d5465078ae2baa0d46d6627b9a0f21df0cc6f5638bc69ff701230a0cd8696",
+      "prompt_hash": "e66f13ca5b51c8fe23b1d389fdbcaa44fa403b2b94ff25994da98a55fe4a5528",
+      "ttft_s": 0.4784583750006277,
+      "decode_tokens": 31,
+      "decode_s": 0.8573821669997415,
+      "peak_mb": 9353.169256,
+      "valid": false,
+      "issues": [
+        "pageouts"
+      ],
+      "thermal": [
+        "nominal",
+        "nominal"
+      ],
+      "power": "Now drawing from 'Battery Power'",
+      "vm_delta": {
+        "swap_mb": 0.0,
+        "swapouts": 0,
+        "swapins": 24,
+        "pageouts": 1
+      },
+      "reference": true,
+      "first_difference": null
+    },
+    {
+      "stage": "screen",
+      "rep": 1,
+      "prompt_id": "code-0",
+      "mode": "linear4",
+      "context": 41,
+      "max_tokens": 32,
+      "ids_hash": "c30d5465078ae2baa0d46d6627b9a0f21df0cc6f5638bc69ff701230a0cd8696",
+      "prompt_hash": "e66f13ca5b51c8fe23b1d389fdbcaa44fa403b2b94ff25994da98a55fe4a5528",
+      "ttft_s": 0.474544541008072,
+      "decode_tokens": 31,
+      "decode_s": 0.8019474589964375,
+      "peak_mb": 9352.803788,
+      "valid": false,
+      "issues": [
+        "pageouts"
+      ],
+      "thermal": [
+        "nominal",
+        "nominal"
+      ],
+      "power": "Now drawing from 'Battery Power'",
+      "vm_delta": {
+        "swap_mb": 0.0,
+        "swapouts": 0,
+        "swapins": 44,
+        "pageouts": 4
+      },
+      "reference": true,
+      "first_difference": null
+    },
+    {
+      "stage": "screen",
+      "rep": 1,
+      "prompt_id": "code-0",
+      "mode": "linear8",
+      "context": 41,
+      "max_tokens": 32,
+      "ids_hash": "c30d5465078ae2baa0d46d6627b9a0f21df0cc6f5638bc69ff701230a0cd8696",
+      "prompt_hash": "e66f13ca5b51c8fe23b1d389fdbcaa44fa403b2b94ff25994da98a55fe4a5528",
+      "ttft_s": 0.47661720900214277,
+      "decode_tokens": 31,
+      "decode_s": 0.6809405829990283,
+      "peak_mb": 9353.82522,
+      "valid": false,
+      "issues": [
+        "pageouts"
+      ],
+      "thermal": [
+        "nominal",
+        "nominal"
+      ],
+      "power": "Now drawing from 'Battery Power'",
+      "vm_delta": {
+        "swap_mb": 0.0,
+        "swapouts": 0,
+        "swapins": 60,
+        "pageouts": 14
+      },
+      "reference": true,
+      "first_difference": null
+    },
+    {
+      "stage": "screen",
+      "rep": 1,
+      "prompt_id": "code-0",
+      "mode": "linear2",
+      "context": 41,
+      "max_tokens": 32,
+      "ids_hash": "c30d5465078ae2baa0d46d6627b9a0f21df0cc6f5638bc69ff701230a0cd8696",
+      "prompt_hash": "e66f13ca5b51c8fe23b1d389fdbcaa44fa403b2b94ff25994da98a55fe4a5528",
+      "ttft_s": 0.47700329098734073,
+      "decode_tokens": 31,
+      "decode_s": 1.026470334007172,
+      "peak_mb": 9353.192376,
+      "valid": false,
+      "issues": [
+        "pageouts"
+      ],
+      "thermal": [
+        "nominal",
+        "nominal"
+      ],
+      "power": "Now drawing from 'Battery Power'",
+      "vm_delta": {
+        "swap_mb": -8.0,
+        "swapouts": 0,
+        "swapins": 204,
+        "pageouts": 12
+      },
+      "reference": true,
+      "first_difference": null
+    },
+    {
+      "stage": "screen",
+      "rep": 1,
+      "prompt_id": "code-0",
+      "mode": "serial",
+      "context": 41,
+      "max_tokens": 32,
+      "ids_hash": "c30d5465078ae2baa0d46d6627b9a0f21df0cc6f5638bc69ff701230a0cd8696",
+      "prompt_hash": "e66f13ca5b51c8fe23b1d389fdbcaa44fa403b2b94ff25994da98a55fe4a5528",
+      "ttft_s": 0.4727443750016391,
+      "decode_tokens": 31,
+      "decode_s": 1.3674133750027977,
+      "peak_mb": 9355.62266,
+      "valid": true,
+      "issues": [],
+      "thermal": [
+        "nominal",
+        "nominal"
+      ],
+      "power": "Now drawing from 'Battery Power'",
+      "vm_delta": {
+        "swap_mb": -8.0,
+        "swapouts": 0,
+        "swapins": 220,
+        "pageouts": 0
+      },
+      "reference": true,
+      "first_difference": null
+    },
+    {
+      "stage": "screen",
+      "rep": 1,
+      "prompt_id": "code-0",
+      "mode": "upstream",
+      "context": 41,
+      "max_tokens": 32,
+      "ids_hash": "c30d5465078ae2baa0d46d6627b9a0f21df0cc6f5638bc69ff701230a0cd8696",
+      "prompt_hash": "e66f13ca5b51c8fe23b1d389fdbcaa44fa403b2b94ff25994da98a55fe4a5528",
+      "ttft_s": 0.47689758299384266,
+      "decode_tokens": 31,
+      "decode_s": 0.6648502090101829,
+      "peak_mb": 9352.713428,
+      "valid": false,
+      "issues": [
+        "pageouts"
+      ],
+      "thermal": [
+        "nominal",
+        "nominal"
+      ],
+      "power": "Now drawing from 'Battery Power'",
+      "vm_delta": {
+        "swap_mb": 0.0,
+        "swapouts": 0,
+        "swapins": 16,
+        "pageouts": 32
+      },
+      "reference": true,
+      "first_difference": null
+    },
+    {
+      "stage": "screen",
+      "rep": 1,
+      "prompt_id": "prose-0",
+      "mode": "linear6",
+      "context": 39,
+      "max_tokens": 32,
+      "ids_hash": "21d104eb59410b968db8c9187b6921089cccec6c7edb6b75030054a7b7fe4955",
+      "prompt_hash": "a622e35609d0b4784ea9d292d90b4d9cae0db270712b250bd296de3741009be9",
+      "ttft_s": 0.45685975000378676,
+      "decode_tokens": 31,
+      "decode_s": 0.9044090840034187,
+      "peak_mb": 9353.144536,
+      "valid": false,
+      "issues": [
+        "pageouts"
+      ],
+      "thermal": [
+        "nominal",
+        "nominal"
+      ],
+      "power": "Now drawing from 'Battery Power'",
+      "vm_delta": {
+        "swap_mb": 0.0,
+        "swapouts": 0,
+        "swapins": 24,
+        "pageouts": 9
+      },
+      "reference": true,
+      "first_difference": null
+    },
+    {
+      "stage": "screen",
+      "rep": 1,
+      "prompt_id": "prose-0",
+      "mode": "serial",
+      "context": 39,
+      "max_tokens": 32,
+      "ids_hash": "21d104eb59410b968db8c9187b6921089cccec6c7edb6b75030054a7b7fe4955",
+      "prompt_hash": "a622e35609d0b4784ea9d292d90b4d9cae0db270712b250bd296de3741009be9",
+      "ttft_s": 0.4517764579941286,
+      "decode_tokens": 31,
+      "decode_s": 1.3629298750020098,
+      "peak_mb": 9355.56072,
+      "valid": false,
+      "issues": [
+        "pageouts"
+      ],
+      "thermal": [
+        "nominal",
+        "nominal"
+      ],
+      "power": "Now drawing from 'Battery Power'",
+      "vm_delta": {
+        "swap_mb": 0.0,
+        "swapouts": 0,
+        "swapins": 64,
+        "pageouts": 1
+      },
+      "reference": true,
+      "first_difference": null
+    },
+    {
+      "stage": "screen",
+      "rep": 1,
+      "prompt_id": "prose-0",
+      "mode": "upstream",
+      "context": 39,
+      "max_tokens": 32,
+      "ids_hash": "21d104eb59410b968db8c9187b6921089cccec6c7edb6b75030054a7b7fe4955",
+      "prompt_hash": "a622e35609d0b4784ea9d292d90b4d9cae0db270712b250bd296de3741009be9",
+      "ttft_s": 0.4555453339999076,
+      "decode_tokens": 31,
+      "decode_s": 0.8938014580053277,
+      "peak_mb": 9353.002924,
+      "valid": true,
+      "issues": [],
+      "thermal": [
+        "nominal",
+        "nominal"
+      ],
+      "power": "Now drawing from 'Battery Power'",
+      "vm_delta": {
+        "swap_mb": 0.0,
+        "swapouts": 0,
+        "swapins": 12,
+        "pageouts": 0
+      },
+      "reference": true,
+      "first_difference": null
+    },
+    {
+      "stage": "screen",
+      "rep": 1,
+      "prompt_id": "prose-0",
+      "mode": "linear2",
+      "context": 39,
+      "max_tokens": 32,
+      "ids_hash": "21d104eb59410b968db8c9187b6921089cccec6c7edb6b75030054a7b7fe4955",
+      "prompt_hash": "a622e35609d0b4784ea9d292d90b4d9cae0db270712b250bd296de3741009be9",
+      "ttft_s": 0.45676637499127537,
+      "decode_tokens": 31,
+      "decode_s": 1.025470917011262,
+      "peak_mb": 9352.933964,
+      "valid": true,
+      "issues": [],
+      "thermal": [
+        "nominal",
+        "nominal"
+      ],
+      "power": "Now drawing from 'Battery Power'",
+      "vm_delta": {
+        "swap_mb": 0.0,
+        "swapouts": 0,
+        "swapins": 28,
+        "pageouts": 0
+      },
+      "reference": true,
+      "first_difference": null
+    },
+    {
+      "stage": "screen",
+      "rep": 1,
+      "prompt_id": "prose-0",
+      "mode": "linear8",
+      "context": 39,
+      "max_tokens": 32,
+      "ids_hash": "21d104eb59410b968db8c9187b6921089cccec6c7edb6b75030054a7b7fe4955",
+      "prompt_hash": "a622e35609d0b4784ea9d292d90b4d9cae0db270712b250bd296de3741009be9",
+      "ttft_s": 0.45448508398840204,
+      "decode_tokens": 31,
+      "decode_s": 1.0851793330075452,
+      "peak_mb": 9353.04726,
+      "valid": false,
+      "issues": [
+        "pageouts"
+      ],
+      "thermal": [
+        "nominal",
+        "nominal"
+      ],
+      "power": "Now drawing from 'Battery Power'",
+      "vm_delta": {
+        "swap_mb": 0.0,
+        "swapouts": 0,
+        "swapins": 36,
+        "pageouts": 2
+      },
+      "reference": true,
+      "first_difference": null
+    },
+    {
+      "stage": "screen",
+      "rep": 1,
+      "prompt_id": "prose-0",
+      "mode": "linear3",
+      "context": 39,
+      "max_tokens": 32,
+      "ids_hash": "21d104eb59410b968db8c9187b6921089cccec6c7edb6b75030054a7b7fe4955",
+      "prompt_hash": "a622e35609d0b4784ea9d292d90b4d9cae0db270712b250bd296de3741009be9",
+      "ttft_s": 0.4563283330062404,
+      "decode_tokens": 31,
+      "decode_s": 0.9337128329934785,
+      "peak_mb": 9353.008008,
+      "valid": false,
+      "issues": [
+        "pageouts"
+      ],
+      "thermal": [
+        "nominal",
+        "nominal"
+      ],
+      "power": "Now drawing from 'Battery Power'",
+      "vm_delta": {
+        "swap_mb": 0.0,
+        "swapouts": 0,
+        "swapins": 0,
+        "pageouts": 4
+      },
+      "reference": true,
+      "first_difference": null
+    },
+    {
+      "stage": "screen",
+      "rep": 1,
+      "prompt_id": "prose-0",
+      "mode": "linear4",
+      "context": 39,
+      "max_tokens": 32,
+      "ids_hash": "21d104eb59410b968db8c9187b6921089cccec6c7edb6b75030054a7b7fe4955",
+      "prompt_hash": "a622e35609d0b4784ea9d292d90b4d9cae0db270712b250bd296de3741009be9",
+      "ttft_s": 0.4557397089956794,
+      "decode_tokens": 31,
+      "decode_s": 0.909076833006111,
+      "peak_mb": 9352.946928,
+      "valid": true,
+      "issues": [],
+      "thermal": [
+        "nominal",
+        "nominal"
+      ],
+      "power": "Now drawing from 'Battery Power'",
+      "vm_delta": {
+        "swap_mb": 0.0,
+        "swapouts": 0,
+        "swapins": 80,
+        "pageouts": 0
+      },
+      "reference": true,
+      "first_difference": null
+    },
+    {
+      "stage": "reference",
+      "rep": 0,
+      "prompt_id": "explain",
+      "mode": "serial",
+      "context": 19,
+      "max_tokens": 256,
+      "ids_hash": "ef2f4a058465ee1e8f14e61136a2064692e2bde0a61e20302dcade1a47fa9c38",
+      "prompt_hash": "e71a8ef66083e61a0a67b767799fce64073f55f1111a936eb373de6d76863f57",
+      "ttft_s": 0.2386372089968063,
+      "decode_tokens": 255,
+      "decode_s": 11.305637915997067,
+      "peak_mb": 9295.984038,
+      "valid": false,
+      "issues": [
+        "pageouts"
+      ],
+      "thermal": [
+        "nominal",
+        "nominal"
+      ],
+      "power": "Now drawing from 'Battery Power'",
+      "vm_delta": {
+        "swap_mb": 0.0,
+        "swapouts": 0,
+        "swapins": 208,
+        "pageouts": 63
+      },
+      "reference": true,
+      "first_difference": null
+    },
+    {
+      "stage": "repeat",
+      "rep": 0,
+      "prompt_id": "explain",
+      "mode": "linear4",
+      "context": 19,
+      "max_tokens": 256,
+      "ids_hash": "677cc805fcf3d35fda40b1c05ca55d5b7e69d488fb0880b18a5bc440acde54e5",
+      "prompt_hash": "e71a8ef66083e61a0a67b767799fce64073f55f1111a936eb373de6d76863f57",
+      "ttft_s": 0.23963216700940393,
+      "decode_tokens": 255,
+      "decode_s": 11.400866999989375,
+      "peak_mb": 9292.811068,
+      "valid": false,
+      "issues": [
+        "pageouts"
+      ],
+      "thermal": [
+        "nominal",
+        "nominal"
+      ],
+      "power": "Now drawing from 'Battery Power'",
+      "vm_delta": {
+        "swap_mb": -16.0,
+        "swapouts": 0,
+        "swapins": 908,
+        "pageouts": 77
+      },
+      "reference": true,
+      "first_difference": 185
+    },
+    {
+      "stage": "repeat",
+      "rep": 0,
+      "prompt_id": "explain",
+      "mode": "serial",
+      "context": 19,
+      "max_tokens": 256,
+      "ids_hash": "ef2f4a058465ee1e8f14e61136a2064692e2bde0a61e20302dcade1a47fa9c38",
+      "prompt_hash": "e71a8ef66083e61a0a67b767799fce64073f55f1111a936eb373de6d76863f57",
+      "ttft_s": 0.23878441700071562,
+      "decode_tokens": 255,
+      "decode_s": 11.361424041999271,
+      "peak_mb": 9299.294872,
+      "valid": false,
+      "issues": [
+        "pageouts",
+        "paging"
+      ],
+      "thermal": [
+        "nominal",
+        "nominal"
+      ],
+      "power": "Now drawing from 'Battery Power'",
+      "vm_delta": {
+        "swap_mb": -16.0,
+        "swapouts": 0,
+        "swapins": 1284,
+        "pageouts": 55
+      },
+      "reference": true,
+      "first_difference": null
+    },
+    {
+      "stage": "repeat",
+      "rep": 1,
+      "prompt_id": "explain",
+      "mode": "serial",
+      "context": 19,
+      "max_tokens": 256,
+      "ids_hash": "ef2f4a058465ee1e8f14e61136a2064692e2bde0a61e20302dcade1a47fa9c38",
+      "prompt_hash": "e71a8ef66083e61a0a67b767799fce64073f55f1111a936eb373de6d76863f57",
+      "ttft_s": 0.24331458400411066,
+      "decode_tokens": 255,
+      "decode_s": 11.33703254100692,
+      "peak_mb": 9302.991914,
+      "valid": false,
+      "issues": [
+        "swapouts",
+        "pageouts",
+        "paging"
+      ],
+      "thermal": [
+        "nominal",
+        "nominal"
+      ],
+      "power": "Now drawing from 'Battery Power'",
+      "vm_delta": {
+        "swap_mb": -393.5,
+        "swapouts": 10145,
+        "swapins": 15057,
+        "pageouts": 73
+      },
+      "reference": true,
+      "first_difference": null
+    },
+    {
+      "stage": "repeat",
+      "rep": 1,
+      "prompt_id": "explain",
+      "mode": "linear4",
+      "context": 19,
+      "max_tokens": 256,
+      "ids_hash": "677cc805fcf3d35fda40b1c05ca55d5b7e69d488fb0880b18a5bc440acde54e5",
+      "prompt_hash": "e71a8ef66083e61a0a67b767799fce64073f55f1111a936eb373de6d76863f57",
+      "ttft_s": 0.23855170799652115,
+      "decode_tokens": 255,
+      "decode_s": 11.388173542000004,
+      "peak_mb": 9296.81031,
+      "valid": false,
+      "issues": [
+        "pageouts"
+      ],
+      "thermal": [
+        "nominal",
+        "nominal"
+      ],
+      "power": "Now drawing from 'Battery Power'",
+      "vm_delta": {
+        "swap_mb": -16.0,
+        "swapouts": 0,
+        "swapins": 728,
+        "pageouts": 62
+      },
+      "reference": true,
+      "first_difference": 185
+    },
+    {
+      "stage": "fit",
+      "rep": 0,
+      "prompt_id": "code-0",
+      "mode": "serial",
+      "context": 128,
+      "max_tokens": 32,
+      "ids_hash": "9708f68f8573085f74b9dae59f29af0ea4ce26271a6dd17198813b55e9dd0973",
+      "prompt_hash": "bd237add56172c8bd7e5421c52d8ee4728bce3b273345155146c165e970396bc",
+      "ttft_s": 1.304383249997045,
+      "decode_tokens": 31,
+      "decode_s": 1.4132844169944292,
+      "peak_mb": 9385.34636,
+      "valid": false,
+      "issues": [
+        "pageouts"
+      ],
+      "thermal": [
+        "nominal",
+        "nominal"
+      ],
+      "power": "Now drawing from 'Battery Power'",
+      "vm_delta": {
+        "swap_mb": 0.0,
+        "swapouts": 0,
+        "swapins": 144,
+        "pageouts": 5
+      },
+      "reference": true,
+      "first_difference": null
+    },
+    {
+      "stage": "fit",
+      "rep": 0,
+      "prompt_id": "code-0",
+      "mode": "upstream",
+      "context": 128,
+      "max_tokens": 32,
+      "ids_hash": "2de4ccb6bb8120580757ac8be368b263ff51c6e45787fca9e3b04c8297435a0a",
+      "prompt_hash": "bd237add56172c8bd7e5421c52d8ee4728bce3b273345155146c165e970396bc",
+      "ttft_s": 1.3243157499964582,
+      "decode_tokens": 31,
+      "decode_s": 0.9109142920060549,
+      "peak_mb": 9382.562548,
+      "valid": false,
+      "issues": [
+        "pageouts"
+      ],
+      "thermal": [
+        "nominal",
+        "nominal"
+      ],
+      "power": "Now drawing from 'Battery Power'",
+      "vm_delta": {
+        "swap_mb": 0.0,
+        "swapouts": 0,
+        "swapins": 262,
+        "pageouts": 16
+      },
+      "reference": true,
+      "first_difference": 21
+    },
+    {
+      "stage": "fit",
+      "rep": 0,
+      "prompt_id": "code-0",
+      "mode": "linear4",
+      "context": 128,
+      "max_tokens": 32,
+      "ids_hash": "9708f68f8573085f74b9dae59f29af0ea4ce26271a6dd17198813b55e9dd0973",
+      "prompt_hash": "bd237add56172c8bd7e5421c52d8ee4728bce3b273345155146c165e970396bc",
+      "ttft_s": 1.3624188340036198,
+      "decode_tokens": 31,
+      "decode_s": 0.9767240829969523,
+      "peak_mb": 9382.342332,
+      "valid": false,
+      "issues": [
+        "pageouts",
+        "paging"
+      ],
+      "thermal": [
+        "nominal",
+        "nominal"
+      ],
+      "power": "Now drawing from 'Battery Power'",
+      "vm_delta": {
+        "swap_mb": -56.0,
+        "swapouts": 0,
+        "swapins": 3135,
+        "pageouts": 606
+      },
+      "reference": true,
+      "first_difference": null
+    }
+  ]
+}

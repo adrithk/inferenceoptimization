@@ -252,6 +252,7 @@ class Engine:
         first = None
         num_first = 0
         route_rows = []
+        emitted = []
         with routing(log):
             t0 = time.perf_counter()
             for chunk in it:
@@ -280,6 +281,7 @@ class Engine:
                             ),
                         )
                 if log is not None:
+                    emitted.append(len(chunk))
                     route_rows.append([a.reshape(-1).tolist() for a in log])
                     log.clear()
             mx.synchronize()
@@ -349,6 +351,8 @@ class Engine:
 
             from .diagnostics import traffic_estimate
 
+            row["expert_routes"] = route_rows
+            row["emitted"] = emitted
             row["traffic"] = traffic_estimate(_unwrap_model(self.rt.model), row)
         return row
 

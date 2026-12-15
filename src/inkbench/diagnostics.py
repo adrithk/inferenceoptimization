@@ -23,6 +23,25 @@ def sizes(side):
     return [sum(blocks[i : i + side.n_rg]) for i in range(0, len(blocks), side.n_rg)]
 
 
+def route_rounds(rows):
+    """Undo serial async lookahead and align 48 layer visits with each yield."""
+    # Serial can enqueue two steps before the second yield and none at the last.
+    paths = [visit for batch in rows["expert_routes"][1:] for visit in batch]
+    commits = rows["emitted"][1:]
+    if len(paths) != 48 * len(commits):
+        raise ValueError("route trace does not cover every decode round")
+    ctx = rows["context"]
+    for i, count in enumerate(commits):
+        group = paths[i * 48 : (i + 1) * 48]
+        widths = {len(ids) for ids in group}
+        if len(widths) != 1 or len(group[0]) % 8 or not group[0]:
+            raise ValueError("inconsistent expert route shape")
+        if rows.get("rounds") and rows["rounds"][i]["committed"] != count:
+            raise ValueError("route commits disagree with stream")
+        yield ctx, count, group
+        ctx += count
+
+
 def traffic_estimate(model, rows):
     """Approximate logical bytes. Dense weight sample once per visit. No cache assumption."""
     tables = []
@@ -49,21 +68,18 @@ def traffic_estimate(model, rows):
         ]
     )
     estimates = []
-    for t, paths in enumerate(rows["expert_routes"][1:]):
-        if len(paths) != 48:
-            continue
+    for ctx, commits, paths in route_rounds(rows):
         counts = [traffic(ids, tables[i]) for ids, i in zip(paths, visits)]
         shape = {k: sum(c[k] for c in counts) for k in ("unique", "grouped", "naive")}
-        r = rows["rounds"][t] if rows.get("rounds") else None
-        ctx = r["ctx"] if r else rows["context"] + t
         # One FP16 key/value scan per visit. No claims about physical DRAM reads.
         kv = 4096 * sum(min(1024, ctx) if i in local else ctx for i in visits)
-        commits = r["committed"] if r else 1
         modeled = (dense + kv + shape["grouped"]) / commits
         estimates.append(
             dict(
                 ctx=ctx,
                 expert_bytes=shape,
+                commits=commits,
+                positions=len(paths[0]) // 8,
                 linear_and_head=dense,
                 kv=kv,
                 proxy_bytes_per_commit=modeled,

@@ -18,7 +18,7 @@ def main():
     )
     parser.add_argument(
         "command",
-        choices="status study timeline chat pilot generate verify profile probes calibrate benchmark feasibility compare replay autotune soak demo bandwidth groups packed shortlist".split(),
+        choices="status study timeline traffic chat pilot generate verify profile probes calibrate benchmark feasibility compare replay autotune soak demo bandwidth groups packed shortlist".split(),
     )
     parser.add_argument(
         "--prompt",
@@ -31,6 +31,7 @@ def main():
     )
     parser.add_argument("--modes", nargs="+")
     parser.add_argument("--aa-pairs", type=int, default=4)
+    parser.add_argument("--long-modes", nargs="+", default=["linear4", "serial"])
     parser.add_argument("--long-reps", type=int, default=2)
     parser.add_argument(
         "--drafter", choices=["none", "default", "specialist"], default="default"
@@ -71,7 +72,7 @@ def main():
     a = parser.parse_args()
     cmd = a.command
     if a.chunk is None:
-        a.chunk = 32 if cmd in ("chat", "study", "timeline") else 256
+        a.chunk = 32 if cmd in ("chat", "study", "timeline", "traffic") else 256
     if a.mode is None:
         a.mode = "linear4" if cmd == "chat" and a.drafter != "none" else "serial"
     if cmd == "chat" and (a.contexts or a.out or a.history_tokens < 1):
@@ -80,7 +81,7 @@ def main():
         )
     if a.direct and (cmd not in ("generate", "chat") or a.contexts):
         parser.error("--direct requires generate or chat without --context")
-    if cmd in ("study", "timeline"):
+    if cmd in ("study", "timeline", "traffic"):
         from . import study
 
         if not a.out or a.drafter == "none":
@@ -107,6 +108,19 @@ def main():
                 a.aa_pairs,
                 a.long_reps,
                 a.contexts or (),
+                a.long_modes,
+            )
+        if cmd == "traffic":
+            from .profile import traffic
+
+            if a.contexts or a.stock_head or a.reps:
+                parser.error("traffic runs a single native-length, tiled-head replay")
+            return traffic(
+                a.out,
+                a.drafter,
+                a.chunk,
+                a.modes or ["serial", "linear4", "upstream"],
+                a.tokens or 256,
             )
         from .profile import profile as capture_timeline
 

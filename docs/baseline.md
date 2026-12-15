@@ -33,3 +33,18 @@ scripts/timeline.sh
 This separate worker builds on the macOS SDK and Command Line Tools. The native helper registers Metal completion handlers by wrapping the concrete command buffer class's commit method within the diagnostic process. Its lifetime ends with that process. Benchmark and chat processes never load the helper. Each buffer yields a submission time and GPU start and end timestamps. Coverage is the union of GPU intervals within the synchronized wall-time window. This can include GPU stalls. Device utilization samples from IORegistry include all processes on the machine.
 
 The first pass preserves normal graph boundaries, counts MLX evaluation calls, samples GPU utilization and records committed tokens per round. Host evaluation time overlaps GPU work. The second pass forces evaluation around operator families and assigns command buffers by their submission time. This changes concurrency and command counts. Use the resulting shares to prioritize profiling targets. Unattributed work includes normalization, KV updates, residual operations and evaluation overhead. These diagnostics do not qualify as throughput measurements.
+
+## Reproduce the stock control and public exports
+
+Use the [results](results.md) to compare the screens. The stock control also runs long replays with EAGLE-2 and linear 3. Generate each report from its own completed local file.
+
+```sh
+./inkling study --stock-head --modes serial upstream linear4 --aa-pairs 0 --long-reps 2 --long-modes linear4 serial upstream linear3 --out runs/stock-study.jsonl
+export PYTHONPATH=src
+.venv/bin/python -m inkbench.results screen runs/default-study.jsonl
+.venv/bin/python -m inkbench.results screen runs/specialist-study.jsonl
+.venv/bin/python -m inkbench.results screen runs/stock-study.jsonl
+.venv/bin/python -m inkbench.results timeline runs/timeline.jsonl
+```
+
+The exporter checks output hashes and the short screen schedule. A missing matched rate means at least one observation was ineligible. Diagnostic rates include all observations so the table cannot silently select the cleanest subset.

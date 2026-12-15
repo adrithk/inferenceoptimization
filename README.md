@@ -6,6 +6,8 @@ Inkbench is a local inference and measurement project for the 8-core Apple M5 GP
 
 The target is a **25% sustained decoding improvement** over the strongest tested exact-compatible baseline on this Mac. This is a research goal. A faster individual GPU kernel does not establish a faster model.
 
+**[M5 baseline and GPU profile](docs/results.md)** · All 84 short trials with the two drafters reproduced serial output. Only 43 passed the machine checks. In a longer replay, linear 4 slowed as accepted tokens per round fell, then diverged at token 186. No sustained speedup has qualified.
+
 ## Why this might work
 
 Inkling routes each token to eight experts per layer and visits 24 physical layers 48 times. Checking more draft tokens together can save memory reads, but verifying discarded branches still costs time. The upstream [scheduler](https://github.com/ShinMegamiBoson/lookatmyquant/blob/baf698cb094bc18e941d5726ae1f46e3ac9b898c/runtime_mlx/inkling_codec.py#L96-L162) interpolates between two latency tables up to a context of 700. Inkbench tests whether measuring real round costs at longer contexts improves the choice between a single step, a chain and a branching tree.
@@ -30,7 +32,7 @@ For an interactive answer on the 16 GB Air, try the following.
 ./inkling generate --mode linear4 --chunk 32 --direct --tokens 512 --prompt "Explain how black holes work."
 ```
 
-By default the terminal displays only the answer. Thinking and formatting tokens still count toward the generation limit. The optional `--direct` flag starts the model in its answer channel. This changes the prompt and can change answer quality. It is limited to `generate` without context padding. A limit warning means the response may be incomplete.
+By default the terminal displays only the answer. Thinking and formatting tokens still count toward the generation limit. The optional `--direct` flag starts the model in its answer channel. This changes the prompt and can change answer quality. It is available in `chat` and in `generate` without context padding. A limit warning means the response may be incomplete.
 
 TTFT measures time from the start of inference to the first generated token, including control tokens. First answer measures time until visible text. Both exclude model loading. Interactive tok/s counts all decode tokens after the first chunk. Local event logs retain the prompt and all generated IDs, including hidden sections. Keep these files private.
 
@@ -41,7 +43,6 @@ Start a persistent conversation with `./inkling chat --direct --tokens 512`. Use
 ## Experiments
 
 - [Resident baseline and profiling](docs/baseline.md) describes the two-drafter screen, command-buffer timeline and operator measurements.
-
 - [Benchmark protocol and commands](docs/experiments.md) covers warmup, paired comparisons, calibration, counterfactual replay, exclusions and the demo.
 - [Metal experiments](evidence/) contains the raw timings and an interactive report. Open `evidence/index.html` locally or run `./inkling demo`.
 - [LookAtMyQuant compiler](https://lookatmyquant.com/compiler/) explains the quantization approach. [Inkling](https://huggingface.co/thinkingmachines/Inkling-2-Mini), the [8.9 GB build](https://huggingface.co/shinmegamiboson/Inkling-2-Mini-LookAtMyQuant-8.9GB), and [DSpark drafters](https://huggingface.co/shinmegamiboson/Inkling-2-Mini-LookAtMyQuant-drafter) are upstream artifacts.
@@ -53,7 +54,7 @@ Start a persistent conversation with `./inkling chat --direct --tokens 512`. Use
 
 **The same 16 experts cost about 40% more when their assignments crossed a four-route boundary.** On layer 0 of the real mixed-format model, changing the split from 4/4 to 3/5 raised median gate/up projection time from 0.736 to 1.041 ms. All four dispatch geometries preserved the output bits. The best retile saved less than 1% in each test. [Experiment design and data](docs/packed.md) explain what this means for speculative decoding.
 
-Full-model throughput remains unverified. The [first full-model correctness check](evidence/pilot.json) found a mismatch at token 22 for default speculative decoding. Linear widths 3 and 4 matched all 32 reference tokens on this prompt. System paging disqualified pilot timings.
+The [first full-model correctness check](evidence/pilot.json) found a mismatch at token 22 for default speculative decoding. Linear widths 3 and 4 matched all 32 reference tokens on this prompt. System paging disqualified pilot timings.
 
 ## Early measurements
 

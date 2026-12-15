@@ -36,11 +36,20 @@ def collect(
     aa=4,
     replay=2,
     contexts=(),
+    long_modes=("linear4", "serial"),
 ):
-    if min(tokens, chunk, reps) < 1 or min(aa, replay) < 0:
+    if (tokens < 2 or min(chunk, reps) < 1 or any(ctx < 1 for ctx in contexts)) or min(
+        aa, replay
+    ) < 0:
         raise ValueError("invalid study dimensions")
     if len(set(modes)) != len(modes) or not set(modes) <= set(MODES) or not modes:
         raise ValueError("use distinct baseline modes")
+    if (
+        len(set(long_modes)) != len(long_modes)
+        or not set(long_modes) <= set(MODES)
+        or not long_modes
+    ):
+        raise ValueError("use distinct long replay modes")
     path = Path(path)
     path.parent.mkdir(parents=True, exist_ok=True)
     with path.open("x") as f:
@@ -68,6 +77,7 @@ def collect(
                 aa=aa,
                 replay=replay,
                 contexts=contexts,
+                long_modes=long_modes,
             ),
         )
         print("loaded", drafter, round(load, 2), host.issues(before, after), flush=True)
@@ -128,9 +138,7 @@ def collect(
         if replay:
             trial("reference", REPLAY, "serial", 256)
             for rep in range(replay):
-                for mode in (
-                    ("linear4", "serial") if rep % 2 == 0 else ("serial", "linear4")
-                ):
+                for mode in long_modes if rep % 2 == 0 else reversed(long_modes):
                     trial("repeat", REPLAY, mode, 256, rep)
         for mode in ("serial", "upstream", "linear4"):
             for ctx in contexts:

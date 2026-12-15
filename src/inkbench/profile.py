@@ -119,3 +119,50 @@ def profile(path, drafter, chunk, modes, n, reps):
             row = observe(eng, trace, mode, min(16, n), True)
             write(f, dict(row, rep=0))
             print("split", mode, row["attribution"], row["issues"], flush=True)
+
+
+def traffic(path, drafter, chunk, modes, n):
+    """Capture logical packed-weight traffic with no profiling hooks in timed studies."""
+    from .analysis import mismatch
+    from .diagnostics import top_two
+
+    path = Path(path)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with path.open("x") as f:
+        eng = Engine(drafter, chunk)
+        write(
+            f,
+            dict(
+                stage="load",
+                diagnostic=True,
+                machine=eng.machine,
+                drafter=drafter,
+                chunk=chunk,
+            ),
+        )
+        ref = None
+        gaps = {}
+        for mode in dict.fromkeys(["serial", *modes]):
+            if host.thermal() in ("serious", "critical"):
+                raise RuntimeError("thermal stop")
+            row = eng.run(REPLAY[2], mode, n=n, diagnostic=True, route=True)
+            if ref is None:
+                ref = row["ids"]
+            diff = mismatch(ref, row["ids"])
+            if diff:
+                pos = diff["index"]
+                if pos not in gaps and pos < len(ref):
+                    gap = top_two(eng, eng.rt.encode_prompt(REPLAY[2]), ref[:pos])
+                    gaps[pos] = dict(
+                        margin=gap["margin"], reproduced=gap["top_ids"][0] == ref[pos]
+                    )
+                row["serial_gap"] = gaps.get(pos)
+            row["first_difference"] = diff["index"] if diff else None
+            write(f, row)
+            print(
+                mode,
+                len(row["traffic"]),
+                row["first_difference"],
+                row["issues"],
+                flush=True,
+            )

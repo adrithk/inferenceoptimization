@@ -1,0 +1,48 @@
+# Inkling 2 Mini on the 16 GB M5 Air
+
+December 15, 2026 · 8 GPU cores · macOS 26.6.2 · MLX 0.32.5 · battery power · [pinned LookAtMyQuant](https://github.com/ShinMegamiBoson/lookatmyquant/tree/baf698cb094bc18e941d5726ae1f46e3ac9b898c)
+
+**No sustained speedup cleared the benchmark rules.** Short responses made speculative decoding look fast. On a longer response the model accepted fewer proposals, and every tested speculative configuration eventually chose a different greedy token. System paging also disqualified all 14 long timings. These are development measurements.
+
+## Phase 1 · Find the baseline
+
+Each cell gives observed decode tokens/s across all six trials and the number of clean, exact trials in parentheses. Throughput pools tokens after the first chunk over decode seconds. The three native-length prompts cover code, reasoning and prose, with two repetitions apiece and a cap of 32 generated tokens. Width includes the anchor. Both columns use the tiled, byte-checked draft head.
+
+| Decoder | [Default](../evidence/m5/default.json) | [Specialist](../evidence/m5/specialist.json) |
+| --- | ---: | ---: |
+| Serial | 22.6 (3) | 22.8 (3) |
+| Upstream EAGLE-2 | 42.0 (2) | 34.3 (4) |
+| Linear 2 | 30.3 (4) | 28.0 (3) |
+| Linear 3 | 34.3 (3) | 31.0 (4) |
+| Linear 4 | 38.6 (3) | 32.4 (4) |
+| Linear 6 | 38.8 (3) | 31.3 (3) |
+| Linear 8 | 34.2 (2) | 29.7 (2) |
+
+All 84 matched serial on these prompts. Only 43 passed the memory and machine checks. The [stock head control](../evidence/m5/stock.json) used upstream's original lazy builder with the same 32-token prefill chunks and 64 MiB allocator cache. All 18 short outputs matched, seven timings passed. Its observed rates were 21.5 serial, 39.3 upstream and 36.1 linear 4. No arm had a full eligible sample. Two of four serial A/A pairs passed, both on the same prompt, too few to estimate a noise floor. The 128-token padded probe triggered the stop rule, so the largest clean context remains unknown.
+
+### Replaying the terminal question
+
+We used “Explain how black holes work.” with the normal thinking template, 19 input tokens and a 256-token output cap. The default process loaded in 5.73 seconds with about 2.95 GB of system swap growth. Its first request took another 4.22 seconds to emit a token. With the model resident, that same prompt took about 0.24 seconds to the first token. A fresh process can benefit from cached files. These measurements exclude time from the first token to the visible answer.
+
+Default linear 4 observed 22.37 and 22.39 tokens/s against 22.44 and 22.49 for serial. Specialist linear 4 observed 20.25 against 22.24 serial. With the stock builder, linear 4 dropped from 19.86 to 14.40, serial from 20.34 to 16.20 and upstream from 20.77 to 18.28. Thermal state and system paging varied, so these observations cannot isolate throttling.
+
+**The first mismatch was token 186 for linear 4 with either drafter and either tested builder, and token 24 for stock upstream.** Stock linear 3 also diverged at token 186. Ordinals here start at one. The data files use zero-based indices. We require the complete token sequence to match, including thinking and control tokens.
+
+## Phase 2 · Explain the slowdown
+
+![Linear 4 advances fewer tokens per round later in the same response](../evidence/m5/rounds.svg)
+
+In the [instrumented replay](../evidence/m5/timeline.json), linear 4 committed 31 decode tokens in 11 rounds at 87 ms per round. The remaining 224 took 122 rounds at 85.7 ms per round. **63 of those 122 rounds advanced by only one token.** The cost of a round barely changed, while its average useful output dropped from 2.82 to 1.84 tokens. This single trace explains why a 32-token trial can overstate a longer response's speed.
+
+Metal command buffer intervals covered 99.71% of serial, 98.75% of linear 4 and 95.65% of upstream decode wall time. Removing every uncovered gap in this linear 4 trace could save about 1.25% of elapsed time. Work within a GPU interval can include stalls. Host evaluation overlaps GPU execution and cannot be added to it.
+
+A separate 16-token run forced graph boundaries around operator families. The three outputs matched. Shares below use summed positive GPU durations. Forcing evaluations changes execution, so these shares rank profiling targets and do not establish production wall-time savings.
+
+| Operator family | Serial | Linear 4 | Upstream |
+| --- | ---: | ---: | ---: |
+| Expert gate/up and down | 52.8% | 67.1% | 72.6% |
+| Attention projections | 21.6% | 13.5% | 10.0% |
+| Attention kernel | 1.1% | 0.6% | 0.6% |
+| Output head | 7.7% | 4.3% | 3.1% |
+
+The remaining work includes the drafter where used, routing, normalization, activation, KV updates and unassigned commands. [Reproduce these runs](baseline.md) to investigate a different workload. Local traces retain generated IDs. The public exports omit them.

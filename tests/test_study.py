@@ -46,3 +46,53 @@ class StudyTests(unittest.TestCase):
         self.assertEqual(len(history), 4)
         with self.assertRaises(ValueError):
             fit(history, "e", enc, 0)
+
+
+class RoutingTests(unittest.TestCase):
+    def test_serial_lookahead(self):
+        from inkbench.diagnostics import route_rounds
+
+        step = [[0] * 8] * 48
+        row = dict(expert_routes=[[], step + step, []], emitted=[1, 1, 1], context=19)
+        self.assertEqual(list(route_rounds(row)), [(19, 1, step), (20, 1, step)])
+        row["emitted"] = [1, 1]
+        with self.assertRaises(ValueError):
+            list(route_rounds(row))
+
+    def test_variable_commits(self):
+        from inkbench.diagnostics import route_rounds
+
+        step = [[0] * 32] * 48
+        row = dict(expert_routes=[[], step, step], emitted=[1, 3, 2], context=19)
+        self.assertEqual(list(route_rounds(row)), [(19, 3, step), (22, 2, step)])
+
+    def test_round_window(self):
+        from inkbench.results import windows
+
+        x = windows([(1, i / 10) for i in range(1, 31)] + [(4, 3.1), (2, 3.2)])
+        self.assertEqual(x["first_32"]["tokens"], 34)
+        self.assertEqual(x["later"]["tokens"], 2)
+        self.assertAlmostEqual(x["later"]["mean_round_ms"], 100)
+
+    def test_evidence(self):
+        from inkbench import ROOT
+        import json
+
+        base = ROOT / "evidence/m5"
+        for filename in ("default", "specialist"):
+            data = json.loads((base / f"{filename}.json").read_text())
+            rows = [r for r in data["observations"] if r["stage"] == "screen"]
+            self.assertEqual(len(rows), 42)
+            for mode, rec in data["screen"].items():
+                arm = [r for r in rows if r["mode"] == mode]
+                self.assertEqual(len(arm), 6)
+                self.assertEqual(sum(r["valid"] for r in arm), rec["clean_exact"])
+                self.assertTrue(
+                    all(
+                        not r["valid"]
+                        or (r["first_difference"] is None and not r["issues"])
+                        for r in arm
+                    )
+                )
+                if rec["clean_exact"] < 6:
+                    self.assertIsNone(rec["matched_tps"])

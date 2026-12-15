@@ -1,0 +1,47 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="960" height="448" viewBox="0 0 960 448" role="img" aria-labelledby="title desc">
+<title id="title">Linear width 4 on a 256-token response</title>
+<desc id="desc">The first block averaged 2.82 tokens per round. Later rounds averaged 1.84. Round duration stayed close to 86 milliseconds.</desc>
+<rect width="960" height="448" fill="#111d29" rx="16"/>
+<g fill="#eef4fc" font-family="system-ui, sans-serif">
+<text x="36" y="38" font-size="13" font-weight="700" fill="#70dcca" letter-spacing="1.6">INKBENCH  /  M5 AIR  /  LINEAR WIDTH 4</text>
+<text x="36" y="82" font-size="30" font-weight="650">Fewer tokens per round after the first 32</text>
+<text x="36" y="113" font-size="16" fill="#bccada">One diagnostic replay on the 8-core GPU. Each column groups rounds by their starting token.</text>
+<text x="36" y="185" font-size="15">Tokens</text>
+<text x="36" y="206" font-size="15">per round</text>
+<text x="36" y="312" font-size="15">Round time</text>
+<text x="36" y="359" font-size="15" fill="#bccada">Token range</text>
+<path d="M36 274H924 M36 331H924 M36 382H924" stroke="#405162"/>
+<g text-anchor="middle" font-size="15">
+<rect x="156" y="158.5" width="62" height="115.5" rx="4" fill="#70dcca"/>
+<text x="187" y="185.5" font-weight="700" fill="#111d29">2.82</text>
+<text x="187" y="312">87.0 ms</text>
+<text x="187" y="359" fill="#bccada">2–32</text>
+<rect x="254" y="204.3" width="62" height="69.7" rx="4" fill="#89b9ed"/>
+<text x="285" y="231.3" font-weight="700" fill="#111d29">1.70</text>
+<text x="285" y="312">84.5 ms</text>
+<text x="285" y="359" fill="#bccada">33–64</text>
+<rect x="352" y="186.1" width="62" height="87.9" rx="4" fill="#89b9ed"/>
+<text x="383" y="213.1" font-weight="700" fill="#111d29">2.14</text>
+<text x="383" y="312">86.8 ms</text>
+<text x="383" y="359" fill="#bccada">65–96</text>
+<rect x="450" y="196.8" width="62" height="77.2" rx="4" fill="#89b9ed"/>
+<text x="481" y="223.8" font-weight="700" fill="#111d29">1.88</text>
+<text x="481" y="312">85.8 ms</text>
+<text x="481" y="359" fill="#bccada">97–128</text>
+<rect x="548" y="204.3" width="62" height="69.7" rx="4" fill="#89b9ed"/>
+<text x="579" y="231.3" font-weight="700" fill="#111d29">1.70</text>
+<text x="579" y="312">85.2 ms</text>
+<text x="579" y="359" fill="#bccada">129–160</text>
+<rect x="646" y="201.6" width="62" height="72.4" rx="4" fill="#89b9ed"/>
+<text x="677" y="228.6" font-weight="700" fill="#111d29">1.76</text>
+<text x="677" y="312">83.6 ms</text>
+<text x="677" y="359" fill="#bccada">161–192</text>
+<rect x="744" y="198.8" width="62" height="75.2" rx="4" fill="#89b9ed"/>
+<text x="775" y="225.8" font-weight="700" fill="#111d29">1.83</text>
+<text x="775" y="312">87.5 ms</text>
+<text x="775" y="359" fill="#bccada">193–224</text>
+<rect x="842" y="194.6" width="62" height="79.4" rx="4" fill="#89b9ed"/>
+<text x="873" y="221.6" font-weight="700" fill="#111d29">1.94</text>
+<text x="873" y="312">87.1 ms</text>
+<text x="873" y="359" fill="#bccada">225–256</text>
+</g><text x="36" y="414" font-size="14" fill="#bccada">First token excluded. VM flags were present. Output first differs from serial at token 186.</text></g></svg>

@@ -56,7 +56,15 @@ class Timeline:
         if n < 0:
             raise RuntimeError(f"Metal timeline incomplete ({n})")
         data = [[v - self.origin for v in self.samples[i]] for i in range(n)]
-        return data, intervals(data, elapsed)
+        # Empty or synchronization-only submissions may have no usable duration.
+        good = [r for r in data if r[2] > r[1] >= -0.01 and r[1] <= elapsed]
+        summary = intervals(good, elapsed)
+        summary.update(
+            submissions=n,
+            missing_duration=n - len(good),
+            zero_duration=sum(x[2] == x[1] for x in data),
+        )
+        return good, summary
 
 
 @contextmanager
