@@ -126,3 +126,20 @@ We then ran only layer zero from the same serial prompt state and compared the a
 | Upstream, width 6 | Rotated input to the fused projections | Fused Q/K/V, relative position and output gate projections | 0.00001144 |
 
 For the next partially accepted block we checked all 48 visits against an independent slice of the pre-rollback KV state and a reconstruction of each three-position convolution history. Linear 4 kept two of four positions. Upstream kept three of eight. Both checks had zero unequal values. These measurements locate early numerical differences and test two linear rollback cases. They do not prove tree rollback correctness or that a single kernel accounts for either later flip.
+
+## Can expert overlap explain the cost of a round?
+
+**Yes, within this response.** On the linear 4 trace, every round verified the same number of positions. Even so, adding the number of distinct experts visited cut mean absolute timing error from 3.65 ms to 0.88 ms. These are explanatory measurements. A scheduler would need a low-cost prediction of routing before verification.
+
+| Predictors of round time | Linear 4 · 133 rounds | Upstream · 122 rounds |
+| --- | ---: | ---: |
+| Verification kind, width and context | 3.649 ms | 2.754 ms |
+| Same plus distinct experts per visit | 0.878 ms | 0.818 ms |
+| Same plus four-route work units | 0.878 ms | 0.799 ms |
+| Same plus grouped expert bytes | 1.294 ms | 1.067 ms |
+
+We joined the independent routing and GPU traces only after checking the device configuration, prompt and output hashes, every yield size and every context offset. The [262 rows](../evidence/m5/rounds.csv) contain counts and yield-to-yield times. Routing was captured separately from time. Each count sums over 48 layer visits. The serial loop's asynchronous lookahead makes its yield intervals unsuitable for this analysis.
+
+The [analysis](../src/inkbench/round_cost.py) holds out one of five contiguous time blocks, fits least squares on the other four and repeats. Each model has an intercept per verification kind and width and a shared linear context term. Each added predictor is tested separately. All models use the same rounds. Seven upstream rounds had a shape absent from the corresponding training fold and are excluded from all four scores. Scores pool absolute errors over the remaining individual rounds. [Per-fold errors](../evidence/m5/round-costs.json) show the distinct count helped across every fold.
+
+Only 18 of 129 upstream rounds used more than four assignments to any one expert in a visit. Counting work units in place of distinct experts helped in three of five folds and reduced pooled error by only 0.018 ms. The difference is too small to favor a more complicated predictor on this evidence. These are instrumented samples with machine warnings, all from one prompt. They cannot establish a speedup or predict accuracy on a new prompt.

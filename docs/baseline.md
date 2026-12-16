@@ -91,3 +91,17 @@ PYTHONPATH=src .venv/bin/python -m inkbench.results screen runs/ac-default.jsonl
 ```
 
 The 128-token cap applies to generated tokens in the development screen. The `--context` values are input lengths for the separate fit probes. Use the AC study to reproduce [the longer parity table](results.md#longer-answers-on-ac-power). Keep other power conditions separate.
+
+## Recompute the timing analysis without a model
+
+From the repository root use Python with NumPy. The public round table contains aggregate work counts and milliseconds. Recomputing the results needs neither Metal nor weights.
+
+```sh
+PYTHONPATH=src python3 -m inkbench.round_cost evidence/m5/rounds.csv
+```
+
+To build a new table, run the two independent diagnostics above on the same prompt and settings. The join expects one unsplit timing trace per mode. It refuses a changed output hash or yield sequence.
+
+```sh
+PYTHONPATH=src .venv/bin/python -m inkbench.round_cost runs/rounds.csv --join runs/traffic.jsonl runs/timeline.jsonl
+```
