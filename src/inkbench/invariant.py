@@ -1,0 +1,318 @@
+"""Batch-invariant expert projections for verification blocks.
+
+On the M5 a single decode token computes each of its eight expert slots with the
+direct evolved kernel and runs SwiGLU in its three-part configuration. Blocks of
+2-32 tokens switch to a grouped kernel with half-precision partial sums and to a
+different SwiGLU tiling. The helpers here launch the single-token kernels once over
+every slot of a block, so each slot executes the code it would execute alone, in one
+dispatch per kernel rather than one per token. Nothing here changes normal decoding.
+The probe checks bits against one-row calls on real packed layers before timing.
+"""
+
+import random
+import statistics
+import time
+
+from . import host
+from .engine import check_assets
+from .packed import layer as load_layer
+
+LAYERS = (0, 6, 11, 23)
+WIDTHS = (2, 3, 4, 6, 8)
+
+
+def single_token_evolved(side, x_div):
+    """Mirror `UnifiedMoESide.__call__`'s choice for one token's eight slots."""
+    from runtime_mlx.inkling import fast_kernels as fk
+    from runtime_mlx.inkling import specevolve_kernels as se
+
+    return (
+        not side._periodic
+        and fk._has_mpp()
+        and side.n_experts == 128
+        and se.unified_moe_can_use_evolved(
+            side.m_rows, side.n_cols, side.n_rg, x_div, 8
+        )
+    )
+
+
+def direct_side(side, x, eids, x_div, x_raw=None):
+    """`unified_moe_forward_evolved` with the single-token tile for any slot count."""
+    import mlx.core as mx
+    from runtime_mlx.inkling import specevolve_kernels as se
+
+    if not single_token_evolved(side, x_div):
+        raise ValueError("single-token expert path is not the direct evolved kernel")
+    ns = int(eids.size)
+    fs = tuple(side.fids)
+    args = [
+        x.reshape(-1),
+        side.codes,
+        side.scales,
+        side._kern_fid,
+        side.exp_code_off,
+        side.exp_scale_off,
+    ]
+    args.extend(side.fast_luts[se._MOE_GROUP[f]].reshape(-1) for f in fs if f < 7)
+    go = gout = False
+    if 7 in fs:
+        nv, off, outer, e2, e4 = side._nv_tuple
+        go = side.n_rg > 1 and off.size == 128 * side.n_rg
+        gout = side.n_rg > 1 and outer.size == 128 * side.n_rg
+        raw = x if x_raw is None else x_raw
+        args.extend([raw.reshape(-1), nv, off, outer, e2, e4])
+    ids = eids if eids.dtype == mx.uint32 else eids.astype(mx.uint32)
+    args.append(ids.reshape(-1))
+    kernel, nt, mt = se._moe_kernel(
+        side.n_cols, side.m_rows, x_div, side.n_rg, fs, 1, go, gout
+    )
+    return kernel(
+        inputs=args,
+        grid=(side.m_rows // mt * nt, ns, 1),
+        threadgroup=(nt, 1, 1),
+        output_shapes=[(ns, side.m_rows)],
+        output_dtypes=[mx.float32],
+    )[0]
+
+
+def direct_swiglu(gu, signs, gate_cap, up_cap, also_raw):
+    """`swiglu_rht_1152_evolved` with its eight-slot configuration for any slot count."""
+    import mlx.core as mx
+    from runtime_mlx.inkling import fast_kernels as fk
+    from runtime_mlx.inkling import specevolve_kernels as se
+
+    n = int(gu.shape[0])
+    mpp, parts, sg = (False, 3, 9) if also_raw else (True, 3, 4)
+    fixed = gate_cap == 4.0 and up_cap == 25.0
+    args = [gu.reshape(n, 2304), signs.reshape(-1), fk._paley_b_flat(1152).reshape(-1)]
+    if not fixed:
+        args.append(se._sw_caps(float(gate_cap), float(up_cap)))
+    kernel = se._sw_kernel(mpp, 1, parts, sg, also_raw, False, False, False, fixed)
+    count = 1 + int(also_raw)
+    out = kernel(
+        inputs=args,
+        grid=(sg * 32, n * parts, 1),
+        threadgroup=(sg * 32, 1, 1),
+        output_shapes=[(n, 1152)] * count,
+        output_dtypes=[mx.float16] * count,
+    )
+    return (out[0], out[1]) if also_raw else out[0]
+
+
+def dense_rows(stage, x_rot_f16, T):
+    """The evolved single-token dot kernel with T independent accumulators.
+
+    `_ds_vector` keeps one FMA chain per token and output row, so widening `t` only
+    adds accumulators. Weights are decoded once per block instead of once per token."""
+    import mlx.core as mx
+    from runtime_mlx.inkling import fast_kernels as fk
+    from runtime_mlx.inkling import specevolve_kernels as se
+
+    if not (
+        stage._use_evolved
+        and not stage._matrix_luts
+        and fk._has_mpp()
+        and stage.n % 16 == 0
+    ):
+        raise ValueError("single-token dense path is not the evolved dot kernel")
+    fs = tuple(sorted(set(stage.fids)))
+    large = stage.total_out >= 32768
+    sg, lanes, rps = (4, 8, 4) if large else (2, 16, 2)
+    m = sg * 32 // lanes * rps
+    limit = 640 if large else 0
+    slices = stage._slices_tuple
+    counts = [(hi - lo + m - 1) // m for lo, hi in slices]
+    blocks = sum(min(c, limit) if limit else c for c in counts)
+    run = se._ds_kernel("dot", stage.n, fs, m, T, 0, sg, lanes, rps, limit, 1)
+    return run(
+        inputs=[
+            x_rot_f16.reshape(-1),
+            stage.codes,
+            stage.scales,
+            stage.levels,
+            stage.dims,
+            se._ds_meta(stage.total_out, len(slices), T),
+        ]
+        + [stage.fast_luts[se._DS_LUT[f]] for f in fs if f < 7],
+        grid=(blocks * 32 * sg, 1, 1),
+        threadgroup=(32 * sg, 1, 1),
+        output_shapes=[(T, stage.total_out)],
+        output_dtypes=[mx.float32],
+    )[0]
+
+
+def head_rows(head, x2):
+    """`PackedLMHead._ordered_logits` through its single-token rotation and dot kernel."""
+    import mlx.core as mx
+    from runtime_mlx.inkling.fast_kernels import rht_in_2304_fast
+
+    if not head._fast:
+        raise ValueError("expected the fast packed head")
+    T = int(x2.shape[0])
+    x_rot = rht_in_2304_fast(
+        x2, head.stage.signs_in, n_signs=head.nb, T=T, out_dtype=mx.float16
+    )
+    return dense_rows(head.stage, x_rot, T)
+
+
+def project(layer, raw, rotated, eids):
+    """Batch-invariant `PackedMoE._project_fast` for static top-eight routing."""
+    from runtime_mlx.inkling import fast_kernels as fk
+    from runtime_mlx.inkling.kernels import rotate_trellis_output
+
+    if not fk._has_mpp():
+        raise ValueError("expected the M5 evolved single-token path")
+    gu = direct_side(layer.gu_unified, rotated, eids, 8, raw)
+    if layer.gu_signs_out is not None:
+        # Batched over independent rows with fixed matrix shapes. The probe checks bits.
+        gu = rotate_trellis_output(
+            gu, layer.gu_signs_out, layer.gu_unified.nv_mask(eids)
+        )
+    need_raw = layer.dn_unified.has_nvfp4
+    activation = direct_swiglu(
+        gu,
+        layer.dn_signs_in,
+        layer.cfg.mlp_gate_softcap,
+        layer.cfg.mlp_up_softcap,
+        need_raw,
+    )
+    act_rot, act_raw = activation if need_raw else (activation, None)
+    return direct_side(layer.dn_unified, act_rot, eids, 1, act_raw)
+
+
+def per_row(layer, raw, rotated, eids):
+    import mlx.core as mx
+    from runtime_mlx.inkling import model as m
+
+    parts = []
+    for i in range(eids.size // 8):
+        ids = eids[8 * i : 8 * (i + 1)]
+        plan = m.plan_unified_moe_evolved(ids) if m._has_mpp() else None
+        parts.append(
+            layer._project_fast(
+                raw[i : i + 1], rotated[i : i + 1], ids, None, evolved_plan=plan
+            )
+        )
+    return mx.concatenate(parts, axis=0)
+
+
+def routes(width, rng, shared):
+    """Distinct experts per token. `shared` of each token's eight repeat the previous token."""
+    rows = [rng.sample(range(128), 8)]
+    for _ in range(width - 1):
+        keep = rng.sample(rows[-1], shared)
+        rest = rng.sample([e for e in range(128) if e not in keep], 8 - shared)
+        rows.append(keep + rest)
+    return [e for row in rows for e in row]
+
+
+def native_plans(layer, eids):
+    import mlx.core as mx
+    from runtime_mlx.inkling.fast_kernels import _make_moe_plan_only_kernel, _u32
+
+    plans = []
+    n = int(eids.size)
+    for side in (layer.gu_unified, layer.dn_unified):
+        cap = 256 if side._periodic or n > 64 else 64
+        plans.append(
+            _make_moe_plan_only_kernel(side.fids, plan_cap=cap, n_experts=128)(
+                inputs=[eids, side.exp_fid, _u32(n)],
+                grid=(128, 1, 1),
+                threadgroup=(128, 1, 1),
+                output_shapes=[(1 + 2 * cap,)],
+                output_dtypes=[mx.uint32],
+            )[0]
+        )
+    return plans
+
+
+def same_bits(mx, a, b):
+    return (
+        a.shape == b.shape
+        and mx.array_equal(mx.view(a, mx.uint32), mx.view(b, mx.uint32)).item()
+    )
+
+
+def case(layer, width, shared, reps, batch, rng):
+    import mlx.core as mx
+
+    raw = mx.random.normal((width, 2304)).astype(mx.float16)
+    rotated = mx.random.normal((width, 2304)).astype(mx.float16)
+    eids = mx.array(routes(width, rng, shared), mx.uint32)
+    gu_plan, dn_plan = native_plans(layer, eids)
+    mx.eval(raw, rotated, eids, gu_plan, dn_plan)
+    calls = dict(
+        native=lambda: layer._project_fast(raw, rotated, eids, None, gu_plan, dn_plan),
+        per_row=lambda: per_row(layer, raw, rotated, eids),
+        invariant=lambda: project(layer, raw, rotated, eids),
+    )
+    out = {k: fn() for k, fn in calls.items()}
+    mx.eval(*out.values())
+    if not all(mx.all(mx.isfinite(y)).item() for y in out.values()):
+        raise RuntimeError("non-finite projection")
+    ms = {k: [] for k in calls}
+    order = list(calls)
+    for _ in range(reps):
+        rng.shuffle(order)
+        for k in order:
+            queued = [calls[k]() for _ in range(batch)]
+            mx.synchronize()
+            start = time.perf_counter_ns()
+            mx.eval(*queued)
+            mx.synchronize()
+            ms[k].append((time.perf_counter_ns() - start) / (1e6 * batch))
+    return dict(
+        width=width,
+        shared=shared,
+        unique=len(set(eids.tolist())),
+        invariant_equals_per_row=same_bits(mx, out["invariant"], out["per_row"]),
+        native_equals_per_row=same_bits(mx, out["native"], out["per_row"]),
+        median_ms={k: statistics.median(v) for k, v in ms.items()},
+    )
+
+
+def measure(reps=11, batch=8, layers=LAYERS, widths=WIDTHS):
+    check_assets()
+    import mlx.core as mx
+
+    machine = host.identity()
+    if machine["chip"] != "Apple M5":
+        raise ValueError("this probe targets the base M5")
+    mx.random.seed(16)
+    rng = random.Random(1216)
+    results = []
+    start = None
+    for index in layers:
+        layer = load_layer(index)
+        info = dict(
+            layer=index,
+            evolved=[
+                single_token_evolved(layer.gu_unified, 8),
+                single_token_evolved(layer.dn_unified, 1),
+            ],
+            gu_rotation=layer.gu_signs_out is not None,
+            dn_nvfp4=layer.dn_unified.has_nvfp4,
+            cases=[],
+        )
+        case(layer, 4, 2, 1, 1, rng)  # compile outside the sampled interval
+        if start is None:
+            start = host.sample()
+        for width in widths:
+            for shared in (0, 4):
+                info["cases"].append(case(layer, width, shared, reps, batch, rng))
+        results.append(info)
+        del layer
+        mx.clear_cache()
+    end = host.sample()
+    flat = [c for r in results for c in r["cases"]]
+    return dict(
+        machine=machine,
+        reps=reps,
+        batch=batch,
+        description="Gate/up, SwiGLU and down for one block on a real packed layer. Synthetic FP16 activations and routes. Bits compared with one-row calls before timing.",
+        all_invariant=all(c["invariant_equals_per_row"] for c in flat),
+        native_differs=sum(not c["native_equals_per_row"] for c in flat),
+        thermal=[start["thermal"], end["thermal"]],
+        issues=host.issues(start, end),
+        layers=results,
+    )

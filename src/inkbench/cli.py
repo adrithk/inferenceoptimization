@@ -18,7 +18,7 @@ def main():
     )
     parser.add_argument(
         "command",
-        choices="status study timeline traffic divergence projections parity transfer chat pilot generate verify profile probes calibrate benchmark feasibility compare replay autotune soak demo bandwidth groups packed shortlist".split(),
+        choices="status study limits overhead invariant timeline traffic divergence projections parity transfer chat pilot generate verify profile probes calibrate benchmark feasibility compare replay autotune soak demo bandwidth groups packed shortlist".split(),
     )
     parser.add_argument(
         "--prompt",
@@ -36,7 +36,19 @@ def main():
         "--idle-seconds",
         type=int,
         default=0,
-        help="Study only. Sample VM activity before load and during a warmed idle interval.",
+        help="Study: idle VM samples before load and after warmup. Limits: settle before each attempt (default 10).",
+    )
+    parser.add_argument(
+        "--attempts",
+        type=int,
+        default=3,
+        help="Limits only. Retries per context when every flag is system-wide.",
+    )
+    parser.add_argument(
+        "--cooldown",
+        type=int,
+        default=600,
+        help="Soak only. Idle seconds before the timed window, then wait for nominal.",
     )
     parser.add_argument("--long-reps", type=int, default=2)
     parser.add_argument(
@@ -77,11 +89,26 @@ def main():
     parser.add_argument("--port", type=int, default=8787)
     a = parser.parse_args()
     cmd = a.command
-    if a.idle_seconds < 0 or (a.idle_seconds and cmd != "study"):
-        parser.error("--idle-seconds requires study and a nonnegative integer")
+    if a.idle_seconds < 0 or (a.idle_seconds and cmd not in ("study", "limits")):
+        parser.error(
+            "--idle-seconds requires study or limits and a nonnegative integer"
+        )
     if a.chunk is None:
         a.chunk = (
-            32 if cmd in ("chat", "study", "timeline", "traffic", "transfer") else 256
+            32
+            if cmd
+            in (
+                "chat",
+                "study",
+                "timeline",
+                "traffic",
+                "transfer",
+                "limits",
+                "soak",
+                "parity",
+                "overhead",
+            )
+            else 256
         )
     if a.mode is None:
         a.mode = "linear4" if cmd == "chat" and a.drafter != "none" else "serial"
@@ -111,6 +138,30 @@ def main():
         if a.input:
             return dump(report(a.input[0]))
         return capture(a.out)
+    if cmd == "parity" and not a.input and a.suite == "dev":
+        from .stream_probe import suite_run
+
+        if not a.out or a.drafter != "default":
+            parser.error(
+                "parity --suite dev requires --out NEW_FILE and the default drafter"
+            )
+        return suite_run(
+            a.out, a.tokens or 256, a.modes or ("linear4", "upstream"), chunk=a.chunk
+        )
+    if cmd == "overhead":
+        from . import overhead
+
+        if a.input:
+            return dump(overhead.report(a.input[0]))
+        if not a.out or a.drafter != "default":
+            parser.error("overhead requires --out NEW_FILE or --input FILE")
+        return overhead.collect(
+            a.out,
+            a.tokens or 256,
+            a.modes or ("linear4", "upstream"),
+            a.reps or 1,
+            a.chunk,
+        )
     if cmd in ("divergence", "projections", "parity"):
         if cmd == "divergence":
             from .divergence import run
@@ -122,6 +173,37 @@ def main():
         if not a.input or len(a.input) != 1 or not a.out:
             parser.error(f"{cmd} requires --input ROUTING_JSONL --out NEW_FILE")
         return run(a.input[0], a.out)
+    if cmd in ("limits", "soak"):
+        from . import limits
+
+        if not a.out or a.stock_head or a.attempts < 1 or a.cooldown < 0:
+            parser.error(f"{cmd} requires --out NEW_FILE and the tiled head")
+        if a.drafter == "none" and a.mode != "serial":
+            parser.error("without a drafter use --mode serial")
+        if cmd == "limits":
+            return limits.ladder(
+                a.out,
+                a.drafter,
+                a.mode,
+                a.contexts or limits.LADDER,
+                a.tokens or 64,
+                a.attempts,
+                a.idle_seconds or 10,
+                a.chunk,
+            )
+        if a.contexts and len(a.contexts) != 1:
+            parser.error("soak uses one --context (0 keeps the native prompt length)")
+        return limits.soak(
+            a.out,
+            a.drafter,
+            a.mode,
+            (a.contexts or [0])[0],
+            a.tokens or 256,
+            a.seconds,
+            a.cooldown,
+            a.chunk,
+            json.loads(a.profile.read_text()) if a.profile else None,
+        )
     if cmd in ("study", "timeline", "traffic"):
         from . import study
 
@@ -230,6 +312,11 @@ def main():
 
         dump(measure())
         return
+    if cmd == "invariant":
+        from .invariant import measure
+
+        dump(measure(reps=a.reps if a.reps is not None else 11))
+        return
     if cmd == "packed":
         from .packed import measure
 
@@ -251,14 +338,14 @@ def main():
             a.contexts = [128, 512, 2048, 4096, 8192, 16384]
         elif cmd == "benchmark" and a.suite == "held":
             a.contexts = [512, 2048, 4096]
-        elif cmd in ("benchmark", "calibrate", "profile", "soak"):
+        elif cmd in ("benchmark", "calibrate", "profile"):
             a.contexts = [512]
         else:
             a.contexts = [0]
     if a.tokens is None:
         a.tokens = (
             256
-            if cmd in ("soak", "feasibility", "generate", "chat") or a.suite == "held"
+            if cmd in ("feasibility", "generate", "chat") or a.suite == "held"
             else 8
             if cmd == "probes"
             else 64
@@ -326,7 +413,7 @@ def main():
         )
         if r["issues"]:
             print("Timing warning – " + ", ".join(r["issues"]), file=sys.stderr)
-    if cmd in ("feasibility", "soak", "profile"):
+    if cmd in ("feasibility", "profile"):
         if cmd == "profile":
             engine.run(a.prompt, a.mode, a.contexts[0], a.tokens, profile)
             rows = (
@@ -342,11 +429,7 @@ def main():
                 for c in a.contexts
             )
         else:
-            rows = (
-                bench.feasibility(engine, a)
-                if cmd == "feasibility"
-                else bench.soak(engine, a, profile)
-            )
+            rows = bench.feasibility(engine, a)
         with a.out.open("x") as f:
             for r in rows:
                 write(f, r)

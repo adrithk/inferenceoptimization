@@ -167,25 +167,6 @@ def feasibility(engine, args):
                 return
 
 
-def soak(engine, args, profile):
-    text = suite("dev")[0][2]
-    ctx = args.contexts[0]
-    startup(engine, args)
-    reference = engine.run(text, ctx=ctx, n=args.tokens)
-    if not reference["valid"]:
-        raise ValueError("unstable reference")
-    engine.run(text, args.mode, ctx, args.tokens, profile)
-    host.recover()
-    start = time.monotonic()
-    while time.monotonic() - start < args.seconds:
-        row = engine.run(text, args.mode, ctx, args.tokens, profile)
-        row["wall_s"] = time.monotonic() - start
-        row["valid"] &= row["ids"] == reference["ids"]
-        yield row
-        if not row["valid"]:
-            break
-
-
 def rank(rows):
     """Select best development config by geometric mean across matched prompts."""
     import math

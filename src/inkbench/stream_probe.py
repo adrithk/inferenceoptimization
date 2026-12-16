@@ -13,11 +13,31 @@ from .bench import read
 from .divergence import serial_history
 from .engine import Engine, digest, write
 from .profile import verification_shapes
-from .projection_probe import row_control
+from .projection_probe import expected_calls, row_control
 from .results import condition, traffic
 from .study import REPLAY
 
 FULL = ("qkv", "out", "experts", "router", "messages", "head")
+# The same corrections with the experts computed by one batch-invariant dispatch per kernel.
+INVARIANT = (
+    "qkv",
+    "out",
+    "invariant_experts",
+    "router",
+    "messages",
+    "head",
+    "attention",
+)
+# Every projection pinned to its single-token kernel in one dispatch per block. Message
+# gates and attention still run one row at a time.
+ALL_INVARIANT = (
+    "invariant_dense",
+    "invariant_experts",
+    "invariant_router",
+    "messages",
+    "invariant_head",
+    "attention",
+)
 
 
 def fingerprint(x):
@@ -130,7 +150,7 @@ def check_stream(engine, model, prompt, ref, order, scores, row, families):
     engine.mx.synchronize()
     after = host.sample()
     blocks = sum(w > 1 for w, *_ in rounds)
-    if calls != Counter({k: blocks * (1 if k == "head" else 48) for k in families}):
+    if calls != expected_calls(families, blocks):
         raise RuntimeError(f"incomplete row controls {calls}")
     if not families and output != row["ids"]:
         raise RuntimeError("native stream changed since the source capture")
@@ -215,3 +235,90 @@ def run(source, target):
                     flush=True,
                 )
                 engine.mx.clear_cache()
+
+
+def suite_run(
+    target, tokens=256, modes=("linear4", "upstream"), drafter="default", chunk=32
+):
+    """Repeat the three parity streams on each development prompt at native length.
+
+    Builds serial references in the same process, so no routing capture is needed.
+    The file holds hashes and counts only."""
+    from .prompts import suite
+
+    path = Path(target)
+    if path.exists():
+        raise FileExistsError(path)
+    if tokens < 2 or not modes or set(modes) - {"linear4", "upstream"}:
+        raise ValueError("use linear4 and/or upstream with at least two tokens")
+    path.parent.mkdir(parents=True, exist_ok=True)
+    engine = Engine(drafter, chunk)
+    from runtime_mlx.inkling.generate import _unwrap_model
+
+    model = _unwrap_model(engine.rt.model)
+    order = np.asarray(model.lm_head.order_mx).reshape(-1)
+    with path.open("x") as out:
+        write(
+            out,
+            dict(
+                setup=dict(
+                    stage="load",
+                    diagnostic=True,
+                    machine=engine.machine,
+                    drafter=drafter,
+                    chunk=chunk,
+                    device_key=engine.token,
+                ),
+                suite="dev",
+                tokens=tokens,
+                modes=list(modes),
+                vocabulary=len(order),
+            ),
+        )
+        for pid, category, text in suite("dev")[:3]:
+            prompt = engine.rt.encode_prompt(text)
+            serial = engine.run(text, "serial", 0, tokens)
+            if serial["prompt_hash"] != digest(prompt):
+                raise RuntimeError("prompt construction changed")
+            ref = serial["ids"]
+            scores = serial_scores(engine, model, prompt, ref, order)
+            label = dict(prompt_id=pid, category=category, prompt_hash=digest(prompt))
+            write(
+                out,
+                dict(
+                    kind="reference",
+                    **label,
+                    context=len(prompt),
+                    reference_hash=digest(ref),
+                    tokens=len(ref),
+                    scores_hash=digest(scores),
+                    **condition(serial),
+                ),
+            )
+            print(pid, "reference", len(prompt), len(ref), flush=True)
+            for mode in modes:
+                native = engine.run(text, mode, 0, tokens)
+                row = dict(mode=mode, max_tokens=tokens, ids=native["ids"])
+                for families in (
+                    (),
+                    FULL,
+                    (*FULL, "attention"),
+                    INVARIANT,
+                    ALL_INVARIANT,
+                ):
+                    result = check_stream(
+                        engine, model, prompt, ref, order, scores, row, families
+                    )
+                    result.update(kind="stream", **label)
+                    write(out, result)
+                    print(
+                        pid,
+                        mode,
+                        families or "native",
+                        result["first_difference"],
+                        result["unequal_rows"],
+                        result["score_rows_compared"],
+                        result["issues"],
+                        flush=True,
+                    )
+                    engine.mx.clear_cache()

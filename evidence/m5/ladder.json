@@ -1,0 +1,907 @@
+{
+  "setup": {
+    "machine": {
+      "model": "Mac17,3",
+      "chip": "Apple M5",
+      "gpu_cores": 8,
+      "memory": "16 GB",
+      "os": "26.6.2",
+      "build": "25G83",
+      "python": "3.12.14",
+      "mlx": "0.32.5",
+      "mlx_lm": "0.32.2",
+      "runtime": "baf698cb094bc18e941d5726ae1f46e3ac9b898c",
+      "revisions": {
+        "weights": "05d55f3ca70d7a9556c9adfb2bf9492551d8f6fd",
+        "drafter": "066145afce01614b6b4b57b6eabc355a9e90b905"
+      }
+    },
+    "drafter": "none",
+    "device_key": "b12e4680cbfa316dff1bbeebbeb6c6f16c21f6f19608de0805a788cbafcda8f4",
+    "chunk": 32,
+    "mode": "serial",
+    "contexts": [
+      512,
+      1024,
+      2048,
+      4096,
+      8192,
+      16384
+    ],
+    "tokens": 64,
+    "attempts": 3,
+    "settle": 10,
+    "recommended_bytes": 12713115648,
+    "resident_mlx_bytes": 8711522828,
+    "load": {
+      "seconds": 4.956885291991057,
+      "issues": [
+        "swap_mb",
+        "swapouts",
+        "pageouts"
+      ],
+      "thermal": [
+        "nominal",
+        "nominal"
+      ],
+      "power": "Now drawing from 'AC Power'",
+      "vm_delta": {
+        "swap_mb": 1487.12,
+        "swapouts": 95743,
+        "swapins": 580,
+        "pageouts": 49
+      },
+      "process": {
+        "pageins": 1154,
+        "disk_read_bytes": 8808984576,
+        "footprint_bytes": [
+          15270392,
+          11035042384
+        ],
+        "resident_bytes": [
+          25231360,
+          2832973824
+        ]
+      }
+    }
+  },
+  "largest_clean_context": 512,
+  "largest_fit_context": 4096,
+  "contexts": [
+    {
+      "context": 512,
+      "attempts": 1,
+      "clean": 1,
+      "fits": 1,
+      "verdict": "clean",
+      "pressure": {},
+      "repeatable": true,
+      "ttft_s": 5.219150666001951,
+      "prompt_tps": 98.10025285056766,
+      "decode_tps_all": 22.15033195647787,
+      "decode_tps_clean": 22.15033195647787,
+      "peak_mb": 9227.886062,
+      "footprint_mb": 9194.88856
+    },
+    {
+      "context": 1024,
+      "attempts": 3,
+      "clean": 0,
+      "fits": 3,
+      "verdict": "background only",
+      "pressure": {
+        "background": 3
+      },
+      "repeatable": true,
+      "ttft_s": 10.505894625006476,
+      "prompt_tps": 97.46909107222925,
+      "decode_tps_all": 21.628291659385372,
+      "decode_tps_clean": null,
+      "peak_mb": 9397.764436,
+      "footprint_mb": 9194.855792
+    },
+    {
+      "context": 2048,
+      "attempts": 3,
+      "clean": 1,
+      "fits": 3,
+      "verdict": "clean",
+      "pressure": {
+        "background": 2
+      },
+      "repeatable": true,
+      "ttft_s": 21.04146854201099,
+      "prompt_tps": 97.33160952673065,
+      "decode_tps_all": 21.473813330126113,
+      "decode_tps_clean": 21.47897945188615,
+      "peak_mb": 9551.928432,
+      "footprint_mb": 9211.714928
+    },
+    {
+      "context": 4096,
+      "attempts": 3,
+      "clean": 0,
+      "fits": 3,
+      "verdict": "background only",
+      "pressure": {
+        "background": 3
+      },
+      "repeatable": true,
+      "ttft_s": 43.30659370898502,
+      "prompt_tps": 94.58144012721517,
+      "decode_tps_all": 20.457547482292266,
+      "decode_tps_clean": null,
+      "peak_mb": 9663.474274,
+      "footprint_mb": 9202.572656
+    }
+  ],
+  "attempts": [
+    {
+      "mode": "serial",
+      "context": 512,
+      "max_tokens": 64,
+      "ids_hash": "653e1414edbd5b47b7b3b4b1970839a4d512a8109d337f3ed92b43dabbc06243",
+      "prompt_hash": "506c08e308f06e90ccc929b1e560302872b1cdb86661ae8b4f5d5fcfdbca3401",
+      "ttft_s": 5.219150666001951,
+      "prompt_tps": 98.10025285056766,
+      "decode_tokens": 63,
+      "decode_s": 2.8442011669976637,
+      "tps": 22.15033195647787,
+      "peak_mb": 9227.886062,
+      "pressure": null,
+      "issues": [],
+      "thermal": [
+        "nominal",
+        "nominal"
+      ],
+      "power": "Now drawing from 'AC Power'",
+      "vm_delta": {
+        "swap_mb": -8.0,
+        "swapouts": 0,
+        "swapins": 756,
+        "pageouts": 0
+      },
+      "process": {
+        "pageins": 0,
+        "disk_read_bytes": 0,
+        "footprint_bytes": [
+          9157057904,
+          9194888560
+        ],
+        "resident_bytes": [
+          1225670656,
+          1224589312
+        ]
+      },
+      "valid": true,
+      "attempt": 0,
+      "repeatable": true
+    },
+    {
+      "mode": "serial",
+      "context": 1024,
+      "max_tokens": 64,
+      "ids_hash": "1784305753d16c14db5c7da21cbea6c98aaa81d6117792c46f4156bb309c396c",
+      "prompt_hash": "2d577f4eae402c951d8089439b5767fbf237e6cbd603f0d259ac6c8001008b69",
+      "ttft_s": 10.446059833018808,
+      "prompt_tps": 98.02739179831734,
+      "decode_tokens": 63,
+      "decode_s": 2.910698291991139,
+      "tps": 21.644290709671324,
+      "peak_mb": 9397.764436,
+      "pressure": "background",
+      "issues": [
+        "pageouts"
+      ],
+      "thermal": [
+        "nominal",
+        "nominal"
+      ],
+      "power": "Now drawing from 'AC Power'",
+      "vm_delta": {
+        "swap_mb": -8.0,
+        "swapouts": 0,
+        "swapins": 582,
+        "pageouts": 2
+      },
+      "process": {
+        "pageins": 0,
+        "disk_read_bytes": 0,
+        "footprint_bytes": [
+          9158417776,
+          9194380656
+        ],
+        "resident_bytes": [
+          1225424896,
+          1225670656
+        ]
+      },
+      "valid": false,
+      "attempt": 0,
+      "repeatable": true
+    },
+    {
+      "mode": "serial",
+      "context": 1024,
+      "max_tokens": 64,
+      "ids_hash": "1784305753d16c14db5c7da21cbea6c98aaa81d6117792c46f4156bb309c396c",
+      "prompt_hash": "2d577f4eae402c951d8089439b5767fbf237e6cbd603f0d259ac6c8001008b69",
+      "ttft_s": 10.508191583008738,
+      "prompt_tps": 97.4477855595782,
+      "decode_tokens": 63,
+      "decode_s": 2.9153663750039414,
+      "tps": 21.609633883465104,
+      "peak_mb": 9397.72836,
+      "pressure": "background",
+      "issues": [
+        "pageouts",
+        "paging"
+      ],
+      "thermal": [
+        "nominal",
+        "nominal"
+      ],
+      "power": "Now drawing from 'AC Power'",
+      "vm_delta": {
+        "swap_mb": -72.0,
+        "swapouts": 0,
+        "swapins": 4656,
+        "pageouts": 9
+      },
+      "process": {
+        "pageins": 0,
+        "disk_read_bytes": 0,
+        "footprint_bytes": [
+          9158090096,
+          9194855792
+        ],
+        "resident_bytes": [
+          1225670656,
+          1225850880
+        ]
+      },
+      "valid": false,
+      "attempt": 1,
+      "repeatable": true
+    },
+    {
+      "mode": "serial",
+      "context": 1024,
+      "max_tokens": 64,
+      "ids_hash": "1784305753d16c14db5c7da21cbea6c98aaa81d6117792c46f4156bb309c396c",
+      "prompt_hash": "2d577f4eae402c951d8089439b5767fbf237e6cbd603f0d259ac6c8001008b69",
+      "ttft_s": 10.505894625006476,
+      "prompt_tps": 97.46909107222925,
+      "decode_tokens": 63,
+      "decode_s": 2.9124895829882007,
+      "tps": 21.630978654132143,
+      "peak_mb": 9397.759588,
+      "pressure": "background",
+      "issues": [
+        "pageouts"
+      ],
+      "thermal": [
+        "nominal",
+        "nominal"
+      ],
+      "power": "Now drawing from 'AC Power'",
+      "vm_delta": {
+        "swap_mb": -8.0,
+        "swapouts": 0,
+        "swapins": 623,
+        "pageouts": 59
+      },
+      "process": {
+        "pageins": 0,
+        "disk_read_bytes": 0,
+        "footprint_bytes": [
+          9158401392,
+          9194855792
+        ],
+        "resident_bytes": [
+          1225850880,
+          1225998336
+        ]
+      },
+      "valid": false,
+      "attempt": 2,
+      "repeatable": true
+    },
+    {
+      "mode": "serial",
+      "context": 2048,
+      "max_tokens": 64,
+      "ids_hash": "882ab4d35e4df27844c1dde4ead89e0d246f213c1935bf9a8a17be807c00644d",
+      "prompt_hash": "53751cdf14c349ef342f8185eeddd1aec5cd85ae06313801bdf8e9c371f7a4f1",
+      "ttft_s": 21.04146854201099,
+      "prompt_tps": 97.33160952673065,
+      "decode_tokens": 63,
+      "decode_s": 2.933939707989339,
+      "tps": 21.472833892409668,
+      "peak_mb": 9551.928432,
+      "pressure": "background",
+      "issues": [
+        "pageouts"
+      ],
+      "thermal": [
+        "nominal",
+        "nominal"
+      ],
+      "power": "Now drawing from 'AC Power'",
+      "vm_delta": {
+        "swap_mb": -8.0,
+        "swapouts": 0,
+        "swapins": 446,
+        "pageouts": 32
+      },
+      "process": {
+        "pageins": 0,
+        "disk_read_bytes": 0,
+        "footprint_bytes": [
+          9158778224,
+          9211436400
+        ],
+        "resident_bytes": [
+          1227096064,
+          1227243520
+        ]
+      },
+      "valid": false,
+      "attempt": 0,
+      "repeatable": true
+    },
+    {
+      "mode": "serial",
+      "context": 2048,
+      "max_tokens": 64,
+      "ids_hash": "882ab4d35e4df27844c1dde4ead89e0d246f213c1935bf9a8a17be807c00644d",
+      "prompt_hash": "53751cdf14c349ef342f8185eeddd1aec5cd85ae06313801bdf8e9c371f7a4f1",
+      "ttft_s": 21.055038458987838,
+      "prompt_tps": 97.26887956007333,
+      "decode_tokens": 63,
+      "decode_s": 2.93437770800665,
+      "tps": 21.469628748916744,
+      "peak_mb": 9551.905788,
+      "pressure": "background",
+      "issues": [
+        "pageouts",
+        "paging"
+      ],
+      "thermal": [
+        "nominal",
+        "nominal"
+      ],
+      "power": "Now drawing from 'AC Power'",
+      "vm_delta": {
+        "swap_mb": -64.0,
+        "swapouts": 0,
+        "swapins": 4223,
+        "pageouts": 44
+      },
+      "process": {
+        "pageins": 0,
+        "disk_read_bytes": 0,
+        "footprint_bytes": [
+          9174916464,
+          9195134320
+        ],
+        "resident_bytes": [
+          1227259904,
+          1227210752
+        ]
+      },
+      "valid": false,
+      "attempt": 1,
+      "repeatable": true
+    },
+    {
+      "mode": "serial",
+      "context": 2048,
+      "max_tokens": 64,
+      "ids_hash": "882ab4d35e4df27844c1dde4ead89e0d246f213c1935bf9a8a17be807c00644d",
+      "prompt_hash": "53751cdf14c349ef342f8185eeddd1aec5cd85ae06313801bdf8e9c371f7a4f1",
+      "ttft_s": 21.03860558400629,
+      "prompt_tps": 97.34485452576313,
+      "decode_tokens": 63,
+      "decode_s": 2.9331002499966417,
+      "tps": 21.47897945188615,
+      "peak_mb": 9551.900952,
+      "pressure": null,
+      "issues": [],
+      "thermal": [
+        "nominal",
+        "nominal"
+      ],
+      "power": "Now drawing from 'AC Power'",
+      "vm_delta": {
+        "swap_mb": -16.0,
+        "swapouts": 0,
+        "swapins": 928,
+        "pageouts": 0
+      },
+      "process": {
+        "pageins": 0,
+        "disk_read_bytes": 0,
+        "footprint_bytes": [
+          9159040368,
+          9211714928
+        ],
+        "resident_bytes": [
+          1227194368,
+          1227210752
+        ]
+      },
+      "valid": true,
+      "attempt": 2,
+      "repeatable": true
+    },
+    {
+      "mode": "serial",
+      "context": 4096,
+      "max_tokens": 64,
+      "ids_hash": "882ab4d35e4df27844c1dde4ead89e0d246f213c1935bf9a8a17be807c00644d",
+      "prompt_hash": "9ae31721b191701ad081fb5c24fa5ca1efdb40c0bbc961350019fc31fb835c07",
+      "ttft_s": 42.87530395798967,
+      "prompt_tps": 95.53285042628191,
+      "decode_tokens": 63,
+      "decode_s": 2.982619832997443,
+      "tps": 21.122370106647786,
+      "peak_mb": 9663.406894,
+      "pressure": "background",
+      "issues": [
+        "pageouts",
+        "paging"
+      ],
+      "thermal": [
+        "nominal",
+        "nominal"
+      ],
+      "power": "Now drawing from 'AC Power'",
+      "vm_delta": {
+        "swap_mb": -24.0,
+        "swapouts": 0,
+        "swapins": 1832,
+        "pageouts": 46
+      },
+      "process": {
+        "pageins": 0,
+        "disk_read_bytes": 0,
+        "footprint_bytes": [
+          9177324912,
+          9197100400
+        ],
+        "resident_bytes": [
+          1231175680,
+          1231077376
+        ]
+      },
+      "valid": false,
+      "attempt": 0,
+      "repeatable": true
+    },
+    {
+      "mode": "serial",
+      "context": 4096,
+      "max_tokens": 64,
+      "ids_hash": "882ab4d35e4df27844c1dde4ead89e0d246f213c1935bf9a8a17be807c00644d",
+      "prompt_hash": "9ae31721b191701ad081fb5c24fa5ca1efdb40c0bbc961350019fc31fb835c07",
+      "ttft_s": 43.30659370898502,
+      "prompt_tps": 94.58144012721517,
+      "decode_tokens": 63,
+      "decode_s": 2.981829041003948,
+      "tps": 21.127971836637762,
+      "peak_mb": 9663.43339,
+      "pressure": "background",
+      "issues": [
+        "pageouts",
+        "paging"
+      ],
+      "thermal": [
+        "fair",
+        "fair"
+      ],
+      "power": "Now drawing from 'AC Power'",
+      "vm_delta": {
+        "swap_mb": -72.0,
+        "swapouts": 0,
+        "swapins": 4427,
+        "pageouts": 57
+      },
+      "process": {
+        "pageins": 0,
+        "disk_read_bytes": 0,
+        "footprint_bytes": [
+          9161268592,
+          9197280624
+        ],
+        "resident_bytes": [
+          1231142912,
+          1231208448
+        ]
+      },
+      "valid": false,
+      "attempt": 1,
+      "repeatable": true
+    },
+    {
+      "mode": "serial",
+      "context": 4096,
+      "max_tokens": 64,
+      "ids_hash": "882ab4d35e4df27844c1dde4ead89e0d246f213c1935bf9a8a17be807c00644d",
+      "prompt_hash": "9ae31721b191701ad081fb5c24fa5ca1efdb40c0bbc961350019fc31fb835c07",
+      "ttft_s": 44.03029529098421,
+      "prompt_tps": 93.02685737015055,
+      "decode_tokens": 63,
+      "decode_s": 3.274195209000027,
+      "tps": 19.24136955146326,
+      "peak_mb": 9663.474274,
+      "pressure": "background",
+      "issues": [
+        "pageouts",
+        "paging"
+      ],
+      "thermal": [
+        "fair",
+        "fair"
+      ],
+      "power": "Now drawing from 'AC Power'",
+      "vm_delta": {
+        "swap_mb": -40.0,
+        "swapouts": 0,
+        "swapins": 2654,
+        "pageouts": 23
+      },
+      "process": {
+        "pageins": 0,
+        "disk_read_bytes": 0,
+        "footprint_bytes": [
+          9161448816,
+          9202572656
+        ],
+        "resident_bytes": [
+          1231208448,
+          1197359104
+        ]
+      },
+      "valid": false,
+      "attempt": 2,
+      "repeatable": true
+    }
+  ],
+  "idle": [
+    {
+      "context": 512,
+      "attempt": 0,
+      "stage": "idle",
+      "seconds": 10.036789178848267,
+      "issues": [],
+      "thermal": [
+        "nominal",
+        "nominal"
+      ],
+      "power": "Now drawing from 'AC Power'",
+      "vm_delta": {
+        "swap_mb": -16.0,
+        "swapouts": 0,
+        "swapins": 944,
+        "pageouts": 0
+      },
+      "process": {
+        "pageins": 0,
+        "disk_read_bytes": 0,
+        "footprint_bytes": [
+          9192889712,
+          9156992368
+        ],
+        "resident_bytes": [
+          1225605120,
+          1225588736
+        ]
+      }
+    },
+    {
+      "context": 1024,
+      "attempt": 0,
+      "stage": "idle",
+      "seconds": 10.035000085830688,
+      "issues": [
+        "paging"
+      ],
+      "thermal": [
+        "nominal",
+        "nominal"
+      ],
+      "power": "Now drawing from 'AC Power'",
+      "vm_delta": {
+        "swap_mb": -40.0,
+        "swapouts": 0,
+        "swapins": 2064,
+        "pageouts": 0
+      },
+      "process": {
+        "pageins": 0,
+        "disk_read_bytes": 0,
+        "footprint_bytes": [
+          9194888560,
+          9158237552
+        ],
+        "resident_bytes": [
+          1224589312,
+          1224589312
+        ]
+      }
+    },
+    {
+      "context": 1024,
+      "attempt": 1,
+      "stage": "idle",
+      "seconds": 10.038051128387451,
+      "issues": [],
+      "thermal": [
+        "nominal",
+        "nominal"
+      ],
+      "power": "Now drawing from 'AC Power'",
+      "vm_delta": {
+        "swap_mb": -16.0,
+        "swapouts": 0,
+        "swapins": 856,
+        "pageouts": 0
+      },
+      "process": {
+        "pageins": 0,
+        "disk_read_bytes": 0,
+        "footprint_bytes": [
+          9194380656,
+          9158090096
+        ],
+        "resident_bytes": [
+          1225670656,
+          1225670656
+        ]
+      }
+    },
+    {
+      "context": 1024,
+      "attempt": 2,
+      "stage": "idle",
+      "seconds": 10.036237716674805,
+      "issues": [],
+      "thermal": [
+        "nominal",
+        "nominal"
+      ],
+      "power": "Now drawing from 'AC Power'",
+      "vm_delta": {
+        "swap_mb": 0.0,
+        "swapouts": 0,
+        "swapins": 212,
+        "pageouts": 0
+      },
+      "process": {
+        "pageins": 0,
+        "disk_read_bytes": 0,
+        "footprint_bytes": [
+          9194855792,
+          9158401392
+        ],
+        "resident_bytes": [
+          1225850880,
+          1225850880
+        ]
+      }
+    },
+    {
+      "context": 2048,
+      "attempt": 0,
+      "stage": "idle",
+      "seconds": 10.033758163452148,
+      "issues": [],
+      "thermal": [
+        "nominal",
+        "nominal"
+      ],
+      "power": "Now drawing from 'AC Power'",
+      "vm_delta": {
+        "swap_mb": -8.0,
+        "swapouts": 0,
+        "swapins": 240,
+        "pageouts": 0
+      },
+      "process": {
+        "pageins": 0,
+        "disk_read_bytes": 0,
+        "footprint_bytes": [
+          9194855792,
+          9158352240
+        ],
+        "resident_bytes": [
+          1225998336,
+          1225981952
+        ]
+      }
+    },
+    {
+      "context": 2048,
+      "attempt": 1,
+      "stage": "idle",
+      "seconds": 10.039083003997803,
+      "issues": [],
+      "thermal": [
+        "nominal",
+        "nominal"
+      ],
+      "power": "Now drawing from 'AC Power'",
+      "vm_delta": {
+        "swap_mb": 0.0,
+        "swapouts": 0,
+        "swapins": 142,
+        "pageouts": 0
+      },
+      "process": {
+        "pageins": 0,
+        "disk_read_bytes": 0,
+        "footprint_bytes": [
+          9211436400,
+          9174900080
+        ],
+        "resident_bytes": [
+          1227243520,
+          1227243520
+        ]
+      }
+    },
+    {
+      "context": 2048,
+      "attempt": 2,
+      "stage": "idle",
+      "seconds": 10.030063152313232,
+      "issues": [],
+      "thermal": [
+        "nominal",
+        "nominal"
+      ],
+      "power": "Now drawing from 'AC Power'",
+      "vm_delta": {
+        "swap_mb": 0.0,
+        "swapouts": 0,
+        "swapins": 96,
+        "pageouts": 0
+      },
+      "process": {
+        "pageins": 0,
+        "disk_read_bytes": 0,
+        "footprint_bytes": [
+          9195134320,
+          9159040368
+        ],
+        "resident_bytes": [
+          1227210752,
+          1227194368
+        ]
+      }
+    },
+    {
+      "context": 4096,
+      "attempt": 0,
+      "stage": "idle",
+      "seconds": 10.030519008636475,
+      "issues": [
+        "paging"
+      ],
+      "thermal": [
+        "nominal",
+        "nominal"
+      ],
+      "power": "Now drawing from 'AC Power'",
+      "vm_delta": {
+        "swap_mb": -64.0,
+        "swapouts": 0,
+        "swapins": 4243,
+        "pageouts": 0
+      },
+      "process": {
+        "pageins": 0,
+        "disk_read_bytes": 0,
+        "footprint_bytes": [
+          9211714928,
+          9175145840
+        ],
+        "resident_bytes": [
+          1227210752,
+          1227210752
+        ]
+      }
+    },
+    {
+      "context": 4096,
+      "attempt": 1,
+      "stage": "idle",
+      "seconds": 10.030929803848267,
+      "issues": [],
+      "thermal": [
+        "nominal",
+        "fair"
+      ],
+      "power": "Now drawing from 'AC Power'",
+      "vm_delta": {
+        "swap_mb": 0.0,
+        "swapouts": 0,
+        "swapins": 322,
+        "pageouts": 0
+      },
+      "process": {
+        "pageins": 0,
+        "disk_read_bytes": 0,
+        "footprint_bytes": [
+          9197100400,
+          9161268592
+        ],
+        "resident_bytes": [
+          1231077376,
+          1231142912
+        ]
+      }
+    },
+    {
+      "context": 4096,
+      "attempt": 2,
+      "stage": "idle",
+      "seconds": 10.03042984008789,
+      "issues": [],
+      "thermal": [
+        "fair",
+        "fair"
+      ],
+      "power": "Now drawing from 'AC Power'",
+      "vm_delta": {
+        "swap_mb": 0.0,
+        "swapouts": 0,
+        "swapins": 24,
+        "pageouts": 0
+      },
+      "process": {
+        "pageins": 0,
+        "disk_read_bytes": 0,
+        "footprint_bytes": [
+          9197280624,
+          9161448816
+        ],
+        "resident_bytes": [
+          1231208448,
+          1231208448
+        ]
+      }
+    },
+    {
+      "context": 8192,
+      "attempt": 0,
+      "stage": "idle",
+      "seconds": 10.030380249023438,
+      "issues": [],
+      "thermal": [
+        "fair",
+        "fair"
+      ],
+      "power": "Now drawing from 'AC Power'",
+      "vm_delta": {
+        "swap_mb": -8.0,
+        "swapouts": 0,
+        "swapins": 648,
+        "pageouts": 0
+      },
+      "process": {
+        "pageins": 0,
+        "disk_read_bytes": 0,
+        "footprint_bytes": [
+          9202572656,
+          9166495088
+        ],
+        "resident_bytes": [
+          1197359104,
+          1197342720
+        ]
+      }
+    }
+  ]
+}

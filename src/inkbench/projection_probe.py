@@ -18,6 +18,12 @@ from .results import traffic
 from .study import REPLAY
 
 
+def expected_calls(families, blocks):
+    """One intercepted call per block for the head, two stages per visit for dense."""
+    per = {"head": 1, "invariant_head": 1, "invariant_dense": 96}
+    return Counter({k: blocks * per.get(k, 48) for k in families})
+
+
 def variants():
     families = ("qkv", "out", "experts")
     return [group for n in range(4) for group in combinations(families, n)]
@@ -56,6 +62,8 @@ def row_control(mx, model, families, *, router_pairs=None, message_pairs=None):
             selected[layer.o_stage] = "out"
         if "qkv" in families:
             selected[layer.qkv_stage] = "qkv"
+        if "invariant_dense" in families:
+            selected[layer.o_stage] = selected[layer.qkv_stage] = "invariant_dense"
     counts = Counter()
     plain = m.DenseStage.matmul_rotated_f16
     sg = m.DenseStage.matmul_rotated_sg8_f16
@@ -180,10 +188,18 @@ def row_control(mx, model, families, *, router_pairs=None, message_pairs=None):
         # Keep the original top-eight and planner kernels. Feed them a projection
         # evaluated one row at a time on the very same activations.
         def substitute(logits, *a, **kw):
-            counts["router"] += 1
-            serial = mx.concatenate(
-                [mx.contiguous(h[i : i + 1]) @ layer.router_w_f16.T for i in range(t)]
-            )
+            if "invariant_router" in families:
+                # Batched matrix-vector products: each row keeps its own M=1 product.
+                counts["invariant_router"] += 1
+                serial = (h[:, None, :] @ layer.router_w_f16.T).reshape(t, -1)
+            else:
+                counts["router"] += 1
+                serial = mx.concatenate(
+                    [
+                        mx.contiguous(h[i : i + 1]) @ layer.router_w_f16.T
+                        for i in range(t)
+                    ]
+                )
             out = plan(serial, *a, **kw)
             if router_pairs is not None:
                 native = plan(logits, *a, **kw)
@@ -196,6 +212,11 @@ def row_control(mx, model, families, *, router_pairs=None, message_pairs=None):
     def head(layer, x):
         if layer is not model.lm_head or x.shape[0] == 1:
             return ordered(layer, x)
+        if "invariant_head" in families:
+            from .invariant import head_rows
+
+            counts["invariant_head"] += 1
+            return head_rows(layer, x)
         counts["head"] += 1
         return mx.concatenate(
             [ordered(layer, mx.contiguous(x[i : i + 1])) for i in range(x.shape[0])],
@@ -204,6 +225,10 @@ def row_control(mx, model, families, *, router_pairs=None, message_pairs=None):
 
     def rows(stage, x, n):
         counts[selected[stage]] += 1
+        if selected[stage] == "invariant_dense":
+            from .invariant import dense_rows
+
+            return dense_rows(stage, mx.contiguous(x[:, :n, :]), n)
         parts = [plain(stage, mx.contiguous(x[:, i : i + 1, :]), 1) for i in range(n)]
         return mx.concatenate(parts, axis=0)
 
@@ -264,6 +289,45 @@ def row_control(mx, model, families, *, router_pairs=None, message_pairs=None):
             )
         return mx.concatenate(parts, axis=0)
 
+    def invariant_experts(
+        layer,
+        raw,
+        rotated,
+        eids,
+        sorted_cache,
+        gu_plan=None,
+        dn_plan=None,
+        dynamic=False,
+        evolved_plan=None,
+    ):
+        if eids.size == 8:
+            return expert(
+                layer,
+                raw,
+                rotated,
+                eids,
+                sorted_cache,
+                gu_plan,
+                dn_plan,
+                dynamic,
+                evolved_plan,
+            )
+        if dynamic or eids.size % 8 or eids.size > 256:
+            raise ValueError("expected a fixed top-eight block with at most 32 rows")
+        from .invariant import project
+
+        counts["invariant_experts"] += 1
+        return project(layer, raw, rotated, eids)
+
+    for pair in (
+        ("experts", "invariant_experts"),
+        ("head", "invariant_head"),
+        ("router", "invariant_router"),
+        ("qkv", "invariant_dense"),
+        ("out", "invariant_dense"),
+    ):
+        if set(pair) <= set(families):
+            raise ValueError("choose one control per operation")
     with ExitStack() as stack:
         if "attention" in families:
             stack.enter_context(patch.object(m, "gqa_relpos_sinks_sdpa_fast", attend))
@@ -281,9 +345,13 @@ def row_control(mx, model, families, *, router_pairs=None, message_pairs=None):
             )
         if "experts" in families:
             stack.enter_context(patch.object(m.PackedMoE, "_project_fast", experts))
-        if "head" in families:
+        if "invariant_experts" in families:
+            stack.enter_context(
+                patch.object(m.PackedMoE, "_project_fast", invariant_experts)
+            )
+        if {"head", "invariant_head"} & set(families):
             stack.enter_context(patch.object(m.PackedLMHead, "_ordered_logits", head))
-        if "router" in families:
+        if {"router", "invariant_router"} & set(families):
             stack.enter_context(
                 patch.object(m.PackedMoE, "forward_fast_fused_prerot", routed)
             )
