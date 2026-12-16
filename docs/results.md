@@ -68,6 +68,21 @@ The [serial-only control](../evidence/m5/serial-only.json) loaded no drafter or 
 
 Eleven of 12 A/A timings were flagged even though this process recorded no page-ins or disk reads in those intervals. No complete A/A pair passed. All six short screen trials matched, with zero eligible timings. The 256-token replay regenerated the serial hash observed with the default drafter loaded. It recorded 84 process page-ins and 2,310,144 disk bytes read, with 276 system pageouts. The 128-token context probe again stopped the ladder. These controls show why system counters alone cannot attribute the source of paging. Keeping them as a conservative gate also prevents us from mistaking background contention for an optimization.
 
+### How stable is the exact serial baseline?
+
+**The three 256-token replays on AC averaged 20.88 decode tokens/s with a median 0.258 seconds to the first token.** All three qualified, reproduced the original serial output hash and reported nominal thermals. They generated 765 timed tokens in total after excluding the first token of each response.
+
+| Serial-only AC test | Eligible | Observed result |
+| --- | ---: | --- |
+| 64-token consecutive A/A pairs | 7 of 9 pairs | Median gap 0.35%, maximum 0.64% |
+| 64-token randomized screen | 4 of 6 trials | 21.04 tok/s across all six including flagged trials |
+| 256-token terminal question | 3 of 3 trials | 20.93, 20.90 and 20.81 tok/s |
+| 128-token padded input probe | 0 of 1 | System pageouts stopped the context ladder |
+
+The [serial-only AC panel](../evidence/m5/ac-serial.json) used the same 32-token prefill chunks. Loading took 4.86 seconds with 839 MB of system swap growth. The first request took another 3.21 seconds to the first token and also flagged paging. Neither interval counts toward resident speed. Each long replay had zero process page-ins and disk reads. Peak MLX memory for those three requests reached 9,075 MB.
+
+The [repeatability calculation](baseline.md#measure-serial-repeatability-on-ac) compares the faster and slower trial in each eligible pair. Three pairs came from code, two from reasoning and two from prose. Both arms together reached 21.11 tok/s. The two other pairs lost one arm each to machine warnings. These gaps describe adjacent short requests on three prompts. The long replays cover **one prompt on one load**, too little to establish sustained performance over a thermal cycle.
+
 ## Phase 2 · Explain the slowdown
 
 ![Linear 4 advances fewer tokens per round later in the same response](../evidence/m5/rounds.svg)

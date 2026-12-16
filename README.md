@@ -8,6 +8,8 @@ The target is a **25% sustained decoding improvement** over the strongest tested
 
 **[M5 baseline and GPU profile](docs/results.md)** · All 84 trials at 32 tokens reproduced serial output. At 128 tokens, only 8 of 36 speculative trials matched in the separate plugged-in test. Every speculative mode diverged on the 256-token replay. No sustained speedup has qualified.
 
+**[Exact serial baseline on AC](docs/results.md#how-stable-is-the-exact-serial-baseline)** · Three clean 256-token replays of one prompt reached **20.88 decode tokens/s** with the model resident. Median time to the first token was **0.258 seconds**. Seven qualifying pairs of shorter serial requests had a median within-pair difference of 0.35%.
+
 **[Why the same prefix produced different tokens](docs/results.md#which-part-of-speculation-changed-the-token)** · Replaying the failing round one token at a time still produced the speculative answer. Restoring the serial attention cache changed the winner back on both tested mismatches. The first numerical differences appeared before any rejected proposal.
 
 ## Explore the measurements

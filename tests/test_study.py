@@ -235,3 +235,31 @@ class StabilityTests(unittest.TestCase):
             path.write_text(json.dumps(trial))
             with self.assertRaisesRegex(ValueError, "inconsistent"):
                 stability(path)
+
+    def test_resident_ac_serial(self):
+        import json
+        from inkbench import ROOT
+        from inkbench.results import rate, stability
+
+        base = ROOT / "evidence/m5"
+        path = base / "ac-serial.json"
+        result = stability(path)
+        self.assertEqual(result["scheduled"], 9)
+        self.assertEqual(
+            result["clean_pairs_by_prompt"],
+            {"code-0": 3, "reasoning-0": 2, "prose-0": 2},
+        )
+        self.assertEqual(round(100 * result["median_gap_fraction"], 2), 0.35)
+        self.assertEqual(round(100 * result["max_gap_fraction"], 2), 0.64)
+        panel = json.loads(path.read_text())
+        self.assertEqual(panel["setup"]["drafter"], "none")
+        ref = json.loads((base / "traffic.json").read_text())["passes"][0]
+        rows = [r for r in panel["observations"] if r["stage"] == "repeat"]
+        self.assertEqual(len(rows), 3)
+        for r in rows:
+            self.assertTrue(r["valid"])
+            self.assertEqual(r["issues"], [])
+            self.assertEqual(r["ids_hash"], ref["ids_hash"])
+            self.assertEqual(r["prompt_hash"], ref["prompt_hash"])
+            self.assertEqual(r["decode_tokens"], 255)
+        self.assertEqual(round(rate(rows), 2), 20.88)
