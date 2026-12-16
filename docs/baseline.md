@@ -106,6 +106,13 @@ To build a new table, run the two independent diagnostics above on the same prom
 PYTHONPATH=src .venv/bin/python -m inkbench.round_cost runs/rounds.csv --join runs/traffic.jsonl runs/timeline.jsonl
 ```
 
+The corresponding AC specialist check used a single pass per mode to test reproducibility of the first token differences across drafters.
+
+```sh
+./inkling study --drafter specialist --idle-seconds 6 --tokens 128 --reps 1 --aa-pairs 0 --long-reps 1 --long-modes serial linear2 linear3 linear4 linear6 linear8 upstream --context 128 512 2048 4096 --out runs/ac-specialist.jsonl
+PYTHONPATH=src .venv/bin/python -m inkbench.results screen runs/ac-specialist.jsonl
+```
+
 ## Test whether the timing model transfers
 
 Train one set of coefficients for linear 4 and another for upstream using only the published terminal replay. Keep those coefficients fixed when scoring code, reasoning and prose. For each prompt use the first original development task and a cap of 128 tokens. Run a single diagnostic timing pass and a separate routing pass per mode. Alternate mode order by prompt. Keep machine warnings and all observations.

@@ -156,3 +156,27 @@ class RoutingTests(unittest.TestCase):
             self.assertEqual(len(replay), 1)
             self.assertEqual(replay[0]["first_difference"] is None, mode == "serial")
             self.assertFalse(replay[0]["valid"])
+
+    def test_ac_specialist_control(self):
+        import json
+        from inkbench import ROOT
+
+        def cases(drafter):
+            src = ROOT / f"evidence/m5/ac-{drafter}.json"
+            return {
+                (r["mode"], r["prompt_id"]): r
+                for r in json.loads(src.read_text())["observations"]
+                if r["stage"] in ("screen", "repeat")
+            }
+
+        a, b = cases("default"), cases("specialist")
+        self.assertEqual(len(a), 28)
+        self.assertEqual(a.keys(), b.keys())
+        changed = {key for key, r in a.items() if r["ids_hash"] != b[key]["ids_hash"]}
+        self.assertEqual(
+            changed, {("upstream", pid) for pid in ("code-0", "prose-0", "explain")}
+        )
+        upstream = b["upstream", "explain"]
+        self.assertEqual(upstream["issues"], [])
+        self.assertEqual(upstream["first_difference"], 185)
+        self.assertFalse(upstream["valid"])

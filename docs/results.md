@@ -1,6 +1,6 @@
 # Inkling 2 Mini on the 16 GB M5 Air
 
-December 15, 2026 · 8 GPU cores · macOS 26.6.2 · MLX 0.32.5 · battery except where marked · [pinned LookAtMyQuant](https://github.com/ShinMegamiBoson/lookatmyquant/tree/baf698cb094bc18e941d5726ae1f46e3ac9b898c)
+December 15–16, 2026 · 8 GPU cores · macOS 26.6.2 · MLX 0.32.5 · battery except where marked · [pinned LookAtMyQuant](https://github.com/ShinMegamiBoson/lookatmyquant/tree/baf698cb094bc18e941d5726ae1f46e3ac9b898c)
 
 **No sustained speedup cleared the benchmark rules.** Short responses made speculative decoding look fast. On a longer response the model accepted fewer proposals, and every tested speculative configuration eventually chose a different greedy token. System paging also disqualified all 14 long battery timings. These are development measurements.
 
@@ -45,6 +45,17 @@ Numbers are the one-based positions of the first differing token. A check mark m
 | Linear 8 | 122 | ✓ | 120 | 24 |
 
 Every speculative mode failed on at least one development prompt and on the terminal replay. Serial remains the only exact baseline across these tests. Only one of the 42 screen timings passed all checks, and none of the seven long timings passed. Three records had unexplained gaps between the wall and inference clocks, including one screen trial. Thermal state ranged from nominal to fair. We kept all observations and report no AC speed ranking.
+
+### Does changing drafters restore parity?
+
+We ran a [separate specialist check on AC](../evidence/m5/ac-specialist.json) on December 16. It used one trial per prompt and mode. Four of 18 speculative trials matched at 128 tokens. Serial and all five linear decoders reproduced their respective default-drafter hashes on **all four prompts**, even where the linear result diverged from serial. Upstream's adaptive tree produced three different outputs.
+
+| Drafter with upstream EAGLE-2 | Code · 128 | Reasoning · 128 | Prose · 128 | Terminal · 256 |
+| --- | ---: | ---: | ---: | ---: |
+| Default | ✓ | ✓ | 65 | 24 |
+| Specialist | 70 | ✓ | ✓ | 186 |
+
+The prose prompt gave the only complete, clean, exact specialist pair against serial. Upstream observed 21.64 tokens/s and serial 22.13. One prompt and one repetition give no reliable speed ranking. The specialist terminal run with upstream recorded no machine warnings and still diverged at token 186. This is an example of why the token and timing gates must operate independently.
 
 ### Does removing the drafter solve paging?
 
