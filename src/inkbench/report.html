@@ -2,11 +2,145 @@
 <title>Inkbench · M5 experiments</title>
 <style>
 *{box-sizing:border-box}body{margin:0;background:#f5f4ee;color:#192b2b;font:16px/1.5 -apple-system,BlinkMacSystemFont,Arial,sans-serif}main{max-width:1100px;margin:auto;padding:28px 5% 60px}header,.row,.tabs,.legend{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}header{border-bottom:1px solid #a8b1aa;padding-bottom:18px}b{font-weight:650}.mono,small,button,select{font:12px/1.45 ui-monospace,Menlo,monospace;letter-spacing:.015em}header b{font-size:21px;letter-spacing:-1px}h1,h2,p{margin:0}h1{font:normal clamp(36px,5vw,62px)/1.05 Georgia,serif;letter-spacing:-.045em;margin:14px 0}h2{letter-spacing:-.04em;font-size:23px}p{max-width:745px;color:#445753}.intro{padding:36px 0 24px}small{color:#297263;text-transform:uppercase;letter-spacing:.08em}section{border-top:1px solid #bdc5bd;padding:23px 0}button,select{border:1px solid #96a7a0;background:transparent;padding:8px 12px;color:inherit;cursor:pointer;border-radius:5px}button[aria-pressed=true]{background:#194d46;color:white;border-color:#194d46}.tabs{gap:4px;justify-content:flex-start}.columns{display:grid;grid-template-columns:1fr 1fr;gap:24px}.stat{font:38px/1.2 Georgia;letter-spacing:-.05em}.box{padding:24px;background:#e3eae3;border-radius:10px;margin:14px 0}#chart{display:grid;grid-template-columns:65px 1fr;gap:12px;align-items:center;margin:24px 0}.bar{height:12px;margin:3px 0;background:var(--ink);position:relative;transition:width .3s}.bar span{position:absolute;left:calc(100% + 6px);font:11px/12px Menlo,monospace}.legend{justify-content:flex-start;margin-top:15px;gap:20px}.legend i{display:inline-block;width:10px;height:10px;margin-right:6px}pre{white-space:pre-wrap;overflow:auto;max-height:300px;overflow-wrap:anywhere;font:14px/1.5 Menlo,monospace}.note{font-size:14px;margin-top:12px}#verdict{color:#15534d;font-weight:600}[hidden]{display:none!important}#heat{display:flex;gap:2px;flex-wrap:wrap}#heat i{width:9px;height:16px;background:#01796a}#bands{display:flex;align-items:flex-end;gap:12px;height:90px}.band{padding:8px;color:white;background:#194d46;flex:1}footer{border-top:1px solid #bdc5bd;padding:14px 0} @media(max-width:640px){.columns{grid-template-columns:1fr}.box{padding:16px}.legend{gap:8px}.band{font-size:10px}#chart{grid-template-columns:46px 1fr}main{padding:20px 4%}}
+:root{--ink:#172f30;--faded:#4d6464;--teal:#006755;--line:#c8d2cc;--paper:#f6f6f1;--sand:#fcfaf3;--mint:#c1f4cd;--rust:#984424}
+body{color:var(--ink);background:var(--paper);-webkit-font-smoothing:antialiased}
+main{max-width:1230px;padding:26px clamp(24px,5vw,64px) 40px;margin:auto}
+header{border-bottom:1px solid var(--line);padding-bottom:19px}
+.brand,.rig{display:flex;gap:10px;align-items:center}
+.brand{font-weight:700;letter-spacing:-.04em;font-size:23px}.brand svg{color:var(--teal)}
+.rig{color:var(--faded);font-size:12px}.rig i{background:#92a8a3;height:4px;width:4px;border-radius:50%}
+h1{margin:10px 0 0;font:normal clamp(38px,4.7vw,64px)/1.06 Georgia,serif;letter-spacing:-.05em}
+h2{font-size:clamp(23px,2.25vw,29px);line-height:1.19;letter-spacing:-.04em}
+h3{font-size:18px;line-height:1.24;letter-spacing:-.02em;margin:0 0 8px}
+p{color:var(--faded);line-height:1.54}
+small{font-size:11px;font-weight:600;color:var(--teal);letter-spacing:.095em}
+.lead{display:grid;grid-template-columns:1.65fr 1fr;align-items:end;gap:44px;padding:42px 0 32px}
+.lead p{font-size:15px;margin-bottom:3px}
+nav{display:flex;gap:32px;color:#55706b;border-bottom:1px solid var(--line)}
+nav a{font-size:15px;display:block;color:inherit;text-decoration:none;font-weight:550;padding:12px 0;position:relative}
+nav a[aria-current=page]{color:var(--teal);font-weight:680}
+nav a[aria-current=page]:after{content:'';position:absolute;bottom:-1px;left:0;right:0;height:3px;background:var(--teal)}
+nav a:hover{color:#002f29}
+.heading{margin:30px 0 19px}
+.tabs{border:1px solid var(--line);border-radius:8px;gap:0;padding:3px}
+.tabs button{padding:6px 14px;border:0;font:600 13px/1.5 -apple-system,BlinkMacSystemFont,Arial,sans-serif}
+button:hover{background:#edf2ed}
+button[aria-pressed=true]{background:var(--ink);color:white}
+:focus-visible{outline:3px solid #b6682f;outline-offset:3px}
+.plot-grid{display:grid;grid-template-columns:minmax(0,2.25fr) minmax(275px,1fr);gap:18px;align-items:stretch}
+.sheet,aside{border-radius:12px}
+.sheet{background:#fff;border:1px solid #d1d9d3;padding:18px 22px 10px}
+aside{background:#123b39;color:white;padding:26px 25px;display:flex;flex-direction:column;align-items:stretch}
+aside small{color:#9ce1ca}
+aside p{color:#f4fcf5;line-height:1.35;font-size:18px;letter-spacing:-.014em}
+.big{font:normal clamp(52px,4.9vw,72px)/1.04 Georgia,serif;letter-spacing:-.055em;margin:16px 0 4px;color:var(--mint)}
+.aside-note{font-size:13px;letter-spacing:0;color:#d0dfd9;line-height:1.5;border-top:1px solid #41625e;padding-top:15px;margin-top:auto}
+.plot-top{display:flex;align-items:center;justify-content:space-between;gap:6px;flex-wrap:wrap}
+#domains{gap:6px;margin-top:0}
+#domains button{display:flex;gap:6px;align-items:center;border-color:transparent;padding:5px 7px}
+#domains button[aria-pressed=true]{background:#eef4f2;border-color:#b3c3bd;color:var(--ink)}
+#domains i{width:9px;height:9px;border-radius:50%;margin:0}
+#round-count{color:var(--faded)}
+#dots{display:block;width:100%;height:309px;cursor:crosshair;touch-action:pan-y}
+#dots text{fill:#546966;font:11px ui-monospace,Menlo,monospace}
+#detail{min-height:43px;border-top:1px solid #e0e7e2;display:flex;align-items:center;gap:12px;flex-wrap:wrap;color:#416360;padding:10px 0 5px}
+#errors{display:grid;gap:15px;margin:23px 0 25px}
+#errors .row{font-size:13px;gap:2px}
+.track{background:#345956;height:7px;border-radius:2px;overflow:hidden;margin-top:6px}
+.track div{height:100%;background:#92aaa5}
+#errors>div+div .track div{background:var(--mint)}
+.explain{margin:28px 0 0;gap:42px}.explain p{font-size:15px}
+footer{color:var(--faded);font-size:12px;margin-top:28px;border-color:var(--line)}
+#study .intro h1{font-size:40px}
+.summary{margin:10px 0 17px;font-size:16px}
+.matrix{width:100%;table-layout:fixed;line-height:1.3;border-spacing:5px;vertical-align:middle;font-size:15px}
+.matrix th{font-weight:600;text-align:center}.matrix th span{display:block;font:12px/1.4 ui-monospace,Menlo,monospace;color:#58716b}
+.matrix th:first-child{text-align:left;width:23%}.matrix td,.matrix th{padding:10px}
+.matrix td{text-align:center;border-radius:5px;font:14px/1.4 ui-monospace,Menlo,monospace}
+.pass{color:#005f50;background:#d6e9df}.fail{background:#f6e4d7;color:#873c1e}
+.matrix caption{caption-side:bottom;text-align:left;margin-top:12px;color:var(--faded);font-size:14px;line-height:1.45}
+.box{margin:0;background:#e5ebe5;align-items:center}
+.compact th,.compact td{padding:6px}.compact th:first-child{width:35%}.compact th{font-size:13px}
+.box h3{margin:10px 0}
+#work{padding:26px;display:grid;gap:14px}
+#work .track{background:#e7ece8;height:9px}
+#work .track div{background:#56928b}
+#work>div:first-child .track div,#work>div:nth-child(2) .track div{background:var(--teal)}
+#windows .box{padding:21px}.window{display:flex;gap:20px;margin-top:14px}
+.window span{font-size:13px;color:var(--faded)}.window b{font-size:27px;display:block;font-variant-numeric:tabular-nums;color:var(--ink)}
+@media(max-width:930px){.lead{grid-template-columns:1fr;gap:12px}.lead p{max-width:620px}.plot-grid{grid-template-columns:1fr}aside{display:grid;grid-template-columns:1fr 1fr;gap:4px 30px}aside small,.big,aside p{grid-column:1}#errors{grid-column:2;grid-row:1 / 4;align-self:center}.aside-note{grid-column:1/-1;margin-top:15px}}
+@media(max-width:680px){main{padding:18px 4% 28px}.rig{font-size:10px;gap:6px}.brand{font-size:20px;gap:5px}.brand svg{width:24px}
+header{gap:6px;align-items:center}.lead{padding:26px 0 14px}.lead p{font-size:14px}
+nav{justify-content:space-between;gap:4px}nav a{font-size:clamp(11px,3.2vw,14px)}.heading{margin:22px 0 13px}
+.tabs button{padding:5px 10px}.sheet{padding:12px}.plot-grid{gap:12px}#dots{height:248px}#detail{gap:5px 10px;min-height:52px;font-size:11px}
+#domains{gap:2px}#domains button{padding:5px;font-size:11px;gap:4px}#round-count{display:none}
+aside{display:block;padding:20px}.big{margin:8px 0 2px}.explain{gap:20px}.columns{grid-template-columns:1fr}
+.matrix{font-size:11px;border-spacing:3px}.matrix th,.matrix td{padding:7px 2px}.matrix td{font-size:12px}.matrix th span{font-size:10px}.matrix th:first-child{width:22%}.compact th:first-child{width:34%}
+h1{font-size:clamp(27px,8.1vw,40px)}#work{padding:20px}.window b{font-size:23px}.window{gap:14px}small{font-size:10px}}
 </style>
-<main><header><b>◩ &nbsp; Inkbench</b><span class=mono>Apple M5 &nbsp; / &nbsp; 8 GPU cores &nbsp; / &nbsp; 16 GB</span></header>
+<main><header>
+  <div class="brand"><svg aria-hidden="true" width="30" height="28" viewBox="0 0 30 28"><path fill="currentColor" d="M1 22h6V6H1zM9 26h6V2H9zM17 20h6V8h-6zM25 16h4v-4h-4z"/></svg> Inkbench</div>
+  <div class="mono rig">M5 MacBook Air <i></i> 8 GPU cores <i></i> 16 GB</div>
+</header>
 <div id=race hidden><div class=intro><small>Inkling 2 Mini · Local inference</small><h1>Token race</h1><p id=prompt></p></div>
 <div class=columns><div class=box id=left></div><div class=box id=right></div></div>
 <div class=row><button id=restart>Replay from start</button><span id=verdict>Waiting for streams…</span></div><div id=heat></div><p class=note id=details></p></div>
+<div id="study">
+<div class="lead">
+  <div><small>Inkling 2 Mini &nbsp; / &nbsp; 8.9 GB LookAtMyQuant</small>
+    <h1>One stream on an M5 Air</h1>
+  </div>
+  <p>How fast can speculative decoding go while preserving every serial token? No speculative mode passed the full 256-token check.</p>
+</div>
+<nav aria-label="Experiment views">
+  <a href="#rounds">Round timing</a><a href="#parity">Token parity</a><a href="#gpu">GPU profile</a><a href="#kernels">Kernel lab</a>
+</nav>
+<div data-page="rounds">
+  <div class="heading row"><h2>Expert work and latency</h2><div class="tabs" id="decoders" aria-label="Decoder"></div></div>
+  <div class="plot-grid">
+    <div class="sheet">
+      <div class="plot-top"><div id="domains" class="legend mono" aria-label="Filter by prompt"></div><span class="mono" id="round-count"></span></div>
+      <svg id="dots" role="img" tabindex="0" aria-label="Work units and elapsed milliseconds per verification round. Use left and right arrows to inspect a point."></svg>
+      <div id="detail" class="mono" aria-live="polite"></div>
+    </div>
+    <aside>
+      <small>Timing prediction</small>
+      <div class="big" id="gain"></div>
+      <p id="gain-caption"></p>
+      <div id="errors"></div>
+      <p class="aside-note">The timing estimate uses routes observed after verification. This percentage measures the change in prediction error. Decoding speed is a separate measurement.</p>
+    </aside>
+  </div>
+  <div class="explain columns">
+    <div><h3>Reading the points</h3><p id="dot-copy"></p></div>
+    <div><h3>How we scored the model</h3><p id="test-copy"></p></div>
+  </div>
+</div>
+<div data-page="parity" hidden>
+  <div class="heading row"><h2>First disagreement with serial</h2><div class="tabs" id="drafters" aria-label="Draft model"></div></div>
+  <div id="matched" class="summary"></div>
+  <table class="matrix" id="token-table">
+    <caption>Each number marks the first differing token, counting from one. A check mark means every generated token matched.</caption>
+    <thead><tr><th scope="col">Decoder</th><th scope="col">Code<span>128</span></th><th scope="col">Reasoning<span>128</span></th><th scope="col">Prose<span>128</span></th><th scope="col">Terminal<span>256</span></th></tr></thead>
+    <tbody id="tokens"></tbody>
+  </table>
+  <p id="eligible" class="note"></p>
+  <div class="heading row"><h2>Which cache changed the answer?</h2><div class="tabs" id="mismatch" aria-label="Replay decoder"></div></div>
+  <div class="columns box">
+    <div><small id="margin-label"></small><h3>The winner followed attention history</h3>
+    <p class="note">We swapped the attention cache (KV) and short convolution history independently while keeping the same verification block. Positive margins favor serial. Negative margins favor the speculative token.</p></div>
+    <table class="matrix compact"><thead><tr><th scope="col">History</th><th scope="col">Serial conv.</th><th scope="col">Spec. conv.</th></tr></thead><tbody id="margins"></tbody></table>
+  </div>
+</div>
+<div data-page="gpu" hidden>
+  <div class="heading row"><h2>Where GPU time went</h2><div class="tabs" id="operators" aria-label="Decoder profile"></div></div>
+  <div class="plot-grid"><div class="sheet" id="work"></div><aside><small>GPU coverage</small><div class="big" id="coverage"></div><p>of decode wall time was covered by Metal command buffers on the 256-token replay.</p><p class="aside-note">Intervals can include stalls. CPU work overlaps these intervals. This is a separate measurement from operator shares.</p></aside></div>
+  <p class="note">The operator breakdown uses 16-token passes with forced graph boundaries. The output hashes matched. Synchronization changes the workload, so these shares help prioritize investigation.</p>
+  <div class="heading row"><h2>What changed after 32 tokens?</h2></div>
+  <div id="windows" class="columns"></div>
+  <p class="note" id="round-note"></p>
+</div>
+<div data-page="kernels" hidden>
 <div class=intro><small>Metal microbenchmark &nbsp; / &nbsp; 01</small><h1>When does grouping pay off?</h1>
 <p>Each expert can share its packed weights across a group of tokens. A fifth token overflows a four-slot group. Here we hold the total work and expert count fixed within each set and change how the tokens are distributed.</p></div>
 <section><div class=row><h2>GPU time per projection</h2><div class=tabs id=tabs></div></div>
@@ -15,13 +149,165 @@
 <div class=box><div id=stat class=stat></div><p id=caption></p></div>
 <p class=note>Labels show the routes assigned to alternating experts across 16 experts. The first four patterns each have 64 routes, the last two have 128. Bars show the median of 21 timed batches in milliseconds. Shorter is faster.</p>
 </section>
-<section class=columns><div><small>Bandwidth &nbsp; / &nbsp; 02</small><h2>Metal streaming copy</h2><div id=bands class=mono></div><p class=note>Logical read + write GB/s by buffer size. Median of 11 trials. The 256 MiB run used eight copies per trial.</p></div>
-<div><small>Scope &nbsp; / &nbsp; 03</small><h2>What this measures</h2><p class=note>These are real M5 timings for a synthetic 2,304 × 2,304 affine 4-bit projection. Every width passed the bitwise output check in each run. The test isolates GPU work and uses generated inputs. Inkling uses mixed weight formats. Its end-to-end speed remains a separate measurement.</p></div></section>
-<footer class=mono id=footer></footer></main>
+<section class=columns><div><small>Bandwidth &nbsp; / &nbsp; 02</small><h2>Metal streaming copy</h2><div id=bands class=mono></div><p class=note>Logical read + write GB/s by buffer size. Median of three process medians with MLX 0.32.5. Each trial ran eight copies.</p></div>
+<div><small>Scope &nbsp; / &nbsp; 03</small><h2>What this measures</h2><p class=note>These are real M5 timings for a synthetic 2,304 × 2,304 affine 4-bit projection. Every width passed the bitwise output check in each run. The test isolates GPU work and uses generated inputs. Inkling uses mixed weight formats. See the other views for measurements of the complete model.</p></div></section>
+</div></div><footer class=mono id=footer></footer></main>
 <script>
 const data=/*RESULTS*/null;
 const raceMode=false;
 const el=id=>document.getElementById(id), colors=['#7e8d92','#007765','#b6532b'];
+const study=data.model, fmt=(n,p=2)=>n.toFixed(p);
+const modes={linear4:'Linear 4',upstream:'Upstream'};
+const categories={'code-0':['Code','#026752'],'reasoning-0':['Reasoning','#c05323'],'prose-0':['Prose','#5455ae']};
+function element(tag,text,cls) {
+  const x=document.createElement(tag);
+  if(text!==undefined)x.textContent=text;
+  if(cls)x.className=cls;
+  return x;
+}
+function selector(id,options,choose){
+  const buttons=el(id);
+  for(const [value,label] of Object.entries(options)){
+    const b=element('button',label);b.type='button';b.value=value;
+    if(id==='domains' && value!=='all'){
+      const dot=element('i');dot.style.background=categories[value][1];b.prepend(dot);
+    }
+    b.onclick=()=>{
+      for(const other of buttons.children)other.setAttribute('aria-pressed',String(b===other));
+      choose(value)
+    };
+    buttons.append(b)
+  }
+  buttons.firstElementChild.click()
+}
+function meter(label,value,width){
+  let node=element('div'),head=element('div',undefined,'row'),track=element('div',undefined,'track'),line=element('div');
+  head.append(element('span',label),element('b',value,'mono'));
+  line.style.width=width+'%';track.append(line);node.append(head,track);return node
+}
+let decoder='linear4',domain='all',points=[],selected=0;
+const svg=el('dots');
+function mark(tag,props,label){
+  const x=document.createElementNS('http://www.w3.org/2000/svg',tag);
+  for(const [k,v] of Object.entries(props))x.setAttribute(k,String(v));
+  if(label!==undefined)x.textContent=label;
+  svg.append(x);return x
+}
+function focusDot(i){
+  if(!points.length)return;
+  selected=i;
+  const {x,y,row,category}=points[i], [units,t,round,width,n]=row;
+  const focus=el('focus-ring');focus.setAttribute('cx',x);focus.setAttribute('cy',y);
+  const label=element('b',categories[category][0]+' · round '+(round+1));label.style.color=categories[category][1];
+  el('detail').replaceChildren(label,element('span',units+' work units'),element('span',n+' of '+width+' committed'),element('b',fmt(t,1)+' ms'))
+}
+function drawRounds(){
+  const panel=study.scores[decoder], summary=domain==='all'?panel.overall:panel.by_prompt[domain];
+  const a=summary.mae_ms.shape_context,b=summary.mae_ms.units;
+  el('gain').textContent=fmt(100*Math.abs(b/a-1),1)+'%';
+  el('gain-caption').textContent=(a>b?'lower':'higher')+' mean absolute error with expert work units';
+  el('errors').replaceChildren(meter('Shape + context',fmt(a)+' ms',100*a/Math.max(a,b)),meter('Add work units',fmt(b)+' ms',100*b/Math.max(a,b)));
+  el('round-count').textContent=summary.scored+' rounds';
+  el('dot-copy').textContent='Each dot is a verification round. A work unit groups up to four assignments to one expert in a single layer visit. '+(decoder==='linear4'?'Every round here verifies four positions.':'Upstream varies the number and arrangement of positions.')+' Select a point or use the arrow keys to inspect it.';
+  el('test-copy').textContent='The timing model was fitted on one 256-token answer and tested on code, reasoning and prose. '+(summary.scored===summary.rounds?'Every round in this view had a known shape.':(summary.rounds-summary.scored)+' copy rounds had unseen shapes and were excluded.')+' Timings include diagnostic overhead. Some runs recorded system paging.';
+  const w=svg.clientWidth,h=svg.clientHeight;
+  if(w<50 || h<50)return;
+  svg.replaceChildren();points=[];svg.setAttribute('viewBox','0 0 '+w+' '+h);
+  const left=w<450?34:45,right=w-19,top=32,bottom=h-48;
+  const [xmin,xmax,dx,ymin,ymax,dy]=decoder==='linear4'?[700,1200,100,80,110,5]:[300,1800,300,40,160,20];
+  const X=v=>left+(v-xmin)*(right-left)/(xmax-xmin),Y=v=>bottom-(v-ymin)*(bottom-top)/(ymax-ymin);
+  const line=(x1,y1,x2,y2)=>mark('line',{x1,y1,x2,y2,stroke:'#e0e6e2','stroke-width':1});
+  mark('text',{x:0,y:16},'Round time (ms)');
+  for(let n=ymin;n<=ymax;n+=dy){
+    line(left,Y(n),right,Y(n));mark('text',{x:left-9,y:Y(n)+4,'text-anchor':'end'},n)
+  }
+  for(let n=xmin;n<=xmax;n+=dx){
+    line(X(n),top,X(n),bottom);mark('text',{x:X(n),y:bottom+18,'text-anchor':'middle'},n)
+  }
+  mark('text',{x:(left+right)/2,y:h-6,'text-anchor':'middle'},'Work units per round');
+  for(const [category,rows] of Object.entries(panel.points)){
+    if(domain!=='all'&&category!==domain)continue;
+    for(const row of rows){
+      const x=X(row[0]),y=Y(row[1]);
+      mark('circle',{cx:x,cy:y,r:w<500?3.4:4.5,fill:categories[category][1],stroke:'white','stroke-width':.7,'fill-opacity':.8});
+      points.push({x,y,row,category})
+    }
+  }
+  mark('circle',{id:'focus-ring',r:7.5,fill:'none',stroke:'#173338','stroke-width':1.6});
+  focusDot(Math.min(selected,points.length-1))
+}
+function nearest(e){
+  if(!points.length)return;
+  const box=svg.getBoundingClientRect();
+  const distance=p=>Math.hypot(p.x+box.left-e.clientX,p.y+box.top-e.clientY);
+  const i=points.reduce((best,p,k)=>distance(p)<distance(points[best])?k:best,0);
+  if(selected!==i)focusDot(i);
+}
+svg.addEventListener('pointerdown',nearest);
+svg.addEventListener('pointermove',e=>{if(e.pointerType==='mouse')nearest(e)});
+svg.onkeydown=e=>{
+  const step=({ArrowRight:1,ArrowLeft:-1,ArrowUp:1,ArrowDown:-1})[e.key];
+  if(step){e.preventDefault();focusDot((selected+step+points.length)%points.length)}
+};
+selector('decoders',modes,k=>{decoder=k;selected=0;drawRounds()});
+selector('domains',{all:'All',...Object.fromEntries(Object.entries(categories).map(([k,v])=>[k,v[0]]))},k=>{domain=k;selected=0;drawRounds()});
+new ResizeObserver(drawRounds).observe(svg);
+function tableRow(label,values){
+  const tr=element('tr'),h=element('th',label);h.scope='row';tr.append(h);
+  for(const [value,ok] of values){
+    const d=element('td',value,ok?'pass':'fail');
+    if(value==='✓')d.setAttribute('aria-label','Exact match');
+    tr.append(d);
+  }
+  return tr
+}
+selector('drafters',{default:'Default',specialist:'Specialist'},key=>{
+  const obs=study.parity[key];el('tokens').replaceChildren();
+  for(const m of ['serial','upstream','linear2','linear3','linear4','linear6','linear8']){
+    const name=m==='serial'?'Serial':m==='upstream'?'Upstream':'Linear '+m.slice(6);
+    const values=['code-0','reasoning-0','prose-0','explain'].map(pid=>{
+      const i=obs.matrix[m][pid];return [i??'✓',i===null]
+    });
+    el('tokens').append(tableRow(name,values))
+  }
+  el('matched').textContent=obs.match+' of '+obs.speculative+' speculative trials matched serial through 128 tokens.';
+  el('eligible').textContent='Plugged in · '+(obs.reps===1?'One trial':'Two repetitions')+' per development prompt. The 256-token terminal replay ran once per mode. Across these tests, '+obs.eligible+' of '+obs.total+' timings passed both exactness and machine checks.'
+});
+selector('mismatch',modes,key=>{
+  const v=study.margins[key],s=v.scores;
+  const cell=x=>[(x>0?'+':'')+fmt(x,5),x>0];
+  el('margin-label').textContent='Default drafter / '+modes[key]+' / token '+v.index;
+  el('margins').replaceChildren(tableRow('Serial KV',[cell(s.serial_block),cell(s.serial_kv_speculative_conv)]),tableRow('Spec. KV',[cell(s.speculative_kv_serial_conv),cell(s.speculative_block)]))
+});
+selector('operators',{serial:'Serial',...modes},mode=>{
+  const {operators:o,coverage,windows:w}=study.gpu[mode];
+  el('coverage').textContent=fmt(coverage*100)+'%';
+  const values=[['Expert gate and up',o.gate_up],['Expert down',o.down],['Attention projections',o.attention_projection],['Output head',o.head],['Attention kernel',o.attention]];
+  if(o.draft)values.push(['Draft and context',o.draft+(o.draft_context||0)]);
+  values.push(['Other work',100-values.reduce((s,r)=>s+r[1],0)]);
+  el('work').replaceChildren(...values.map(([label,v])=>meter(label,fmt(v,1)+'%',v)));
+  el('windows').replaceChildren();
+  for(const [key,label] of [['first_32','Early rounds'],['later','Later rounds']]){
+    const box=element('div',undefined,'box'),stats=element('div',undefined,'window'),r=w[key];
+    box.append(element('small',label+' / '+r.tokens+' tokens'));
+    for(const [value,title] of [[r.rounds,'rounds'],[fmt(r.commits_per_round),'tokens per round'],[fmt(r.mean_round_ms,1),'ms per round']]){
+      const d=element('span');d.append(element('b',value),title);stats.append(d)
+    }
+    box.append(stats);el('windows').append(box)
+  }
+  el('round-note').textContent='The first generated token is excluded. A round belongs to the window in which it starts. '+(mode==='serial'?'Serial overlaps the next step with the current yield, so these are intervals between tokens.':w.later.committed_histogram[1]+' of the '+w.later.rounds+' later rounds advanced by one token.')
+});
+function showPage(){
+ const pages=Array.from(document.querySelectorAll('[data-page]'));
+ const key=pages.find(p=>p.dataset.page===location.hash.slice(1))?.dataset.page||'rounds';
+ for(const p of pages)p.hidden=p.dataset.page!==key;
+ for(const a of document.querySelectorAll('nav a')){
+   if(a.hash==='#'+key)a.setAttribute('aria-current','page');else a.removeAttribute('aria-current')
+ }
+ if(key==='rounds')drawRounds()
+}
+addEventListener('hashchange',showPage);showPage();
+
 function plot(key) {
  const rows=data['groups_'+key].measurements,peak=Math.max(...rows.flatMap(r=>Object.values(r.median_ms)));
  for(let button of el('tabs').children)button.setAttribute('aria-pressed',String(button.value===key));
@@ -40,8 +326,8 @@ function plot(key) {
 for(const key of ['vector','scalar','mixed']){let b=document.createElement('button');b.textContent=key[0].toUpperCase()+key.slice(1);b.value=key;b.onclick=()=>plot(key);el('tabs').append(b)}
 for(const [i,w] of [1,4,8].entries()){let s=document.createElement('span'),dot=document.createElement('i');dot.style.background=colors[i];s.append(dot,'Width '+w+' · ms');el('legend').append(s)}
 plot('vector');
-for(const r of data.bandwidth.results){let d=document.createElement('div');d.className='band';d.style.height=(r.median_GBs*.78)+'px';d.textContent=r.mib+' MiB · '+r.median_GBs.toFixed(1);el('bands').append(d)}
-el('footer').textContent='MLX '+data.bandwidth.mlx+'  /  '+data.bandwidth.device.architecture+'  /  Local measurements · December 2026';
+for(const r of data.model.copy.results){let d=document.createElement('div');d.className='band';d.style.height=(r.median_GBs*.78)+'px';d.textContent=r.mib+' MiB · '+r.median_GBs.toFixed(1);el('bands').append(d)}
+el('footer').textContent='Inkbench   /   Apple M5   /   Inkling 2 Mini   /   December 2026   /   Development measurements';
 if(raceMode){
  el('race').hidden=false;let start=0,live=false;
  el('restart').onclick=()=>{start=performance.now();live=false};

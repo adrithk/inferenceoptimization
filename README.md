@@ -10,6 +10,14 @@ The target is a **25% sustained decoding improvement** over the strongest tested
 
 **[Why the same prefix produced different tokens](docs/results.md#which-part-of-speculation-changed-the-token)** · Replaying the failing round one token at a time still produced the speculative answer. Restoring the serial attention cache changed the winner back on both tested mismatches. The first numerical differences appeared before any rejected proposal.
 
+## Explore the measurements
+
+Open [evidence/index.html](evidence/index.html) locally in a browser. The self-contained report includes a round-by-round scatterplot, the first mismatching token for each decoder, a cache experiment and the GPU breakdown. Choose a workload or use the arrow keys over the plot to inspect individual rounds. No model files or web connection are needed.
+
+```sh
+open evidence/index.html
+```
+
 ## Why this might work
 
 Inkling routes each token to eight experts per layer and visits 24 physical layers 48 times. Checking more draft tokens together can save memory reads, but verifying discarded branches still costs time. The upstream [scheduler](https://github.com/ShinMegamiBoson/lookatmyquant/blob/baf698cb094bc18e941d5726ae1f46e3ac9b898c/runtime_mlx/inkling_codec.py#L96-L162) interpolates between two latency tables up to a context of 700. Inkbench tests whether measuring real round costs at longer contexts improves the choice between a single step, a chain and a branching tree.
@@ -30,7 +38,9 @@ INK_METAL_TEST=1 scripts/test.sh
 ./inkling generate --mode upstream --prompt "Explain the Euclidean algorithm."
 ```
 
-For an interactive answer on the 16 GB Air, try the following.
+For a resident session with serial decoding, use `./inkling chat --drafter none --tokens 512`. This is the reference path for exact greedy output. Type `/clear` to start over or `/quit` to exit.
+
+For the speculative interactive path with an explicit answer prefix, try the following. This can change both the generation and the output length.
 
 ```sh
 ./inkling generate --mode linear4 --chunk 32 --direct --tokens 512 --prompt "Explain how black holes work."
@@ -42,7 +52,7 @@ TTFT measures time from the start of inference to the first generated token, inc
 
 Use `scripts/first_light.sh` for the first bounded pilot. It checks files, tests the speculative loop, probes memory, compares outputs and records traces under `runs/`. The local wrapper uses offline mode for inference. Use `.venv/bin/python scripts/fetch.py` to resume an interrupted transfer.
 
-Start a persistent conversation with `./inkling chat --direct --tokens 512`. Use `/clear` for a fresh conversation or `/quit` to exit. The model stays resident between turns.
+Use `./inkling chat --direct --tokens 512` for a resident session with the same speculative defaults.
 
 ## Experiments
 
