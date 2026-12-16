@@ -2,6 +2,7 @@
 
 import argparse
 import json
+import math
 import statistics
 from collections import Counter, defaultdict
 from pathlib import Path
@@ -106,14 +107,16 @@ def screen(path):
             first_difference=err["index"] if err else None,
         )
         observations.append(record)
-        if r["stage"] == "screen":
+        if r["stage"] in ("aa", "repeat", "screen"):
             if (
                 key not in refs
-                or r["max_tokens"] != meta["tokens"]
+                or r["max_tokens"]
+                != (256 if r["stage"] == "repeat" else meta["tokens"])
                 or r["valid"]
                 != bool(not r["issues"] and err is None and r["decode_tokens"] > 0)
             ):
-                raise ValueError("screen eligibility mismatch")
+                raise ValueError("study eligibility mismatch")
+        if r["stage"] == "screen":
             groups[r["mode"]].append(record)
     if meta.get("idle_seconds") and [r["stage"] for r in header["idle"]] != [
         "unloaded",
@@ -156,6 +159,60 @@ def screen(path):
             median_ttft_s=statistics.median(x["ttft_s"] for x in trials),
         )
     return dict(setup=header, screen=rates, observations=observations)
+
+
+def stability(path):
+    """Describe serial A/A variation in an exported screen, preserving pair exclusions."""
+    data = json.loads(Path(path).read_text())
+    planned = data["setup"]["aa"]
+    rows = [r for r in data["observations"] if r["stage"] == "aa"]
+    if not planned or [r["rep"] for r in rows] != list(range(2 * planned)):
+        raise ValueError("expected a complete nonempty A/A schedule")
+    pairs = []
+    clean = []
+    for i in range(0, len(rows), 2):
+        a, b = rows[i : i + 2]
+        if any(
+            a[k] != b[k] for k in ("context", "prompt_id", "prompt_hash", "max_tokens")
+        ):
+            raise ValueError("inconsistent prompt within A/A pair")
+        if any(
+            x["mode"] != "serial"
+            or not x["reference"]
+            or not (0 < x["decode_s"] < math.inf)
+            or x["decode_tokens"] <= 0
+            or x["max_tokens"] != data["setup"]["tokens"]
+            or x["valid"] != (not x["issues"] and x["first_difference"] is None)
+            for x in (a, b)
+        ):
+            raise ValueError("invalid A/A row")
+        ok = a["valid"] and b["valid"]
+        gap = None
+        if ok:
+            if (
+                a["ids_hash"] != b["ids_hash"]
+                or a["decode_tokens"] != b["decode_tokens"]
+            ):
+                raise ValueError("unmatched A/A outputs")
+            # Equal token counts. Use a symmetric ratio so arm order cannot change the gap.
+            gap = (
+                max(a["decode_s"], b["decode_s"]) / min(a["decode_s"], b["decode_s"])
+                - 1
+            )
+            clean.extend((a, b))
+        pairs.append(
+            dict(pair=i // 2, prompt=a["prompt_id"], eligible=ok, gap_fraction=gap)
+        )
+    gaps = [p["gap_fraction"] for p in pairs if p["eligible"]]
+    return dict(
+        scheduled=planned,
+        eligible=len(gaps),
+        clean_pairs_by_prompt=Counter(p["prompt"] for p in pairs if p["eligible"]),
+        median_gap_fraction=statistics.median(gaps) if gaps else None,
+        max_gap_fraction=max(gaps, default=None),
+        clean_pairs_tps=rate(clean) if clean else None,
+        pairs=pairs,
+    )
 
 
 def windows(rounds):
@@ -267,10 +324,16 @@ def traffic(path):
 
 def main():
     p = argparse.ArgumentParser()
-    p.add_argument("kind", choices=["screen", "timeline", "traffic"])
+    commands = {
+        "screen": screen,
+        "timeline": timeline,
+        "traffic": traffic,
+        "stability": stability,
+    }
+    p.add_argument("kind", choices=commands)
     p.add_argument("input", type=Path)
     args = p.parse_args()
-    fn = {"screen": screen, "timeline": timeline, "traffic": traffic}[args.kind]
+    fn = commands[args.kind]
     print(json.dumps(fn(args.input), indent=2, allow_nan=False))
 
 

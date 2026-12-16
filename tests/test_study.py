@@ -180,3 +180,58 @@ class RoutingTests(unittest.TestCase):
         self.assertEqual(upstream["issues"], [])
         self.assertEqual(upstream["first_difference"], 185)
         self.assertFalse(upstream["valid"])
+
+
+class StabilityTests(unittest.TestCase):
+    def test_no_eligible_pairs(self):
+        from inkbench import ROOT
+        from inkbench.results import stability
+
+        result = stability(ROOT / "evidence/m5/serial-only.json")
+        self.assertEqual(result["scheduled"], 6)
+        self.assertEqual(result["eligible"], 0)
+        self.assertIsNone(result["median_gap_fraction"])
+        self.assertIsNone(result["max_gap_fraction"])
+        self.assertIsNone(result["clean_pairs_tps"])
+
+    def test_whole_pair_exclusions_and_integrity(self):
+        import json
+        import tempfile
+        from pathlib import Path
+        from inkbench import ROOT
+        from inkbench.results import stability
+
+        source = ROOT / "evidence/m5/default.json"
+        trial = json.loads(source.read_text())
+        result = stability(source)
+        self.assertEqual(result["eligible"], 2)
+        self.assertGreater(result["max_gap_fraction"], 0)
+        groups = [p for p in result["pairs"] if p["eligible"]]
+        self.assertEqual(len(groups), 2)
+        index = 2 * groups[0]["pair"]
+        a, b = [r for r in trial["observations"] if r["stage"] == "aa"][
+            index : index + 2
+        ]
+        expected = (
+            max(a["decode_s"], b["decode_s"]) / min(a["decode_s"], b["decode_s"]) - 1
+        )
+        self.assertAlmostEqual(groups[0]["gap_fraction"], expected)
+        with tempfile.TemporaryDirectory() as temp:
+            path = Path(temp) / "public.json"
+            a["decode_s"], b["decode_s"] = b["decode_s"], a["decode_s"]
+            path.write_text(json.dumps(trial))
+            self.assertEqual(stability(path), result)
+            b["ids_hash"] = "changed"
+            path.write_text(json.dumps(trial))
+            with self.assertRaisesRegex(ValueError, "unmatched"):
+                stability(path)
+            b["ids_hash"] = a["ids_hash"]
+            b.update(issues=["pageouts"], valid=False)
+            path.write_text(json.dumps(trial))
+            result = stability(path)
+            self.assertEqual(result["eligible"], 1)
+            self.assertIsNone(result["pairs"][index // 2]["gap_fraction"])
+            b["prompt_hash"] = "different"
+            path.write_text(json.dumps(trial))
+            with self.assertRaisesRegex(ValueError, "inconsistent"):
+                stability(path)

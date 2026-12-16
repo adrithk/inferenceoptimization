@@ -149,3 +149,15 @@ Each process verifies the final buffer contents. Each trial times eight synchron
 ```
 
 Use the original local routing capture with token IDs. The probe selects fully accepted first linear blocks with matching tokens and one example per width from two through eight. Starting from the same serial prompt cache it runs all eight combinations of native and single-row projections. Every selected operation must be intercepted at all 48 visits. The probe compares active state, 49 hidden snapshots, raw vocabulary logits and greedy decisions against one-token replay. All temporary substitutions are confined to the diagnostic command. The [measured controls](results.md#which-projections-contribute-to-the-difference) include no performance claims.
+
+## Measure serial repeatability on AC
+
+```sh
+./inkling study --drafter none --idle-seconds 10 --tokens 64 --aa-pairs 9 --reps 2 --long-reps 3 --context 128 512 2048 4096 --out runs/ac-serial.jsonl
+PYTHONPATH=src .venv/bin/python -m inkbench.results screen runs/ac-serial.jsonl > runs/ac-serial.json
+PYTHONPATH=src .venv/bin/python -m inkbench.results stability runs/ac-serial.json
+```
+
+This fixed panel cycles through code, reasoning and prose three times. Within each A/A pair the two requests are consecutive and use the same prompt, configuration and output cap. Keep a pair only when both timings qualify and both outputs match the reference. Report the median and maximum of the faster rate divided by the slower rate minus one. The pooled descriptive rate sums tokens and seconds over both arms of eligible pairs. Nulls preserve missing measurements. These gaps describe short-term repeatability on the observed prompts. A comparison across machines, temperatures or longer responses requires separate measurements.
+
+The `stability` command works on public study exports without weights. For example, run it on `evidence/m5/serial-only.json` to check that no complete battery pair qualified.
