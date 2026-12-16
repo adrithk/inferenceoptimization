@@ -29,3 +29,12 @@ class OfflineReport(unittest.TestCase):
         self.assertEqual(
             data["parity"]["specialist"]["matrix"]["upstream"]["explain"], 186
         )
+
+    def test_parity_and_repeatability(self):
+        data = model_results()
+        modes = data["sequence"]["modes"]
+        self.assertEqual(modes["upstream"]["attention"]["nonprefix"], 14)
+        self.assertEqual(modes["linear4"]["projections"]["equal"], 236)
+        self.assertEqual(modes["upstream"]["native"]["first_difference"], 24)
+        self.assertEqual(round(data["baseline"]["rate"], 2), 20.88)
+        self.assertEqual(data["baseline"]["stability"]["eligible"], 7)

@@ -23,6 +23,28 @@ def variants():
     return [group for n in range(4) for group in combinations(families, n)]
 
 
+def attention_paths(width, depths=None, masks=None):
+    """Recover the causal KV path in serial order, excluding every sibling."""
+    if depths is None and masks is None:
+        return [list(range(i + 1)) for i in range(width)]
+    if depths is None or masks is None or len(depths) != width or len(masks) != width:
+        raise ValueError("missing attention ancestry")
+    paths = []
+    for i, (depth, mask) in enumerate(zip(depths, masks, strict=True)):
+        path = [j for j in range(i + 1) if mask & (1 << j)]
+        if (
+            not path
+            or path[0] != 0
+            or path[-1] != i
+            or mask >> (i + 1)
+            or len(path) != depth + 1
+            or (i and (len(path) < 2 or paths[path[-2]] != path[:-1]))
+        ):
+            raise ValueError("invalid attention ancestry")
+        paths.append(path)
+    return paths
+
+
 @contextmanager
 def row_control(mx, model, families, *, router_pairs=None, message_pairs=None):
     """Recompute selected verification operations with upstream single-token calls."""
@@ -41,6 +63,86 @@ def row_control(mx, model, families, *, router_pairs=None, message_pairs=None):
     ordered = m.PackedLMHead._ordered_logits
     moe = m.PackedMoE.forward_fast_fused_prerot
     plan = m.sigmoid_top8_norm_and_plan_fast
+
+    attention = m.gqa_relpos_sinks_sdpa_fast
+
+    def attend(
+        q,
+        kv,
+        rel,
+        rel_proj,
+        q_in,
+        sinks,
+        T,
+        length,
+        start,
+        position,
+        capacity,
+        sliding,
+        **kw,
+    ):
+        if T == 1:
+            return attention(
+                q,
+                kv,
+                rel,
+                rel_proj,
+                q_in,
+                sinks,
+                T,
+                length,
+                start,
+                position,
+                capacity,
+                sliding,
+                **kw,
+            )
+        if (
+            kv is None
+            or start != 0
+            or length != position + T
+            or length > 1024
+            or kv.dtype != mx.float16
+            or kv.shape != (2, 8, capacity, 128)
+            or kw.get("kv_fp8")
+            or kw.get("kv_q4_scales") is not None
+            or kw.get("kv_lm_spec") is not None
+        ):
+            raise ValueError("attention replay needs contiguous short FP16 history")
+        counts["attention"] += 1
+        depths, masks = kw.get("tree_depth"), kw.get("tree_mask")
+        paths = attention_paths(
+            T,
+            depths.tolist() if depths is not None else None,
+            masks.tolist() if masks is not None else None,
+        )
+        result = []
+        for i, path in enumerate(paths):
+            active = position + len(path)
+            buffer, cap = kv, capacity
+            if path != list(range(i + 1)):
+                gather = mx.array([position + j for j in path], dtype=mx.int32)
+                buffer = mx.concatenate(
+                    [kv[:, :, :position, :], mx.take(kv, gather, axis=2)], axis=2
+                )
+                cap = active
+            result.append(
+                attention(
+                    q.reshape(T, -1)[i : i + 1],
+                    buffer,
+                    rel.reshape(T, -1)[i : i + 1],
+                    rel_proj,
+                    q_in.reshape(T, -1)[i : i + 1],
+                    sinks,
+                    1,
+                    active,
+                    0,
+                    active - 1,
+                    cap,
+                    sliding,
+                )
+            )
+        return mx.concatenate(result)
 
     def gate(fn):
         def tokenwise(h, messages, *weights):
@@ -163,6 +265,8 @@ def row_control(mx, model, families, *, router_pairs=None, message_pairs=None):
         return mx.concatenate(parts, axis=0)
 
     with ExitStack() as stack:
+        if "attention" in families:
+            stack.enter_context(patch.object(m, "gqa_relpos_sinks_sdpa_fast", attend))
         if "messages" in families:
             for name in (
                 "_msg_3x_shared_h_compiled",

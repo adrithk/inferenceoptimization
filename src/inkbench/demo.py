@@ -2,10 +2,60 @@
 
 import csv
 import json
+import statistics
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
 from . import ROOT
+from .results import rate, stability
+
+
+def score_replay(path, traffic):
+    """Condense a checked stream comparison without including raw score digests."""
+    header, *rows = [json.loads(line) for line in path.read_text().splitlines()]
+    refs = {r["mode"]: r for r in traffic["passes"]}
+    if (
+        header["reference_hash"] != refs["serial"]["ids_hash"]
+        or header["prompt_hash"] != refs["serial"]["prompt_hash"]
+    ):
+        raise ValueError("different replay and routing reference")
+    groups = {}
+    for r in rows:
+        key = r["mode"]
+        controls = r["controls"]
+        arm = (
+            "native"
+            if not controls
+            else "attention"
+            if "attention" in controls
+            else "projections"
+        )
+        score_equal = r["scores_hash"] == header["scores_hash"]
+        i = r["first_difference"]
+        n = r["score_rows_compared"]
+        if (
+            arm in groups.setdefault(key, {})
+            or not r["diagnostic"]
+            or r["tokens"] != header["tokens"]
+            or n != (r["tokens"] - 1 if i is None else i)
+            or (r["ids_hash"] == header["reference_hash"]) != (i is None)
+            or (arm == "native" and r["ids_hash"] != refs[key]["ids_hash"])
+            or not 0 <= r["unequal_rows"] <= n
+            or score_equal != (r["unequal_rows"] == 0 and i is None)
+        ):
+            raise ValueError("inconsistent stream evidence")
+        groups[key][arm] = dict(
+            first_difference=None if i is None else i + 1,
+            compared=n,
+            equal=n - r["unequal_rows"],
+            trees=r["trees"],
+            nonprefix=r["nonprefix_paths"],
+        )
+    if set(groups) != {"upstream", "linear4"} or any(
+        set(v) != {"native", "projections", "attention"} for v in groups.values()
+    ):
+        raise ValueError("missing stream controls")
+    return dict(modes=groups, tokens=header["tokens"], vocabulary=header["vocabulary"])
 
 
 def model_results():
@@ -71,8 +121,28 @@ def model_results():
                 for r in source["rows"]
                 if (mode, r["kind"], r["positions"]) in known
             ]
+    panel = load("ac-serial")
+    replay = [r for r in panel["observations"] if r["stage"] == "repeat"]
+    if len(replay) != panel["setup"]["replay"] or not all(r["valid"] for r in replay):
+        raise ValueError("missing qualifying serial replay")
+    repeatability = stability(directory / "ac-serial.json")
     return {
         "parity": parity,
+        "sequence": score_replay(directory / "parity.jsonl", load("traffic")),
+        "baseline": dict(
+            rate=rate(replay),
+            ttft=statistics.median(r["ttft_s"] for r in replay),
+            trials=len(replay),
+            stability={
+                k: repeatability[k]
+                for k in (
+                    "eligible",
+                    "scheduled",
+                    "median_gap_fraction",
+                    "max_gap_fraction",
+                )
+            },
+        ),
         "margins": margins,
         "gpu": gpu,
         "scores": scores,

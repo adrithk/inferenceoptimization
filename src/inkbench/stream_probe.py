@@ -201,7 +201,7 @@ def run(source, target):
             ),
         )
         for row in rows:
-            for families in ((), FULL):
+            for families in ((), FULL, (*FULL, "attention")):
                 result = check_stream(
                     engine, model, prompt, ref, order, scores, row, families
                 )

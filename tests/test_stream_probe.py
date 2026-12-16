@@ -36,3 +36,57 @@ class StreamProbeTests(unittest.TestCase):
         for bad in ([], [np.nan], [np.inf]):
             with self.assertRaises(ValueError):
                 fingerprint(bad)
+
+    def test_attention_uses_ancestor_path_in_order(self):
+        from inkbench.projection_probe import attention_paths
+
+        self.assertEqual(attention_paths(3), [[0], [0, 1], [0, 1, 2]])
+        self.assertEqual(
+            attention_paths(5, [0, 1, 1, 2, 2], [1, 3, 5, 11, 21]),
+            [[0], [0, 1], [0, 2], [0, 1, 3], [0, 2, 4]],
+        )
+        for depths, masks in (
+            (None, [1]),
+            ([0], None),
+            ([0, 1, 2], [1, 3, 5]),
+            ([0, 1, 1], [1, 3, 3]),
+            ([0, 1, 1], [1, 3, 13]),
+            ([0, 1, 1, 2], [1, 3, 5, 12]),
+            ([0, 1, 2, 2], [1, 3, 7, 13]),
+        ):
+            with self.assertRaises(ValueError):
+                attention_paths(len(depths or masks), depths, masks)
+
+    def test_full_reference_and_controls(self):
+        from inkbench import ROOT
+        from inkbench.bench import read
+        from inkbench.stream_probe import FULL
+
+        meta, *rows = read(ROOT / "evidence/m5/parity.jsonl")
+        self.assertEqual(len(rows), 6)
+        self.assertEqual(meta["vocabulary"] * (meta["tokens"] - 1), 51_014_790)
+        for item in rows:
+            controls = item["controls"]
+            count = item["rounds"] - item["widths"].get("1", 0)
+            self.assertEqual(sum(item["widths"].values()), item["rounds"])
+            self.assertEqual(
+                item["calls"],
+                {name: count * (1 if name == "head" else 48) for name in controls},
+            )
+            if "attention" in controls:
+                self.assertEqual(controls, [*FULL, "attention"])
+                self.assertEqual(item["ids_hash"], meta["reference_hash"])
+                self.assertEqual(item["scores_hash"], meta["scores_hash"])
+                self.assertIsNone(item["first_difference"])
+                self.assertIsNone(item["first_unequal_row"])
+                self.assertEqual(item["score_rows_compared"], 255)
+                self.assertEqual(item["unequal_rows"], 0)
+                self.assertGreater(item["fewer_commits_than_positions"], 0)
+                if item["mode"] == "upstream":
+                    self.assertEqual(item["trees"], 26)
+                    self.assertEqual(item["nonprefix_paths"], 14)
+            else:
+                start = item["first_unequal_row"]
+                self.assertEqual(
+                    start + item["unequal_rows"] - 1, item["score_rows_compared"]
+                )

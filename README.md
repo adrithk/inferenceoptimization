@@ -6,15 +6,17 @@ Inkbench is a local inference and measurement project for the 8-core Apple M5 GP
 
 The target is a **25% sustained decoding improvement** over the strongest tested exact-compatible baseline on this Mac. This is a research goal. A faster individual GPU kernel does not establish a faster model.
 
-**[M5 baseline and GPU profile](docs/results.md)** · All 84 trials at 32 tokens reproduced serial output. At 128 tokens, only 8 of 36 speculative trials matched in the separate plugged-in test. Every speculative mode diverged on the 256-token replay. No sustained speedup has qualified.
+**[M5 baseline and GPU profile](docs/results.md)** · All 84 trials at 32 tokens reproduced serial output. At 128 tokens, only 8 of 36 speculative trials matched in the separate plugged-in test. Every unmodified speculative mode diverged on the 256-token replay. No sustained speedup has qualified.
 
 **[Exact serial baseline on AC](docs/results.md#how-stable-is-the-exact-serial-baseline)** · Three clean 256-token replays of one prompt reached **20.88 decode tokens/s** with the model resident. Median time to the first token was **0.258 seconds**. Seven qualifying pairs of shorter serial requests had a median within-pair difference of 0.35%.
 
 **[Why the same prefix produced different tokens](docs/results.md#which-part-of-speculation-changed-the-token)** · Replaying the failing round one token at a time still produced the speculative answer. Restoring the serial attention cache changed the winner back on both tested mismatches. The first numerical differences appeared before any rejected proposal.
 
+**[Recovering the exact scores](docs/results.md#full-stream-parity)** · A diagnostic that runs selected operations one row at a time restored all 256 tokens and all 255 decode score vectors in both linear and tree decoding on the same prompt. That gives us a correctness reference for future kernels. The controls are expensive and stay out of normal inference.
+
 ## Explore the measurements
 
-Open [evidence/index.html](evidence/index.html) locally in a browser. The self-contained report includes a round-by-round scatterplot, the first mismatching token for each decoder, a cache experiment and the GPU breakdown. Choose a workload or use the arrow keys over the plot to inspect individual rounds. No model files or web connection are needed.
+Open [evidence/index.html](evidence/index.html) locally in a browser. The self-contained report includes a round-by-round scatterplot, the first mismatching token for each decoder, a cache experiment, serial repeatability, per-stream score comparisons and the GPU breakdown. Choose a workload or use the arrow keys over the plot to inspect individual rounds. No model files or web connection are needed.
 
 ```sh
 open evidence/index.html

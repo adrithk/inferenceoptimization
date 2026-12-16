@@ -77,6 +77,20 @@ nav{justify-content:space-between;gap:4px}nav a{font-size:clamp(11px,3.2vw,14px)
 aside{display:block;padding:20px}.big{margin:8px 0 2px}.explain{gap:20px}.columns{grid-template-columns:1fr}
 .matrix{font-size:11px;border-spacing:3px}.matrix th,.matrix td{padding:7px 2px}.matrix td{font-size:12px}.matrix th span{font-size:10px}.matrix th:first-child{width:22%}.compact th:first-child{width:34%}
 h1{font-size:clamp(27px,8.1vw,40px)}#work{padding:20px}.window b{font-size:23px}.window{gap:14px}small{font-size:10px}}
+#comparison{margin:17px 0 11px;padding:21px}
+#score-bars{display:grid;gap:16px}
+.trace-head{display:grid;grid-template-columns:1fr 1fr auto;align-items:center;gap:8px}
+.trace-head b{font-size:14px;line-height:1.3}
+.chain{border-radius:4px;display:flex;height:15px;margin-top:7px;background:#e2e7e4}
+.chain i{margin:0;height:100%;border-radius:0}
+.chain i:first-child{border-radius:4px 0 0 4px}
+.chain i:last-child{border-radius:0 4px 4px 0}
+.key{display:flex;flex-wrap:wrap;gap:5px 22px;padding-top:17px;color:var(--faded);font-size:12px}
+.key span:before{content:"";display:inline-block;width:9px;height:9px;border-radius:2px;margin-right:6px;background:#e2e7e4}
+.key span:first-child:before,.chain i:first-child{background:#147467}
+.key span:nth-child(2):before,.chain i:nth-child(2){background:#c47846}
+#resident .box{padding:20px}
+@media(max-width:680px){#comparison{padding:15px}.trace-head{grid-template-columns:1fr auto;gap:2px}.trace-head span:first-of-type{grid-column:1/-1;grid-row:2}.trace-head b{font-size:13px}.trace-head .mono{font-size:11px}.key{gap:5px 12px}}
 </style>
 <main><header>
   <div class="brand"><svg aria-hidden="true" width="30" height="28" viewBox="0 0 30 28"><path fill="currentColor" d="M1 22h6V6H1zM9 26h6V2H9zM17 20h6V8h-6zM25 16h4v-4h-4z"/></svg> Inkbench</div>
@@ -90,7 +104,7 @@ h1{font-size:clamp(27px,8.1vw,40px)}#work{padding:20px}.window b{font-size:23px}
   <div><small>Inkling 2 Mini &nbsp; / &nbsp; 8.9 GB LookAtMyQuant</small>
     <h1>One stream on an M5 Air</h1>
   </div>
-  <p>How fast can speculative decoding go while preserving every serial token? No speculative mode passed the full 256-token check.</p>
+  <p>How fast can speculative decoding go while preserving every serial token? The exact serial baseline reached <b id="serial-rate"></b> on three warm 256-token replays.</p>
 </div>
 <nav aria-label="Experiment views">
   <a href="#rounds">Round timing</a><a href="#parity">Token parity</a><a href="#gpu">GPU profile</a><a href="#kernels">Kernel lab</a>
@@ -125,6 +139,13 @@ h1{font-size:clamp(27px,8.1vw,40px)}#work{padding:20px}.window b{font-size:23px}
     <tbody id="tokens"></tbody>
   </table>
   <p id="eligible" class="note"></p>
+  <div class="heading row"><h2>Can we recover the serial scores?</h2><div class="tabs" id="stream-mode" aria-label="Score replay decoder"></div></div>
+  <p class="note">We replayed the same prompt with a 256-token output cap with the default drafter. Each row compares a different way of computing the target model’s scores for the accepted tokens. These slower diagnostic runs are excluded from the speed comparison.</p>
+  <div class="sheet" id="comparison">
+    <div id="score-bars" aria-live="polite"></div>
+    <div class="key"><span>Identical scores</span><span>Different scores</span><span>Past first mismatch</span></div>
+  </div>
+  <p class="note" id="score-note"></p>
   <div class="heading row"><h2>Which cache changed the answer?</h2><div class="tabs" id="mismatch" aria-label="Replay decoder"></div></div>
   <div class="columns box">
     <div><small id="margin-label"></small><h3>The winner followed attention history</h3>
@@ -133,6 +154,9 @@ h1{font-size:clamp(27px,8.1vw,40px)}#work{padding:20px}.window b{font-size:23px}
   </div>
 </div>
 <div data-page="gpu" hidden>
+  <div class="heading row"><h2>Serial decoding on AC power</h2></div>
+  <div class="columns" id="resident"></div>
+  <p class="note">The 256-token replays used one prompt with the model already loaded. The paired checks compared adjacent 64-token requests on code, reasoning and prose. Each gap divides the faster rate by the slower rate and subtracts one.</p>
   <div class="heading row"><h2>Where GPU time went</h2><div class="tabs" id="operators" aria-label="Decoder profile"></div></div>
   <div class="plot-grid"><div class="sheet" id="work"></div><aside><small>GPU coverage</small><div class="big" id="coverage"></div><p>of decode wall time was covered by Metal command buffers on the 256-token replay.</p><p class="aside-note">Intervals can include stalls. CPU work overlaps these intervals. This is a separate measurement from operator shares.</p></aside></div>
   <p class="note">The operator breakdown uses 16-token passes with forced graph boundaries. The output hashes matched. Synchronization changes the workload, so these shares help prioritize investigation.</p>
@@ -273,6 +297,36 @@ selector('drafters',{default:'Default',specialist:'Specialist'},key=>{
   el('matched').textContent=obs.match+' of '+obs.speculative+' speculative trials matched serial through 128 tokens.';
   el('eligible').textContent='Plugged in · '+(obs.reps===1?'One trial':'Two repetitions')+' per development prompt. The 256-token terminal replay ran once per mode. Across these tests, '+obs.eligible+' of '+obs.total+' timings passed both exactness and machine checks.'
 });
+selector('stream-mode',modes,key=>{
+  const seq=study.sequence.modes[key], full=seq.attention;
+  const area=el('score-bars');area.replaceChildren();
+  const total=study.sequence.tokens-1;
+  for(const [arm,name] of [['native','Original'],['projections','One-row projections'],['attention','Add one-row attention']]){
+    const s=seq[arm];
+    const row=element('div'),head=element('div',undefined,'trace-head');
+    const title=s.first_difference===null?'All tokens match':'Token '+s.first_difference+' differs';
+    head.append(element('b',name),element('span',s.equal+' / '+s.compared+' score rows match','mono'),element('span',title,'mono'));
+    const bar=element('div',undefined,'chain');bar.setAttribute('aria-hidden','true');
+    for (const n of [s.equal, s.compared-s.equal]){
+      const seg=element('i');seg.style.width=(100*n/total)+'%';bar.append(seg)
+    }
+    row.append(head,bar);area.append(row)
+  }
+  el('score-note').textContent='One row contains scores for all '+study.sequence.vocabulary.toLocaleString('en-US')+' active tokens. We compare after the first token and through the first differing choice. '+(key==='upstream'?'The final control verified '+full.trees+' trees and committed '+full.nonprefix+' paths that skipped a sibling.':'The projection control changed six operations but kept attention batched. The last control used the serial attention calculation for each position.')
+});
+{
+  const b=study.baseline, pairs=b.stability;
+  el('serial-rate').textContent=fmt(b.rate)+' tokens/s';
+  for (const [name,values] of [
+    ['Resident replay',[[fmt(b.rate),'tokens/s'],[fmt(b.ttft*1000,0)+' ms','first token'],[b.trials,'trials']]],
+    ['Repeatability',[[pairs.eligible+' / '+pairs.scheduled,'clean pairs'],[fmt(100*pairs.median_gap_fraction)+'%','median gap'],[fmt(100*pairs.max_gap_fraction)+'%','largest gap']]]
+  ]){
+    const box=element('div',undefined,'box'),stats=element('div',undefined,'window');
+    box.append(element('small',name));
+    for(const [value,title] of values){const d=element('span');d.append(element('b',value),title);stats.append(d)}
+    box.append(stats);el('resident').append(box)
+  }
+}
 selector('mismatch',modes,key=>{
   const v=study.margins[key],s=v.scores;
   const cell=x=>[(x>0?'+':'')+fmt(x,5),x>0];

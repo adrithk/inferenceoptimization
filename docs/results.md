@@ -189,6 +189,25 @@ The [full control](../evidence/m5/projections.json) compares native and single-r
 
 Each block begins at a clean prompt boundary. A full stream reuses the cache across repeated partial acceptances, changes attention algorithms at longer contexts and can branch. These block-level matches do not by themselves establish stream parity.
 
+### Full stream parity
+
+**Both controlled decoders reproduced the entire 256-token serial output and all 51,014,790 post-prefill vocabulary scores per decoder on the terminal prompt.** The [diagnostic](../src/inkbench/stream_probe.py) forces one-row calculations in the verifier. This isolates the arithmetic required for these matches at substantial extra cost. It leaves the normal inference commands unchanged.
+
+| Decoder and control | First differing token | Byte-identical score rows / rows checked |
+| --- | ---: | ---: |
+| Linear 4, native | 186 | 0 / 185 |
+| Linear 4, six projection controls | None | 236 / 255 |
+| Linear 4, also control attention | None | **255 / 255** |
+| Upstream, native | 24 | 0 / 23 |
+| Upstream, six projection controls | 186 | 25 / 185 |
+| Upstream, also control attention | None | **255 / 255** |
+
+The [six passes](../evidence/m5/parity.jsonl) used the default drafter on AC. Each row has 200,058 raw active-vocabulary scores. We check the prefill token separately and hash every subsequent committed row through the first mismatch. The native streams reproduced the original output hashes. We also checked that the greedy winner of each captured row was the token actually emitted. Every pass had machine warnings, so none contribute to speed estimates.
+
+With the six projection controls alone, linear 4 first differed on a score vector at a cache length of 256, including the 19-token prompt. At that length the [pinned attention dispatcher](https://github.com/ShinMegamiBoson/lookatmyquant/blob/baf698cb094bc18e941d5726ae1f46e3ac9b898c/runtime_mlx/inkling/fast_kernels.py#L6030-L6056) switches the one-token path to fused attention. A four-token block at this context uses a different path. Running attention in serial shape removed all 19 late differences.
+
+For upstream we used the same approach and gathered each node’s keys and values in ancestor order. This preserves the serial order of the attention reduction even when another branch sits between parent and child. The full control verified 26 trees, committed 14 noncontiguous paths and advanced fewer tokens than the number of positions checked in 76 of its 126 rounds. The test covers actual partial commits and branches on one response. It gives a reference for testing future batched kernels. It does not establish exactness for every prompt or a viable performance improvement.
+
 ## Can expert overlap explain the cost of a round?
 
 **Yes, within this response.** On the linear 4 trace, every round verified the same number of positions. Even so, adding the number of distinct experts visited cut mean absolute timing error from 3.65 ms to 0.88 ms. These are explanatory measurements. A scheduler would need a low-cost prediction of routing before verification.
