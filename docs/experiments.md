@@ -20,6 +20,13 @@ The serial reference uses greedy decoding, independent FP16 KV state, all loops,
 
 A/A runs use two labels for the same implementation. Use the empirical noise level to set repetitions before testing a finalist. The short A/A suite is a pilot. Its three prompts do not support a population-wide precision claim.
 
+Use the [context ladder and soak](limits.md) for limits and sustained speed. The ladder retries a length whose flags are only system-wide and stops when every attempt pages the model or grows swap. The soak records every request through a 20-minute window after a ten-minute cooldown.
+
+```sh
+./inkling limits --drafter none --mode serial --out runs/ladder.jsonl
+./inkling soak --drafter none --mode serial --context 0 --out runs/soak.jsonl
+```
+
 ## 2. Tune on development prompts only
 
 ```sh

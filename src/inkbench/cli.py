@@ -313,9 +313,10 @@ def main():
         dump(measure())
         return
     if cmd == "invariant":
-        from .invariant import measure
+        from .invariant import dense_measure, measure
 
-        dump(measure(reps=a.reps if a.reps is not None else 11))
+        reps = a.reps if a.reps is not None else 11
+        dump(dense_measure(reps=reps) if a.modes == ["dense"] else measure(reps=reps))
         return
     if cmd == "packed":
         from .packed import measure

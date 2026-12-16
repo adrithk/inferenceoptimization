@@ -2,11 +2,11 @@
 
 December 16, 2026 · 8-core M5 · 16 GB · AC power · serial decoder without a drafter · 32-token prefill chunks
 
-This page covers the Phase 1 context ladder, which is still in progress, and the tools added for the sustained soak, the multi-prompt parity check, correction costs and batch-invariant kernels. **Only the ladder has been run so far.** Other sections describe code that is implemented and unit tested but has no model results yet.
+This page covers the Phase 1 context ladder and the tools added for the sustained soak, the multi-prompt parity check, correction costs and batch-invariant kernels. Sections marked "not yet run" describe code that is implemented and unit tested but has no model results yet.
 
 ## How far can the exact baseline go without paging?
 
-**Contexts up to 4,096 tokens fit with no model paging or swap growth. Only 512 and 2,048 passed the strict timing gate.** Decode speed fell from 22.15 to 21.1 tokens/s across this range, and time to the first token grew linearly at about 97 prompt tokens/s.
+**Contexts up to 8,192 tokens fit with no model paging or swap growth. At 16,384 all three attempts paged the model process.** Only 512 and 2,048 passed the strict timing gate. Decode speed held near 21–22 tokens/s through 4,096, then fell to 17.1 at 8,192 and 14.3 at 16,384. Prompt processing slowed from 98 to 74 tokens/s, so the first token at 16,384 took 3.7 minutes.
 
 | Context | Attempts | Strict-clean | Fit | Time to first token | Decode tok/s, all attempts | Peak MLX memory |
 | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
@@ -14,8 +14,12 @@ This page covers the Phase 1 context ladder, which is still in progress, and the
 | 1,024 | 3 | 0 | 3 | 10.5 s | 21.63 | 9,398 MB |
 | 2,048 | 3 | 1 | 3 | 21.0 s | 21.47 | 9,552 MB |
 | 4,096 | 3 | 0 | 3 | 43.3 s | 20.46 | 9,663 MB |
+| 8,192 | 3 | 0 | 3 | 100.0 s | 17.08 | 9,848 MB |
+| 16,384 | 3 | 0 | 0 | 220.2 s | 14.29 | 10,295 MB |
 
-[Public export](../evidence/m5/ladder.json). Each attempt used the first development coding prompt padded with the deterministic archive log, 64 generated tokens and a 10-second idle sample beforehand. Every repeated attempt reproduced the same output hash. The third 4,096 attempt decoded at 19.24 tok/s against 21.1 for the first two, so the pooled rate in the table is lower than either typical attempt. The ladder process was still running at 8,192 and 16,384 when this page was written. Rerun the export when it finishes.
+[Public export](../evidence/m5/ladder.json). Each attempt used the first development coding prompt padded with the deterministic archive log, 64 generated tokens and a 10-second idle sample beforehand. Every repeated attempt reproduced the same output hash. The third 4,096 attempt decoded at 19.24 tok/s against 21.1 for the first two, so the pooled rate in the table is lower than either typical attempt. At 16,384 the three attempts recorded 68, 52 and 1 process page-ins, and the first also grew swap by 68 MB with 69,879 swapouts. The global attention cache grows by doubling, so its allocation reaches 512 MiB at this length. Peak MLX memory was 10.3 GB.
+
+For held-out benchmarks this means 512, 2,048 and 4,096 fit, but clean timings at those lengths will need a quieter machine or more attempts. Lengths above 4,096 cost a substantial share of decode speed even for serial decoding.
 
 **Why a new stop rule?** The [first ladder](../evidence/m5/ladder-strict.json) stopped at 512. All three attempts recorded system pageouts. None had process page-ins, disk reads or swap growth. The idle intervals between attempts, with the model loaded but no inference running, recorded 25 and 9 pageouts in 10 seconds. These pageouts come from memory pressure across the machine, which ran the Claude and ChatGPT desktop apps, several Claude Code processes and Wispr Flow. With a 9.2 GB model process on a 16 GB machine, other applications get paged even while the model is idle.
 
@@ -63,25 +67,44 @@ PYTHONPATH=src .venv/bin/python -m inkbench.limits soak runs/soak-serial.jsonl
 ./inkling overhead --input runs/overhead.jsonl
 ```
 
-## Batch-invariant kernels (implemented, not validated)
+## Batch-invariant kernels
 
 Reading the pinned runtime shows why verification arithmetic differs from serial decoding on this M5:
 
 | Operation | One token | Block of 2–8 tokens |
 | --- | --- | --- |
-| Expert gate/up and down | Direct evolved kernel, one threadgroup per slot, 16 lanes for width 2,304, per-token `dot` sums | Grouped kernel, half-precision FMA partial sums, 8 lanes |
+| Expert gate/up and down | Periodic per-slot kernel, slots on the grid's second axis, 16 lanes | Grouped kernel, up to four routes per expert, different reduction |
 | SwiGLU and rotation | Evolved kernel in a three-part configuration | One-part configuration |
 | Attention and output projections | Evolved `dot` kernel, 16 lanes, one FMA chain per token and row | An older dense kernel |
 | Vocabulary head | Evolved `dot` kernel, 8 lanes, four rows per thread | Transposed 8×8 SIMD-group kernel |
 
-The new [invariant module](../src/inkbench/invariant.py) runs each block through the single-token configuration in **one dispatch per kernel**. For experts it launches the direct kernel over all 8·T slots, so each slot executes the same code it would execute alone. For dense projections and the head it widens the evolved `dot` kernel to T accumulators while keeping its lanes, rows per thread and reduction. Each token keeps its own FMA chain, and every weight chunk is decoded once per block rather than once per token. The router uses batched matrix-vector products.
+The new [invariant module](../src/inkbench/invariant.py) runs each block through the single-token configuration in **one dispatch per kernel**. For experts it launches the single-token kernel over all 8·T slots, so each slot executes the same code it would execute alone. For dense projections and the head it widens the evolved `dot` kernel to T accumulators while keeping its lanes, rows per thread and reduction. The router uses batched matrix-vector products. Message gates and attention still run one row at a time.
 
-These are hypotheses until the bits match. The checks are, in order:
+### Expert projections: exact, but no cheaper
 
-1. `./inkling invariant` compares gate/up, SwiGLU and down on four real packed layers at widths 2–8, with and without shared experts, against one-row calls. It also times native, one-row and one-dispatch versions.
-2. The parity suite above checks the new controls on full streams.
-3. The overhead run measures what they cost.
+**The one-dispatch expert path matched one-row calls bit for bit in all 40 cases. The native grouped kernel differed in all 40.** Each case runs gate/up, the trellis output rotation, SwiGLU and down on a real packed layer (0, 6, 11 and 23) with synthetic FP16 activations. Widths were 2, 3, 4, 6 and 8 tokens, with either distinct experts per token or four of eight shared with the previous token. Layers 6 and 11 include NVFP4 down projections. All 32 expert sides in these layers use the periodic per-slot kernel for a single token, not the evolved kernel. [Raw results](../evidence/m5/invariant.json).
 
-Message gates and attention still run one row at a time. Attention is the hardest case, because each query in a block has a different length and, in a tree, a gathered ancestor path.
+| Layer 6, median ms | Distinct experts · native | One row at a time | One dispatch | Four shared · native | One row at a time | One dispatch |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| 2 tokens | 0.958 | 1.044 | 1.011 | 0.778 | 1.047 | 1.013 |
+| 4 tokens | 1.974 | 2.031 | 1.965 | 1.195 | 2.017 | 1.947 |
+| 8 tokens | 2.993 | 4.025 | 3.936 | 2.128 | 3.912 | 3.825 |
 
-The expert kernel launched over every slot still reads each expert's weights once per assignment. A grouped variant that keeps the single-token per-row arithmetic and shares weight decoding across tokens routed to the same expert is the next kernel to write, if the bit checks pass.
+Each timing queues eight calls and divides the synchronized MLX evaluation time by eight, so most host dispatch cost overlaps the GPU. On the GPU the one-dispatch path costs about 0.5 ms per token per layer, the same as separate one-row calls. Each slot still reads its own expert's weights. The native grouped kernel decodes an expert once for up to four routes. That saves about 40% when tokens share half their experts and little when they share none.
+
+**This bounds the strategy.** A batch-invariant expert kernel that keeps the per-slot arithmetic but shares weight decoding across routes to the same expert could at best approach native grouped cost. In the earlier 256-token replay, native linear 4 already ran at serial speed (22.4 tok/s) because acceptance fell. Exactness alone therefore cannot produce the 25% target on long responses. The gain must come from rounds that advance several tokens, from weight sharing across routes and from a cheaper verifier.
+
+The planned next kernel keeps `_make_periodic_moe_t1_kernel`'s per-slot reduction and loads each weight chunk once for all slots routed to that expert.
+
+### Dense projections and the head: exact and cheap
+
+**The invariant dense path matched one-token calls in all 35 cases**: QKV and output projections in layers 0, 6 and 23 plus the vocabulary head, at widths 2–8. [Raw results](../evidence/m5/invariant-dense.json). Two kinds of stage exist in this model:
+
+- **Lookup-table stages** (QKV in most layers and the head) use `_make_dense_stage_kernel` for one token. Compiling it for T tokens with the single-token geometry (two rows per thread, eight SIMD groups) was exact and faster than every alternative. The head at 8 tokens took **5.49 ms, against 5.76 ms native and 26.8 ms one row at a time**. Here the native `matmul_rotated_f16` was also already exact. The decoder's head instead uses the transposed 8×8 path for 2–8 tokens, which the earlier projection controls showed is not.
+- **Evolved stages** (all output projections and QKV in layer 6) were exact with T accumulators, and fast at two tokens (layer 6 output: 0.057 ms vs 0.058 native). At six and eight tokens the widened kernel slowed sharply, to 0.49 ms against 0.10 native, consistent with register spilling. The code now splits such blocks into exact token pairs. That variant has not been timed yet.
+
+Unlike the experts, dense weights are shared by every token, so a single-token kernel widened to the block keeps most of the batching benefit.
+
+```sh
+./inkling invariant > runs/invariant.json
+```

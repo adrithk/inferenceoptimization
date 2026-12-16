@@ -83,6 +83,10 @@ The [serial-only AC panel](../evidence/m5/ac-serial.json) used the same 32-token
 
 The [repeatability calculation](baseline.md#measure-serial-repeatability-on-ac) compares the faster and slower trial in each eligible pair. Three pairs came from code, two from reasoning and two from prose. Both arms together reached 21.11 tok/s. The two other pairs lost one arm each to machine warnings. These gaps describe adjacent short requests on three prompts. The long replays cover **one prompt on one load**, too little to establish sustained performance over a thermal cycle.
 
+### Where are the context limits?
+
+The [context ladder](limits.md) found that contexts through 8,192 tokens fit without model paging or swap growth. At 16,384 the model process paged in every attempt. Decode speed declined from 22.15 tok/s at 512 to about 21.1 at 4,096, 17.1 at 8,192 and 14.3 at 16,384. Strict-clean timings occurred only at 512 and 2,048, because the machine paged other applications even while the model was idle. The ladder now reports strict-clean and fit limits separately. The timing gate for benchmarks is unchanged. The sustained soak has been rebuilt to keep every request through a thermal cycle. It has not been run.
+
 ## Phase 2 · Explain the slowdown
 
 ![Linear 4 advances fewer tokens per round later in the same response](../evidence/m5/rounds.svg)

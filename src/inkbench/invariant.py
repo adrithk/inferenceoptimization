@@ -1,7 +1,8 @@
-"""Batch-invariant expert projections for verification blocks.
+"""Batch-invariant projections for verification blocks.
 
-On the M5 a single decode token computes each of its eight expert slots with the
-direct evolved kernel and runs SwiGLU in its three-part configuration. Blocks of
+On the M5 a single decode token computes each of its eight expert slots with a
+per-slot kernel (periodic formats on this model) and runs SwiGLU in its three-part
+configuration. Blocks of
 2-32 tokens switch to a grouped kernel with half-precision partial sums and to a
 different SwiGLU tiling. The helpers here launch the single-token kernels once over
 every slot of a block, so each slot executes the code it would execute alone, in one
@@ -19,33 +20,41 @@ from .packed import layer as load_layer
 
 LAYERS = (0, 6, 11, 23)
 WIDTHS = (2, 3, 4, 6, 8)
+PAIR = 2
 
 
-def single_token_evolved(side, x_div):
+def single_token_path(side, x_div):
     """Mirror `UnifiedMoESide.__call__`'s choice for one token's eight slots."""
     from runtime_mlx.inkling import fast_kernels as fk
     from runtime_mlx.inkling import specevolve_kernels as se
 
-    return (
+    if (
         not side._periodic
         and fk._has_mpp()
         and side.n_experts == 128
         and se.unified_moe_can_use_evolved(
             side.m_rows, side.n_cols, side.n_rg, x_div, 8
         )
-    )
+    ):
+        return "evolved"
+    if side._periodic and side.n_rg == 1:
+        return "periodic"
+    return "unified"
 
 
 def direct_side(side, x, eids, x_div, x_raw=None):
-    """`unified_moe_forward_evolved` with the single-token tile for any slot count."""
+    """Run every slot of a block through the kernel one token's slots would use.
+
+    Both supported single-token kernels place slots on the grid's second axis, so a
+    wider grid adds threadgroups without changing any slot's arithmetic."""
     import mlx.core as mx
+    from runtime_mlx.inkling import fast_kernels as fk
     from runtime_mlx.inkling import specevolve_kernels as se
 
-    if not single_token_evolved(side, x_div):
-        raise ValueError("single-token expert path is not the direct evolved kernel")
+    path = single_token_path(side, x_div)
     ns = int(eids.size)
-    fs = tuple(side.fids)
-    args = [
+    ids = (eids if eids.dtype == mx.uint32 else eids.astype(mx.uint32)).reshape(-1)
+    base = [
         x.reshape(-1),
         side.codes,
         side.scales,
@@ -53,6 +62,32 @@ def direct_side(side, x, eids, x_div, x_raw=None):
         side.exp_code_off,
         side.exp_scale_off,
     ]
+    if path == "periodic":
+        sg, rps, lpr = (4 if side.n_cols == 2048 else 8), 4, 16
+        ntg = fk._moe_row_blocks(side.m_rows, side.n_cols, sg, rps, lpr)
+        kernel = fk._make_periodic_moe_t1_kernel(side.n_cols, side.fids, rps, sg, lpr)
+        tail = (
+            [(x if x_raw is None else x_raw).reshape(-1), *side._nv_args]
+            if side.has_nvfp4
+            else []
+        )
+        return kernel(
+            inputs=[
+                *base,
+                *side._lut_args,
+                ids,
+                fk._u32(side.m_rows, ns, x_div, ntg),
+                *tail,
+            ],
+            grid=(ntg * sg * 32, ns, 1),
+            threadgroup=(sg * 32, 1, 1),
+            output_shapes=[(ns, side.m_rows)],
+            output_dtypes=[mx.float32],
+        )[0]
+    if path != "evolved":
+        raise ValueError("unsupported single-token expert path")
+    fs = tuple(side.fids)
+    args = list(base)
     args.extend(side.fast_luts[se._MOE_GROUP[f]].reshape(-1) for f in fs if f < 7)
     go = gout = False
     if 7 in fs:
@@ -61,8 +96,7 @@ def direct_side(side, x, eids, x_div, x_raw=None):
         gout = side.n_rg > 1 and outer.size == 128 * side.n_rg
         raw = x if x_raw is None else x_raw
         args.extend([raw.reshape(-1), nv, off, outer, e2, e4])
-    ids = eids if eids.dtype == mx.uint32 else eids.astype(mx.uint32)
-    args.append(ids.reshape(-1))
+    args.append(ids)
     kernel, nt, mt = se._moe_kernel(
         side.n_cols, side.m_rows, x_div, side.n_rg, fs, 1, go, gout
     )
@@ -114,7 +148,17 @@ def dense_rows(stage, x_rot_f16, T):
         and fk._has_mpp()
         and stage.n % 16 == 0
     ):
-        raise ValueError("single-token dense path is not the evolved dot kernel")
+        return lut_rows(stage, x_rot_f16, T)
+    if T > PAIR:
+        # Wider accumulators spill registers. Pairs keep each token's chain unchanged.
+        x = x_rot_f16.reshape(stage.n_mats, T, stage.n)
+        return mx.concatenate(
+            [
+                dense_rows(stage, mx.contiguous(x[:, i : i + PAIR]), min(PAIR, T - i))
+                for i in range(0, T, PAIR)
+            ],
+            axis=0,
+        )
     fs = tuple(sorted(set(stage.fids)))
     large = stage.total_out >= 32768
     sg, lanes, rps = (4, 8, 4) if large else (2, 16, 2)
@@ -139,6 +183,118 @@ def dense_rows(stage, x_rot_f16, T):
         output_shapes=[(T, stage.total_out)],
         output_dtypes=[mx.float32],
     )[0]
+
+
+def lut_rows(stage, x_rot_f16, T):
+    """The single-token dense kernel's geometry (rows and SIMD groups) compiled for T tokens.
+
+    A hypothesis until the bits match: the kernel template takes T as a parameter."""
+    import mlx.core as mx
+    from runtime_mlx.inkling import fast_kernels as fk
+
+    if fk._is_m4():
+        raise ValueError("expected M5 dispatch geometry")
+    rps, sg, ntg = (2, 4, 160) if stage.total_out <= 3072 else (2, 8, 160)
+    if stage.n == 8192 and stage.total_out == 256:
+        rps, sg = 1, 2
+    elif stage._matrix_luts:
+        if stage.total_out <= 512:
+            sg = 2
+        elif stage.n == 256:
+            rps = 1
+    kernel = fk._make_dense_stage_kernel(
+        stage.n,
+        stage.fids,
+        T,
+        rps=rps,
+        sg=sg,
+        stage_rtr=stage._stage_rtr,
+        matrix_luts=stage._matrix_luts,
+    )
+    return kernel(
+        template=[("N_MATS", stage.n_mats)],
+        inputs=[
+            x_rot_f16.reshape(-1),
+            stage.codes,
+            stage.scales,
+            stage.levels,
+            stage.dims,
+            *stage._lut_args,
+            fk._u32(stage.total_out, stage.n_mats, ntg),
+        ],
+        grid=(ntg * sg * 32, 1, 1),
+        threadgroup=(sg * 32, 1, 1),
+        output_shapes=[(T, stage.total_out)],
+        output_dtypes=[mx.float32],
+    )[0]
+
+
+def dense_measure(layers=(0, 6, 23), widths=WIDTHS, reps=11, batch=8):
+    """Bits and time for attention projections and the head inside the loaded model."""
+    import mlx.core as mx
+
+    from .engine import Engine
+    from runtime_mlx.inkling.generate import _unwrap_model
+
+    engine = Engine("none", 32)
+    model = _unwrap_model(engine.rt.model)
+    mx.random.seed(17)
+    rng = random.Random(1217)
+    stages = [(f"layer{i}.qkv", model.layers[i].qkv_stage) for i in layers]
+    stages += [(f"layer{i}.out", model.layers[i].o_stage) for i in layers]
+    stages.append(("head", model.lm_head.stage))
+    start = host.sample()
+    results = []
+    for name, stage in stages:
+        for T in widths:
+            x = mx.random.normal((stage.n_mats, T, stage.n)).astype(mx.float16)
+            mx.eval(x)
+            calls = dict(
+                native=lambda: stage.matmul_rotated_f16(x, T),
+                per_row=lambda: mx.concatenate(
+                    [
+                        stage.matmul_rotated_f16(mx.contiguous(x[:, i : i + 1]), 1)
+                        for i in range(T)
+                    ]
+                ),
+                invariant=lambda: dense_rows(stage, x, T),
+            )
+            out = {k: fn() for k, fn in calls.items()}
+            mx.eval(*out.values())
+            ms = {k: [] for k in calls}
+            order = list(calls)
+            for _ in range(reps):
+                rng.shuffle(order)
+                for k in order:
+                    queued = [calls[k]() for _ in range(batch)]
+                    mx.synchronize()
+                    t0 = time.perf_counter_ns()
+                    mx.eval(*queued)
+                    mx.synchronize()
+                    ms[k].append((time.perf_counter_ns() - t0) / (1e6 * batch))
+            results.append(
+                dict(
+                    stage=name,
+                    width=T,
+                    evolved=bool(stage._use_evolved and not stage._matrix_luts),
+                    invariant_equals_per_row=same_bits(
+                        mx, out["invariant"], out["per_row"]
+                    ),
+                    native_equals_per_row=same_bits(mx, out["native"], out["per_row"]),
+                    median_ms={k: statistics.median(v) for k, v in ms.items()},
+                )
+            )
+    end = host.sample()
+    return dict(
+        machine=engine.machine,
+        reps=reps,
+        batch=batch,
+        description="Dense attention projections and vocabulary head with synthetic rotated FP16 inputs. Bits compared with one-token calls.",
+        all_invariant=all(r["invariant_equals_per_row"] for r in results),
+        thermal=[start["thermal"], end["thermal"]],
+        issues=host.issues(start, end),
+        stages=results,
+    )
 
 
 def head_rows(head, x2):
@@ -286,9 +442,9 @@ def measure(reps=11, batch=8, layers=LAYERS, widths=WIDTHS):
         layer = load_layer(index)
         info = dict(
             layer=index,
-            evolved=[
-                single_token_evolved(layer.gu_unified, 8),
-                single_token_evolved(layer.dn_unified, 1),
+            single_token=[
+                single_token_path(layer.gu_unified, 8),
+                single_token_path(layer.dn_unified, 1),
             ],
             gu_rotation=layer.gu_signs_out is not None,
             dn_nvfp4=layer.dn_unified.has_nvfp4,

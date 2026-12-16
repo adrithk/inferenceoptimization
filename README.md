@@ -12,6 +12,10 @@ The target is a **25% sustained decoding improvement** over the strongest tested
 
 **[Why the same prefix produced different tokens](docs/results.md#which-part-of-speculation-changed-the-token)** · Replaying the failing round one token at a time still produced the speculative answer. Restoring the serial attention cache changed the winner back on both tested mismatches. The first numerical differences appeared before any rejected proposal.
 
+**[Context limits](docs/limits.md)** · With the serial model resident, contexts through **8,192 tokens** fit with no model paging or swap growth. At 16,384 the model process itself paged. Decode speed was 22.15 tok/s at 512, about 21.1 at 4,096, 17.1 at 8,192 and 14.3 at 16,384. System pageouts from other applications occurred even while the model sat idle, so only 512 and 2,048 passed the strict timing gate. Prefill runs at about 97 tokens/s with 32-token chunks.
+
+**[Batch-invariant kernels](docs/limits.md#batch-invariant-kernels-implemented-not-validated)** · A single token and a verification block take different Metal kernels for experts, SwiGLU, dense projections and the head. Running each block through the single-token configuration in one dispatch per kernel reproduced one-row bits on real packed layers in all 40 expert cases and all 35 dense and head cases. Dense and head versions cost about as much as the native batched kernels. The expert version costs as much as separate one-row calls, because each slot still rereads its expert.
+
 **[Recovering the exact scores](docs/results.md#full-stream-parity)** · A diagnostic that runs selected operations one row at a time restored all 256 tokens and all 255 decode score vectors in both linear and tree decoding on the same prompt. That gives us a correctness reference for future kernels. The controls are expensive and stay out of normal inference.
 
 ## Explore the measurements
