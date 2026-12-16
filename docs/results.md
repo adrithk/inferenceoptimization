@@ -1,8 +1,8 @@
 # Inkling 2 Mini on the 16 GB M5 Air
 
-December 15, 2026 · 8 GPU cores · macOS 26.6.2 · MLX 0.32.5 · battery power · [pinned LookAtMyQuant](https://github.com/ShinMegamiBoson/lookatmyquant/tree/baf698cb094bc18e941d5726ae1f46e3ac9b898c)
+December 15, 2026 · 8 GPU cores · macOS 26.6.2 · MLX 0.32.5 · battery except where marked · [pinned LookAtMyQuant](https://github.com/ShinMegamiBoson/lookatmyquant/tree/baf698cb094bc18e941d5726ae1f46e3ac9b898c)
 
-**No sustained speedup cleared the benchmark rules.** Short responses made speculative decoding look fast. On a longer response the model accepted fewer proposals, and every tested speculative configuration eventually chose a different greedy token. System paging also disqualified all 14 long timings. These are development measurements.
+**No sustained speedup cleared the benchmark rules.** Short responses made speculative decoding look fast. On a longer response the model accepted fewer proposals, and every tested speculative configuration eventually chose a different greedy token. System paging also disqualified all 14 long battery timings. These are development measurements.
 
 ## Phase 1 · Find the baseline
 
@@ -27,6 +27,24 @@ We used “Explain how black holes work.” with the normal thinking template, 1
 Default linear 4 observed 22.37 and 22.39 tokens/s against 22.44 and 22.49 for serial. Specialist linear 4 observed 20.25 against 22.24 serial. With the stock builder, linear 4 dropped from 19.86 to 14.40, serial from 20.34 to 16.20 and upstream from 20.77 to 18.28. Thermal state and system paging varied, so these observations cannot isolate throttling.
 
 **The first mismatch was token 186 for linear 4 with either drafter and either tested builder, and token 24 for stock upstream.** Stock linear 3 also diverged at token 186. Ordinals here start at one. The data files use zero-based indices. We require the complete token sequence to match, including thinking and control tokens.
+
+### Longer answers on AC power
+
+We repeated the [default drafter screen on AC](../evidence/m5/ac-default.json) with 128 output tokens, two repetitions, and all seven modes. Only **8 of 36 speculative outputs** matched serial. All six serial controls matched. Each prompt and mode produced the same output hash on both repetitions. The short screen had stopped before the first disagreement in every case.
+
+Numbers are the one-based positions of the first differing token. A check mark means equality through the cap. The last column used the separate 256-token terminal replay once per mode.
+
+| Decoder | Code · 128 | Reasoning · 128 | Prose · 128 | Terminal · 256 |
+| --- | ---: | ---: | ---: | ---: |
+| Serial | ✓ | ✓ | ✓ | ✓ |
+| Upstream EAGLE-2 | ✓ | ✓ | 65 | 24 |
+| Linear 2 | 85 | 94 | 120 | 186 |
+| Linear 3 | 85 | 94 | 120 | 186 |
+| Linear 4 | 85 | 94 | 120 | 186 |
+| Linear 6 | 122 | ✓ | 120 | 24 |
+| Linear 8 | 122 | ✓ | 120 | 24 |
+
+Every speculative mode failed on at least one development prompt and on the terminal replay. Serial remains the only exact baseline across these tests. Only one of the 42 screen timings passed all checks, and none of the seven long timings passed. Three records had unexplained gaps between the wall and inference clocks, including one screen trial. Thermal state ranged from nominal to fair. We kept all observations and report no AC speed ranking.
 
 ### Does removing the drafter solve paging?
 

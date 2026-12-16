@@ -128,3 +128,31 @@ class RoutingTests(unittest.TestCase):
             )
             if row["first_difference"] is not None:
                 self.assertTrue(row["serial_gap"]["reproduced"])
+
+    def test_long_screen_exactness(self):
+        import json
+        from inkbench import ROOT
+
+        data = json.loads((ROOT / "evidence/m5/ac-default.json").read_text())
+        rows = data["observations"]
+        screen = [r for r in rows if r["stage"] == "screen"]
+        self.assertEqual(len(screen), 42)
+        self.assertTrue(all(r["decode_tokens"] == 127 for r in screen))
+        self.assertEqual(
+            sum(
+                r["first_difference"] is None and r["mode"] != "serial" for r in screen
+            ),
+            8,
+        )
+        self.assertEqual(sum(r["valid"] for r in screen), 1)
+        for mode in MODES:
+            for pid in ("code-0", "prose-0", "reasoning-0"):
+                trials = [
+                    r for r in screen if r["mode"] == mode and r["prompt_id"] == pid
+                ]
+                self.assertEqual({r["rep"] for r in trials}, {0, 1})
+                self.assertEqual(len({r["ids_hash"] for r in trials}), 1)
+            replay = [r for r in rows if r["mode"] == mode and r["stage"] == "repeat"]
+            self.assertEqual(len(replay), 1)
+            self.assertEqual(replay[0]["first_difference"] is None, mode == "serial")
+            self.assertFalse(replay[0]["valid"])

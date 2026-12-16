@@ -6,7 +6,7 @@ Inkbench is a local inference and measurement project for the 8-core Apple M5 GP
 
 The target is a **25% sustained decoding improvement** over the strongest tested exact-compatible baseline on this Mac. This is a research goal. A faster individual GPU kernel does not establish a faster model.
 
-**[M5 baseline and GPU profile](docs/results.md)** · All 84 short trials with the two drafters reproduced serial output. Only 43 passed the machine checks. In a longer replay, linear 4 slowed as accepted tokens per round fell, then diverged at token 186. No sustained speedup has qualified.
+**[M5 baseline and GPU profile](docs/results.md)** · All 84 trials at 32 tokens reproduced serial output. At 128 tokens, only 8 of 36 speculative trials matched in the separate plugged-in test. Every speculative mode diverged on the 256-token replay. No sustained speedup has qualified.
 
 **[Why the same prefix produced different tokens](docs/results.md#which-part-of-speculation-changed-the-token)** · Replaying the failing round one token at a time still produced the speculative answer. Restoring the serial attention cache changed the winner back on both tested mismatches. The first numerical differences appeared before any rejected proposal.
 

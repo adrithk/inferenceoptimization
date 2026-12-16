@@ -82,3 +82,12 @@ For short FP16 histories the [cache probe](../src/inkbench/cache_probe.py) also 
 ## Interruptions and timing integrity
 
 New samples compare the difference between wall-clock and monotonic elapsed times. A discrepancy over one second in either direction flags the trial as `clock_gap`. The study exporter also checks total wall time against time to first token plus synchronized decode time, including for earlier raw studies. It adds `wall_gap` and disqualifies an otherwise eligible trial if more than one second is unexplained. A discrepancy can reflect suspension, clock adjustment or unusual delays outside the timed section. Treat it as a reason to exclude the timing, without inferring a specific cause. The exporter checks the expected A/A, screen and long replay schedules and recomputes the recorded host flags.
+
+## Repeat the longer plugged-in screen
+
+```sh
+./inkling study --idle-seconds 6 --tokens 128 --reps 2 --aa-pairs 3 --long-reps 1 --long-modes serial linear2 linear3 linear4 linear6 linear8 upstream --context 128 512 2048 4096 --out runs/ac-default.jsonl
+PYTHONPATH=src .venv/bin/python -m inkbench.results screen runs/ac-default.jsonl
+```
+
+The 128-token cap applies to generated tokens in the development screen. The `--context` values are input lengths for the separate fit probes. Use the AC study to reproduce [the longer parity table](results.md#longer-answers-on-ac-power). Keep other power conditions separate.
