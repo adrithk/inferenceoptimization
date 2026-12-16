@@ -18,7 +18,7 @@ def main():
     )
     parser.add_argument(
         "command",
-        choices="status study timeline traffic divergence transfer chat pilot generate verify profile probes calibrate benchmark feasibility compare replay autotune soak demo bandwidth groups packed shortlist".split(),
+        choices="status study timeline traffic divergence projections transfer chat pilot generate verify profile probes calibrate benchmark feasibility compare replay autotune soak demo bandwidth groups packed shortlist".split(),
     )
     parser.add_argument(
         "--prompt",
@@ -111,11 +111,14 @@ def main():
         if a.input:
             return dump(report(a.input[0]))
         return capture(a.out)
-    if cmd == "divergence":
-        from .divergence import run
+    if cmd in ("divergence", "projections"):
+        if cmd == "divergence":
+            from .divergence import run
+        else:
+            from .projection_probe import run
 
         if not a.input or len(a.input) != 1 or not a.out:
-            parser.error("divergence requires --input ROUTING_JSONL --out NEW_JSON")
+            parser.error(f"{cmd} requires --input ROUTING_JSONL --out NEW_JSON")
         return run(a.input[0], a.out)
     if cmd in ("study", "timeline", "traffic"):
         from . import study

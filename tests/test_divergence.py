@@ -132,3 +132,47 @@ class CacheTests(unittest.TestCase):
             )
             self.assertEqual(origin["anchor_first_layer"]["embedding"]["changed"], 0)
             self.assertGreater(origin["anchor_first_layer"]["out"]["changed"], 0)
+
+
+class ProjectionTests(unittest.TestCase):
+    def test_accepted_block_controls(self):
+        import json
+        from inkbench import ROOT
+        from inkbench.projection_probe import variants
+
+        base = ROOT / "evidence/m5"
+        captured = json.loads((base / "divergence.json").read_text())["passes"]
+        evidence = json.loads((base / "projections.json").read_text())
+        origin = {p["mode"]: p["origin"] for p in captured}
+        self.assertEqual(set(origin), {p["mode"] for p in evidence["passes"]})
+        self.assertEqual(len(variants()), 8)
+        for trial in evidence["passes"]:
+            results = trial["variants"]
+            self.assertEqual(
+                set(results), {"+".join(v) or "native" for v in variants()}
+            )
+            self.assertEqual(trial["width"], origin[trial["mode"]]["positions"])
+            self.assertEqual(
+                results["native"]["states"],
+                origin[trial["mode"]]["after_full_acceptance"],
+            )
+            for control in variants():
+                item = results["+".join(control) or "native"]
+                self.assertEqual(item["visits"], {name: 48 for name in control})
+                counts = item["different_values_by_tap"]
+                self.assertEqual(len(counts), 49)
+                self.assertEqual(item["hidden"]["changed"], sum(counts))
+                self.assertEqual(
+                    item["first_changed_tap"],
+                    next((i for i, v in enumerate(counts) if v), None),
+                )
+                self.assertTrue(item["greedy_matches"])
+            full = results["qkv+out+experts"]
+            self.assertGreater(full["raw_logits"]["changed"], 0)
+            if trial["width"] == 4:
+                self.assertIsNone(full["first_changed_tap"])
+                for name in ("kv", "conv"):
+                    self.assertEqual(full["states"][name]["changed"], 0)
+            else:
+                self.assertEqual(full["first_changed_tap"], 19)
+                self.assertGreater(full["states"]["kv"]["changed"], 0)

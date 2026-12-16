@@ -141,3 +141,11 @@ for i in 1 2 3; do ./inkling bandwidth > "runs/bandwidth-$i.json"; done
 ```
 
 Each process verifies the final buffer contents. Each trial times eight synchronized copy iterations, with 11 trials per size and three warmup copies. A trial counts both the logical read and write bytes.
+
+## Isolate projection differences
+
+```sh
+./inkling projections --input runs/traffic.jsonl --out runs/projections.json
+```
+
+Use the original local routing capture with token IDs. The probe selects fully accepted first linear blocks with matching tokens and one example per width from two through eight. Starting from the same serial prompt cache it runs all eight combinations of native and single-row projections. Every selected operation must be intercepted at all 48 visits. The probe compares active state, 49 hidden snapshots, raw vocabulary logits and greedy decisions against one-token replay. All temporary substitutions are confined to the diagnostic command. The [measured controls](results.md#which-projections-contribute-to-the-difference) include no performance claims.

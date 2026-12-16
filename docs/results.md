@@ -140,6 +140,25 @@ We then ran only layer zero from the same serial prompt state and compared the a
 
 For the next partially accepted block we checked all 48 visits against an independent slice of the pre-rollback KV state and a reconstruction of each three-position convolution history. Linear 4 kept two of four positions. Upstream kept three of eight. Both checks had zero unequal values. These measurements locate early numerical differences and test two linear rollback cases. They do not prove tree rollback correctness or that a single kernel accounts for either later flip.
 
+### Which projections contribute to the difference?
+
+In each of the two fully accepted blocks, we varied three operations independently. For each selected operation we fed one row at a time through the pinned runtime's single-token implementation. Everything else still ran as a block. The operations cover the five fused attention input projections (QKV), attention output and both expert projections. Each variant starts with a fresh clone of the serial prompt state.
+
+| Single-row operations | Width 4 changed KV values | Width 6 changed KV values |
+| --- | ---: | ---: |
+| None | 296,583 | 448,916 |
+| QKV | 320,188 | 478,035 |
+| Output | 295,579 | 445,394 |
+| Experts | 321,371 | 445,860 |
+| QKV and output | 295,153 | 472,846 |
+| QKV and experts | 297,285 | 477,065 |
+| Output and experts | 273,613 | 443,821 |
+| All three | **0** | **95,783** |
+
+At width four, using all three single-row paths matched every recorded hidden value, active KV value and convolution value. The vocabulary projection still ran in a batch. Its raw logits differed in 764,189 of 800,232 values, with a maximum absolute difference of 0.01490. At width six, all three controls together left 401,593 unequal convolution values. The first unequal hidden snapshot was tap 19. Taps at loop restarts show the reset input to the next pass, so the first unequal tap need not be the first changed operation.
+
+All [16 variants](../evidence/m5/projections.json) picked the same greedy tokens in these first blocks. The two unmodified runs reproduced the cache differences measured independently during the original replay. These controls isolate numerical behavior on two blocks. They are slow diagnostic substitutions and give no speed estimate.
+
 ## Can expert overlap explain the cost of a round?
 
 **Yes, within this response.** On the linear 4 trace, every round verified the same number of positions. Even so, adding the number of distinct experts visited cut mean absolute timing error from 3.65 ms to 0.88 ms. These are explanatory measurements. A scheduler would need a low-cost prediction of routing before verification.
