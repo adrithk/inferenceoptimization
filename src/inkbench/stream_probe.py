@@ -33,7 +33,7 @@ INVARIANT = (
 ALL_INVARIANT = (
     "invariant_dense",
     "invariant_experts",
-    "invariant_router",
+    "router",
     "messages",
     "invariant_head",
     "attention",
@@ -238,7 +238,12 @@ def run(source, target):
 
 
 def suite_run(
-    target, tokens=256, modes=("linear4", "upstream"), drafter="default", chunk=32
+    target,
+    tokens=256,
+    modes=("linear4", "upstream"),
+    drafter="default",
+    chunk=32,
+    sets=None,
 ):
     """Repeat the three parity streams on each development prompt at native length.
 
@@ -299,7 +304,7 @@ def suite_run(
             for mode in modes:
                 native = engine.run(text, mode, 0, tokens)
                 row = dict(mode=mode, max_tokens=tokens, ids=native["ids"])
-                for families in (
+                for families in sets or (
                     (),
                     FULL,
                     (*FULL, "attention"),

@@ -305,9 +305,19 @@ def head_rows(head, x2):
     if not head._fast:
         raise ValueError("expected the fast packed head")
     T = int(x2.shape[0])
-    x_rot = rht_in_2304_fast(
-        x2, head.stage.signs_in, n_signs=head.nb, T=T, out_dtype=mx.float16
-    )
+    # The rotation switches kernels once n_signs * T reaches 64. Stay below it.
+    step = max(1, 63 // head.nb)
+    parts = [
+        rht_in_2304_fast(
+            mx.contiguous(x2[i : i + step]),
+            head.stage.signs_in,
+            n_signs=head.nb,
+            T=min(step, T - i),
+            out_dtype=mx.float16,
+        ).reshape(head.nb, -1, 2304)
+        for i in range(0, T, step)
+    ]
+    x_rot = mx.concatenate(parts, axis=1).reshape(-1, 2304)
     return dense_rows(head.stage, x_rot, T)
 
 

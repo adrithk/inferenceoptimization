@@ -189,7 +189,8 @@ def row_control(mx, model, families, *, router_pairs=None, message_pairs=None):
         # evaluated one row at a time on the very same activations.
         def substitute(logits, *a, **kw):
             if "invariant_router" in families:
-                # Batched matrix-vector products: each row keeps its own M=1 product.
+                # Batched matrix-vector products. Not row-invariant in MLX 0.32.5:
+                # they differ from one-row products. Kept to document the failure.
                 counts["invariant_router"] += 1
                 serial = (h[:, None, :] @ layer.router_w_f16.T).reshape(t, -1)
             else:

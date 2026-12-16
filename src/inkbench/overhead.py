@@ -30,7 +30,6 @@ CONDITIONS = (
     *((f,) for f in FAMILIES),
     ("invariant_experts",),
     ("invariant_dense",),
-    ("invariant_router",),
     ("invariant_head",),
     FULL,
     FAMILIES,
