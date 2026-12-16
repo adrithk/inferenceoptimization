@@ -154,3 +154,20 @@ We joined the independent routing and GPU traces only after checking the device 
 The [analysis](../src/inkbench/round_cost.py) holds out one of five contiguous time blocks, fits least squares on the other four and repeats. Each model has an intercept per verification kind and width and a shared linear context term. Each added predictor is tested separately. All models use the same rounds. Seven upstream rounds had a shape absent from the corresponding training fold and are excluded from all four scores. Scores pool absolute errors over the remaining individual rounds. [Per-fold errors](../evidence/m5/round-costs.json) show the distinct count helped across every fold.
 
 Only 18 of 129 upstream rounds used more than four assignments to any one expert in a visit. Counting work units in place of distinct experts helped in three of five folds and reduced pooled error by only 0.018 ms. The difference is too small to favor a more complicated predictor on this evidence. These are instrumented samples with machine warnings, all from one prompt. They cannot establish a speedup or predict accuracy on a new prompt.
+
+### Does it transfer to other prompts?
+
+**Counting four-route work units reduced mean absolute timing error by 29.5% for linear 4 and 24.0% for upstream on different prompts.** These percentages describe prediction error. No decoding policy was changed.
+
+We [fixed the scoring procedure](https://github.com/adrithk/inferenceoptimization/commit/de344b6) before collecting new data. The fitted coefficients used only the 256-token terminal replay. The transfer test ran the 128-token code, reasoning and prose cases, reconstructing the timing and routing data independently. All six mode and prompt combinations reproduced both earlier AC screen hashes. The join also verified width, branching flag, context offset and number of committed tokens in each round.
+
+| Test case | Linear 4 · shape and context | Linear 4 · add units | Upstream · shape and context | Upstream · add units |
+| --- | ---: | ---: | ---: | ---: |
+| Code | 5.35 | 2.49 | 3.73 | 2.10 |
+| Reasoning | 6.14 | 5.79 | 4.48 | 3.36 |
+| Prose | 9.85 | 6.97 | 6.34 | 5.36 |
+| **Pooled error, ms** | **7.38** | **5.20** | **5.09** | **3.87** |
+
+The [observations](../evidence/m5/transfer.jsonl) cover 305 rounds. All 159 linear 4 rounds and 141 of 146 upstream rounds were scored. Five suffix-copy rounds had no matching training shape. No slow round was removed for latency. The baseline and extended models used identical subsets. [Full scores](../evidence/m5/transfer.json) include the alternative predictors. Upstream's distinct-expert count alone gave 4.24 ms error compared with 3.87 ms for work units. With width four the two counts coincide.
+
+The training replay was on battery. The transfer runs used AC power and reported fair thermals. All three upstream timing runs flagged system pageouts. There are only three development prompts. Larger absolute errors show the danger of assuming a timing table learned on one response will predict another. The results justify testing a cheap estimate of expert work before scheduling. Counting the actual routes after execution cannot save the time already spent.

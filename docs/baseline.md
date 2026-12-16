@@ -124,3 +124,9 @@ scripts/timeline.sh
 ```
 
 The timing pass records the widths and tree flags via Python array dimensions without forcing tensor values to the CPU. The routing pass reads the actual expert assignments. Check that calls, contexts, yield sizes, hashes and shapes agree. Scoring also checks both earlier AC screen repetitions for the matching output hash. The primary metric is mean absolute error in milliseconds, pooled over all rounds whose kind and width occur in the training trace. Report the number of unseen shapes excluded, plus errors for each prompt. Do not adjust for thermal state, fit a new intercept to each prompt or drop slow rounds. A transfer result tests an explanation of measured latency using routing known after the fact. Building a scheduling policy requires a separate test with information available before the verification.
+
+Recalculate the [transfer scores](results.md#does-it-transfer-to-other-prompts) from the published counts and latencies without loading the model.
+
+```sh
+./inkling transfer --input evidence/m5/transfer.jsonl
+```

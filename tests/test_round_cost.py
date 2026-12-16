@@ -136,3 +136,20 @@ class RoundCosts(unittest.TestCase):
         trace["shapes"] = [(3, False)]
         with self.assertRaisesRegex(ValueError, "width"):
             list(align(route, trace))
+
+    def test_transfer_artifact(self):
+        from inkbench.transfer import report as transfer_report
+
+        root = ROOT / "evidence/m5"
+        actual = transfer_report(root / "transfer.jsonl")
+        published = json.loads((root / "transfer.json").read_text())
+        self.assertEqual(actual["sha256"], published["sha256"])
+        self.assertEqual(actual["training_sha256"], published["training_sha256"])
+        for mode, count in (("linear4", 159), ("upstream", 141)):
+            summary = actual["modes"][mode]
+            self.assertEqual(summary["overall"]["scored"], count)
+            self.assertEqual(
+                set(summary["by_prompt"]), {"code-0", "reasoning-0", "prose-0"}
+            )
+            for key, value in published["modes"][mode]["overall"]["mae_ms"].items():
+                self.assertAlmostEqual(summary["overall"]["mae_ms"][key], value)

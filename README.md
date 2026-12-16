@@ -16,6 +16,8 @@ Inkling routes each token to eight experts per layer and visits 24 physical laye
 
 The second question is hardware-specific. The [grouped expert kernel](https://github.com/ShinMegamiBoson/lookatmyquant/blob/baf698cb094bc18e941d5726ae1f46e3ac9b898c/runtime_mlx/inkling/fast_kernels.py#L3471-L3503) processes up to four assignments to one expert together. The fifth assignment creates another work unit. Does counting these units predict verification costs better than counting distinct experts?
 
+In the [cross-prompt timing test](docs/results.md#does-it-transfer-to-other-prompts), adding work units to a model of round duration cut prediction error by **29.5% for linear 4 and 24.0% for upstream** across 300 scored rounds. These counts come from completed verification. Using them in a live scheduler will require an estimate available earlier.
+
 ## Get started
 
 Use Apple Silicon macOS, Python 3.12, Git and [uv](https://docs.astral.sh/uv/). Metal access is required for inference. Run from the repository root. Setup fetches a pinned runtime and approximately 9.2 GB of public model files, including two drafters. It verifies their hashes and omits vision weights.

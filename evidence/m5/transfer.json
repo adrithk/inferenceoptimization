@@ -1,0 +1,94 @@
+{
+  "sha256": "cfe58a60cae81114b5cadd6bee91cb0b0dd52b17568b4318e22ec75cd5337ab3",
+  "training_sha256": "d84bbdbd3a60ddacd79ed2e45f4b3d51dfcf4264088d0e384c480a36042995d3",
+  "modes": {
+    "linear4": {
+      "overall": {
+        "rounds": 159,
+        "scored": 159,
+        "mae_ms": {
+          "shape_context": 7.382619389347123,
+          "unique": 5.204878737213863,
+          "units": 5.204878737213863,
+          "expert_bytes": 5.920225912619518
+        }
+      },
+      "by_prompt": {
+        "code-0": {
+          "rounds": 51,
+          "scored": 51,
+          "mae_ms": {
+            "shape_context": 5.353018484602782,
+            "unique": 2.4854380767587934,
+            "units": 2.4854380767587934,
+            "expert_bytes": 4.114410060127308
+          }
+        },
+        "reasoning-0": {
+          "rounds": 44,
+          "scored": 44,
+          "mae_ms": {
+            "shape_context": 6.143526115597129,
+            "unique": 5.793814042923168,
+            "units": 5.793814042923168,
+            "expert_bytes": 5.220376874954907
+          }
+        },
+        "prose-0": {
+          "rounds": 64,
+          "scored": 64,
+          "mae_ms": {
+            "shape_context": 9.85183423601839,
+            "unique": 6.96703999083885,
+            "units": 6.96703999083885,
+            "expert_bytes": 7.840381633468667
+          }
+        }
+      }
+    },
+    "upstream": {
+      "overall": {
+        "rounds": 146,
+        "scored": 141,
+        "mae_ms": {
+          "shape_context": 5.093309903234377,
+          "unique": 4.244595614658499,
+          "units": 3.872778733966912,
+          "expert_bytes": 4.346983649901411
+        }
+      },
+      "by_prompt": {
+        "code-0": {
+          "rounds": 47,
+          "scored": 46,
+          "mae_ms": {
+            "shape_context": 3.7289946822735276,
+            "unique": 2.330632090442143,
+            "units": 2.0985437524290664,
+            "expert_bytes": 3.328367300157483
+          }
+        },
+        "reasoning-0": {
+          "rounds": 33,
+          "scored": 30,
+          "mae_ms": {
+            "shape_context": 4.484975266997238,
+            "unique": 4.534099001821043,
+            "units": 3.360454920231696,
+            "expert_bytes": 2.398297695199657
+          }
+        },
+        "prose-0": {
+          "rounds": 66,
+          "scored": 65,
+          "mae_ms": {
+            "shape_context": 6.339595122485351,
+            "unique": 5.4654759300289,
+            "units": 5.364848327240716,
+            "expert_bytes": 5.967244122659463
+          }
+        }
+      }
+    }
+  }
+}
