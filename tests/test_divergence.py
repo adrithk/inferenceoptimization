@@ -176,3 +176,59 @@ class ProjectionTests(unittest.TestCase):
             else:
                 self.assertEqual(full["first_changed_tap"], 19)
                 self.assertGreater(full["states"]["kv"]["changed"], 0)
+
+    def test_router_messages_and_head(self):
+        import json
+        from inkbench import ROOT
+        from inkbench.projection_probe import router_deltas
+
+        source = ROOT / "evidence/m5/projections.json"
+        passes = json.loads(source.read_text())["passes"]
+        for trial in passes:
+            prefix = "qkv+out+experts"
+            checks = trial["controls"]
+            control = checks[prefix + "+router+messages+head"]
+            self.assertEqual(
+                control["visits"],
+                {
+                    name: 1 if name == "head" else 48
+                    for name in (*prefix.split("+"), "router", "messages", "head")
+                },
+            )
+            for d in (
+                control["hidden"],
+                control["raw_logits"],
+                *control["states"].values(),
+            ):
+                self.assertEqual(d["changed"], 0)
+                self.assertEqual(d["max_abs"], 0)
+            for item in checks.values():
+                self.assertTrue(item["greedy_matches"])
+            head = checks[prefix + "+head"]
+            self.assertEqual(head["states"], trial["variants"][prefix]["states"])
+            self.assertEqual(
+                checks[prefix + "+router"]["states"],
+                checks[prefix + "+router+head"]["states"],
+            )
+            diffs = control["router_changed_rows"]
+            self.assertFalse(any(x["expert_ids"]["changed"] for x in diffs))
+            if trial["width"] == 4:
+                self.assertEqual(head["raw_logits"]["changed"], 0)
+            else:
+                self.assertEqual(
+                    checks[prefix + "+router+head"]["first_changed_tap"], 39
+                )
+                self.assertEqual(
+                    checks[prefix + "+messages+head"]["first_changed_tap"], 19
+                )
+                self.assertEqual(
+                    [
+                        (d["visit"], d["row"], d["weights"]["changed"])
+                        for d in diffs
+                        if d["weights"]["changed"]
+                    ],
+                    [(17, 4, 8)],
+                )
+                self.assertEqual(control["message_changes"][-1]["visit"], 38)
+        with self.assertRaisesRegex(ValueError, "incomplete"):
+            router_deltas([], 6)

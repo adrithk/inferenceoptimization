@@ -24,7 +24,7 @@ def variants():
 
 
 @contextmanager
-def row_control(mx, model, families):
+def row_control(mx, model, families, *, router_pairs=None, message_pairs=None):
     """Recompute selected verification operations with upstream single-token calls."""
     from runtime_mlx.inkling import model as m
 
@@ -38,6 +38,67 @@ def row_control(mx, model, families):
     plain = m.DenseStage.matmul_rotated_f16
     sg = m.DenseStage.matmul_rotated_sg8_f16
     expert = m.PackedMoE._project_fast
+    ordered = m.PackedLMHead._ordered_logits
+    moe = m.PackedMoE.forward_fast_fused_prerot
+    plan = m.sigmoid_top8_norm_and_plan_fast
+
+    def gate(fn):
+        def tokenwise(h, messages, *weights):
+            t = h.shape[-2]
+            if t == 1:
+                return fn(h, messages, *weights)
+            counts["messages"] += 1
+            out = mx.concatenate(
+                [
+                    fn(
+                        mx.contiguous(h[..., i : i + 1, :]),
+                        mx.contiguous(messages[..., i : i + 1, :]),
+                        *weights,
+                    )
+                    for i in range(t)
+                ],
+                axis=-2,
+            )
+            if message_pairs is not None:
+                message_pairs.append(
+                    (
+                        fn(h, messages, *weights).astype(mx.float32),
+                        out.astype(mx.float32),
+                    )
+                )
+            return out
+
+        return tokenwise
+
+    def routed(layer, h, *args, **kwargs):
+        t = h.shape[0]
+        if t == 1:
+            return moe(layer, h, *args, **kwargs)
+
+        # Keep the original top-eight and planner kernels. Feed them a projection
+        # evaluated one row at a time on the very same activations.
+        def substitute(logits, *a, **kw):
+            counts["router"] += 1
+            serial = mx.concatenate(
+                [mx.contiguous(h[i : i + 1]) @ layer.router_w_f16.T for i in range(t)]
+            )
+            out = plan(serial, *a, **kw)
+            if router_pairs is not None:
+                native = plan(logits, *a, **kw)
+                router_pairs.append(((logits, *native[:2]), (serial, *out[:2])))
+            return out
+
+        with patch.object(m, "sigmoid_top8_norm_and_plan_fast", substitute):
+            return moe(layer, h, *args, **kwargs)
+
+    def head(layer, x):
+        if layer is not model.lm_head or x.shape[0] == 1:
+            return ordered(layer, x)
+        counts["head"] += 1
+        return mx.concatenate(
+            [ordered(layer, mx.contiguous(x[i : i + 1])) for i in range(x.shape[0])],
+            axis=0,
+        )
 
     def rows(stage, x, n):
         counts[selected[stage]] += 1
@@ -70,6 +131,18 @@ def row_control(mx, model, families):
         dynamic=False,
         evolved_plan=None,
     ):
+        if eids.size == 8:
+            return expert(
+                layer,
+                raw,
+                rotated,
+                eids,
+                sorted_cache,
+                gu_plan,
+                dn_plan,
+                dynamic,
+                evolved_plan,
+            )
         if dynamic or eids.size % 8 or eids.size > 64:
             raise ValueError("expected a fixed top-eight linear block")
         counts["experts"] += 1
@@ -90,6 +163,13 @@ def row_control(mx, model, families):
         return mx.concatenate(parts, axis=0)
 
     with ExitStack() as stack:
+        if "messages" in families:
+            for name in (
+                "_msg_3x_shared_h_compiled",
+                "_msg_3x_split_h_compiled",
+                "_msg_1x_compiled",
+            ):
+                stack.enter_context(patch.object(m, name, gate(getattr(m, name))))
         if selected:
             stack.enter_context(patch.object(m.DenseStage, "matmul_rotated_f16", dense))
             stack.enter_context(
@@ -97,7 +177,32 @@ def row_control(mx, model, families):
             )
         if "experts" in families:
             stack.enter_context(patch.object(m.PackedMoE, "_project_fast", experts))
+        if "head" in families:
+            stack.enter_context(patch.object(m.PackedLMHead, "_ordered_logits", head))
+        if "router" in families:
+            stack.enter_context(
+                patch.object(m.PackedMoE, "forward_fast_fused_prerot", routed)
+            )
         yield counts
+
+
+def router_deltas(pairs, n):
+    """Report only changed rows, with zero-based indices in execution order."""
+    result = []
+    if len(pairs) != 48:
+        raise ValueError("incomplete router capture")
+    for visit, pair in enumerate(pairs):
+        blocks = [[np.asarray(x).reshape(n, -1) for x in side] for side in pair]
+        for row in range(n):
+            changes = {
+                key: delta(a[row], b[row])
+                for key, a, b in zip(
+                    ("scores", "expert_ids", "weights"), *blocks, strict=True
+                )
+            }
+            if any(d["changed"] for d in changes.values()):
+                result.append(dict(visit=visit, row=row, **changes))
+    return result
 
 
 def probe(engine, model, base, ids, expected):
@@ -120,16 +225,32 @@ def probe(engine, model, base, ids, expected):
     if indices[serial_scores.argmax(axis=1)].tolist() != expected:
         raise RuntimeError("ordered serial replay changed a decision")
     results = {}
-    for names in variants():
+    groups = variants()
+    extra = [
+        (*groups[-1], *v)
+        for v in (
+            ("head",),
+            ("router",),
+            ("router", "head"),
+            ("messages", "head"),
+            ("router", "messages", "head"),
+        )
+    ]
+    for names in [*groups, *extra]:
         cache = base.clone()
         cache.begin_spec_verify()
-        with row_control(mx, model, names) as calls:
+        router_pairs = [] if names == extra[-1] else None
+        message_pairs = [] if names == extra[-1] else None
+        with row_control(
+            mx, model, names, router_pairs=router_pairs, message_pairs=message_pairs
+        ) as calls:
             logits, cache, taps = model.forward_all_ordered_logits(
                 mx.array(ids, dtype=mx.int32), cache=cache, tap_visits=visits
             )
             mx.eval(logits, taps)
-        if calls != Counter({name: 48 for name in names}):
-            raise RuntimeError(f"expected 48 visits of {names}, observed {calls}")
+        expected_calls = Counter({name: 1 if name == "head" else 48 for name in names})
+        if calls != expected_calls:
+            raise RuntimeError(f"expected {expected_calls}, observed {calls}")
         cache.commit_spec_verify(n, n)
         current = np.asarray(taps)
         if current.shape != serial_h.shape:
@@ -146,7 +267,27 @@ def probe(engine, model, base, ids, expected):
             "hidden": delta(current, serial_h),
             "greedy_matches": indices[actual.argmax(axis=1)].tolist() == expected,
         }
-    return results
+        if router_pairs is not None:
+            results["+".join(names)]["router_changed_rows"] = router_deltas(
+                router_pairs, n
+            )
+            changes = []
+            for index, (a, b) in enumerate(message_pairs):
+                diff = delta(a, b)
+                if diff["changed"]:
+                    changes.append(
+                        dict(
+                            visit=18 + index // 2,
+                            gate="mlp" if index % 2 else "qkv",
+                            **diff,
+                        )
+                    )
+            results["+".join(names)]["message_changes"] = changes
+    factorial = {"+".join(names) or "native" for names in groups}
+    return (
+        {k: v for k, v in results.items() if k in factorial},
+        {k: v for k, v in results.items() if k not in factorial},
+    )
 
 
 def run(source, target):
@@ -185,13 +326,19 @@ def run(source, target):
     for n, mode in sorted(selected.items()):
         if host.thermal() in ("serious", "critical"):
             raise RuntimeError("thermal stop")
-        results = probe(engine, model, base, ref[:n], ref[1 : n + 1])
-        passes.append({"mode": mode, "width": n, "variants": results})
+        results, controls = probe(engine, model, base, ref[:n], ref[1 : n + 1])
+        passes.append(
+            {"mode": mode, "width": n, "variants": results, "controls": controls}
+        )
         print(
             mode,
             {
-                k: (v["first_changed_tap"], v["states"]["kv"]["changed"])
-                for k, v in results.items()
+                k: (
+                    v["first_changed_tap"],
+                    v["states"]["kv"]["changed"],
+                    v["raw_logits"]["changed"],
+                )
+                for k, v in {**results, **controls}.items()
             },
             flush=True,
         )

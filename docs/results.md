@@ -174,6 +174,21 @@ At width four, using all three single-row paths matched every recorded hidden va
 
 All [16 variants](../evidence/m5/projections.json) picked the same greedy tokens in these first blocks. The two unmodified runs reproduced the cache differences measured independently during the original replay. These controls isolate numerical behavior on two blocks. They are slow diagnostic substitutions and give no speed estimate.
 
+### Can the block reproduce every serial score?
+
+**Yes for these two blocks.** With the three projection controls above, we separately changed the vocabulary head, router matrix product and message gates between passes to their one-row shapes. The fully controlled blocks had zero differences across **2,000,580 raw vocabulary scores**, all 49 hidden snapshots and both types of active state. This is numerical equality on the observed arrays, counting either sign of zero as equal.
+
+| Additional single-row operations | Width 4 unequal scores | Width 6 unequal scores | Width 6 first unequal hidden tap |
+| --- | ---: | ---: | ---: |
+| Head | 0 | 399,946 | 19 |
+| Head and router | 0 | 399,943 | 39 |
+| Head and message gates | 0 | 399,943 | 19 |
+| Head, router and message gates | **0** | **0** | None |
+
+The [full control](../evidence/m5/projections.json) compares native and single-row projections on the same incoming activations. At width six, three of the router's scores changed. At zero-based visit 17, a difference of 0.000061 in one score for row 4 left the selected experts unchanged but changed **all eight mixture weights**. Later, 573 values differed in the feed-forward message gate at visit 38. Treating equal expert IDs as equal expert contributions would have missed the first effect. At width four, a router score also differed but none of the mixture weights changed.
+
+Each block begins at a clean prompt boundary. A full stream reuses the cache across repeated partial acceptances, changes attention algorithms at longer contexts and can branch. These block-level matches do not by themselves establish stream parity.
+
 ## Can expert overlap explain the cost of a round?
 
 **Yes, within this response.** On the linear 4 trace, every round verified the same number of positions. Even so, adding the number of distinct experts visited cut mean absolute timing error from 3.65 ms to 0.88 ms. These are explanatory measurements. A scheduler would need a low-cost prediction of routing before verification.

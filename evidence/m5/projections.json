@@ -686,6 +686,467 @@
           },
           "greedy_matches": true
         }
+      },
+      "controls": {
+        "qkv+out+experts+head": {
+          "visits": {
+            "qkv": 48,
+            "out": 48,
+            "experts": 48,
+            "head": 1
+          },
+          "first_changed_tap": null,
+          "different_values_by_tap": [
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0
+          ],
+          "states": {
+            "kv": {
+              "elements": 2260992,
+              "changed": 0,
+              "max_abs": 0.0,
+              "first_changed_visit": null
+            },
+            "conv": {
+              "elements": 958464,
+              "changed": 0,
+              "max_abs": 0.0,
+              "first_changed_visit": null
+            }
+          },
+          "raw_logits": {
+            "elements": 800232,
+            "changed": 0,
+            "max_abs": 0.0
+          },
+          "hidden": {
+            "elements": 451584,
+            "changed": 0,
+            "max_abs": 0.0
+          },
+          "greedy_matches": true
+        },
+        "qkv+out+experts+router": {
+          "visits": {
+            "qkv": 48,
+            "out": 48,
+            "router": 48,
+            "experts": 48
+          },
+          "first_changed_tap": null,
+          "different_values_by_tap": [
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0
+          ],
+          "states": {
+            "kv": {
+              "elements": 2260992,
+              "changed": 0,
+              "max_abs": 0.0,
+              "first_changed_visit": null
+            },
+            "conv": {
+              "elements": 958464,
+              "changed": 0,
+              "max_abs": 0.0,
+              "first_changed_visit": null
+            }
+          },
+          "raw_logits": {
+            "elements": 800232,
+            "changed": 764189,
+            "max_abs": 0.01490020751953125
+          },
+          "hidden": {
+            "elements": 451584,
+            "changed": 0,
+            "max_abs": 0.0
+          },
+          "greedy_matches": true
+        },
+        "qkv+out+experts+router+head": {
+          "visits": {
+            "qkv": 48,
+            "out": 48,
+            "router": 48,
+            "experts": 48,
+            "head": 1
+          },
+          "first_changed_tap": null,
+          "different_values_by_tap": [
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0
+          ],
+          "states": {
+            "kv": {
+              "elements": 2260992,
+              "changed": 0,
+              "max_abs": 0.0,
+              "first_changed_visit": null
+            },
+            "conv": {
+              "elements": 958464,
+              "changed": 0,
+              "max_abs": 0.0,
+              "first_changed_visit": null
+            }
+          },
+          "raw_logits": {
+            "elements": 800232,
+            "changed": 0,
+            "max_abs": 0.0
+          },
+          "hidden": {
+            "elements": 451584,
+            "changed": 0,
+            "max_abs": 0.0
+          },
+          "greedy_matches": true
+        },
+        "qkv+out+experts+messages+head": {
+          "visits": {
+            "qkv": 48,
+            "out": 48,
+            "experts": 48,
+            "messages": 48,
+            "head": 1
+          },
+          "first_changed_tap": null,
+          "different_values_by_tap": [
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0
+          ],
+          "states": {
+            "kv": {
+              "elements": 2260992,
+              "changed": 0,
+              "max_abs": 0.0,
+              "first_changed_visit": null
+            },
+            "conv": {
+              "elements": 958464,
+              "changed": 0,
+              "max_abs": 0.0,
+              "first_changed_visit": null
+            }
+          },
+          "raw_logits": {
+            "elements": 800232,
+            "changed": 0,
+            "max_abs": 0.0
+          },
+          "hidden": {
+            "elements": 451584,
+            "changed": 0,
+            "max_abs": 0.0
+          },
+          "greedy_matches": true
+        },
+        "qkv+out+experts+router+messages+head": {
+          "visits": {
+            "qkv": 48,
+            "out": 48,
+            "router": 48,
+            "experts": 48,
+            "messages": 48,
+            "head": 1
+          },
+          "first_changed_tap": null,
+          "different_values_by_tap": [
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0
+          ],
+          "states": {
+            "kv": {
+              "elements": 2260992,
+              "changed": 0,
+              "max_abs": 0.0,
+              "first_changed_visit": null
+            },
+            "conv": {
+              "elements": 958464,
+              "changed": 0,
+              "max_abs": 0.0,
+              "first_changed_visit": null
+            }
+          },
+          "raw_logits": {
+            "elements": 800232,
+            "changed": 0,
+            "max_abs": 0.0
+          },
+          "hidden": {
+            "elements": 451584,
+            "changed": 0,
+            "max_abs": 0.0
+          },
+          "greedy_matches": true,
+          "router_changed_rows": [
+            {
+              "visit": 22,
+              "row": 2,
+              "scores": {
+                "elements": 128,
+                "changed": 1,
+                "max_abs": 0.001953125
+              },
+              "expert_ids": {
+                "elements": 8,
+                "changed": 0,
+                "max_abs": 0.0
+              },
+              "weights": {
+                "elements": 8,
+                "changed": 0,
+                "max_abs": 0.0
+              }
+            }
+          ],
+          "message_changes": [
+            {
+              "visit": 34,
+              "gate": "qkv",
+              "elements": 55296,
+              "changed": 1,
+              "max_abs": 1.1920928955078125e-07
+            }
+          ]
+        }
       }
     },
     {
@@ -1350,6 +1811,512 @@
             "max_abs": 0.06163215637207031
           },
           "greedy_matches": true
+        }
+      },
+      "controls": {
+        "qkv+out+experts+head": {
+          "visits": {
+            "qkv": 48,
+            "out": 48,
+            "experts": 48,
+            "head": 1
+          },
+          "first_changed_tap": 19,
+          "different_values_by_tap": [
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            4608,
+            4608,
+            4608,
+            4608,
+            4608,
+            4608,
+            4607,
+            4608,
+            4608,
+            4608,
+            4607,
+            0,
+            4608,
+            4608,
+            4608,
+            4608,
+            4608,
+            4608,
+            4608,
+            4608,
+            4608,
+            4608,
+            4608,
+            4608,
+            4607,
+            4608,
+            4608,
+            4608,
+            4608,
+            4608
+          ],
+          "states": {
+            "kv": {
+              "elements": 2457600,
+              "changed": 95783,
+              "max_abs": 0.0390625,
+              "first_changed_visit": 18
+            },
+            "conv": {
+              "elements": 958464,
+              "changed": 401593,
+              "max_abs": 0.042999267578125,
+              "first_changed_visit": 17
+            }
+          },
+          "raw_logits": {
+            "elements": 1200348,
+            "changed": 399946,
+            "max_abs": 0.0343017578125
+          },
+          "hidden": {
+            "elements": 677376,
+            "changed": 133629,
+            "max_abs": 0.06163215637207031
+          },
+          "greedy_matches": true
+        },
+        "qkv+out+experts+router": {
+          "visits": {
+            "qkv": 48,
+            "out": 48,
+            "router": 48,
+            "experts": 48
+          },
+          "first_changed_tap": 39,
+          "different_values_by_tap": [
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            4607,
+            4608,
+            4607,
+            4608,
+            4608,
+            4608,
+            4608,
+            4608,
+            4608,
+            4608
+          ],
+          "states": {
+            "kv": {
+              "elements": 2457600,
+              "changed": 24118,
+              "max_abs": 0.015625,
+              "first_changed_visit": 18
+            },
+            "conv": {
+              "elements": 958464,
+              "changed": 122087,
+              "max_abs": 0.02326524257659912,
+              "first_changed_visit": 18
+            }
+          },
+          "raw_logits": {
+            "elements": 1200348,
+            "changed": 1164229,
+            "max_abs": 0.020397186279296875
+          },
+          "hidden": {
+            "elements": 677376,
+            "changed": 46078,
+            "max_abs": 0.040218353271484375
+          },
+          "greedy_matches": true
+        },
+        "qkv+out+experts+router+head": {
+          "visits": {
+            "qkv": 48,
+            "out": 48,
+            "router": 48,
+            "experts": 48,
+            "head": 1
+          },
+          "first_changed_tap": 39,
+          "different_values_by_tap": [
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            4607,
+            4608,
+            4607,
+            4608,
+            4608,
+            4608,
+            4608,
+            4608,
+            4608,
+            4608
+          ],
+          "states": {
+            "kv": {
+              "elements": 2457600,
+              "changed": 24118,
+              "max_abs": 0.015625,
+              "first_changed_visit": 18
+            },
+            "conv": {
+              "elements": 958464,
+              "changed": 122087,
+              "max_abs": 0.02326524257659912,
+              "first_changed_visit": 18
+            }
+          },
+          "raw_logits": {
+            "elements": 1200348,
+            "changed": 399943,
+            "max_abs": 0.025276243686676025
+          },
+          "hidden": {
+            "elements": 677376,
+            "changed": 46078,
+            "max_abs": 0.040218353271484375
+          },
+          "greedy_matches": true
+        },
+        "qkv+out+experts+messages+head": {
+          "visits": {
+            "qkv": 48,
+            "out": 48,
+            "experts": 48,
+            "messages": 48,
+            "head": 1
+          },
+          "first_changed_tap": 19,
+          "different_values_by_tap": [
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            4608,
+            4608,
+            4608,
+            4608,
+            4608,
+            4608,
+            4607,
+            4608,
+            4608,
+            4608,
+            4607,
+            0,
+            4608,
+            4608,
+            4608,
+            4608,
+            4608,
+            4608,
+            4607,
+            4608,
+            4608,
+            4608,
+            4608,
+            4608,
+            4608,
+            4608,
+            4607,
+            4608,
+            4608,
+            4608
+          ],
+          "states": {
+            "kv": {
+              "elements": 2457600,
+              "changed": 96016,
+              "max_abs": 0.0390625,
+              "first_changed_visit": 18
+            },
+            "conv": {
+              "elements": 958464,
+              "changed": 401604,
+              "max_abs": 0.042999267578125,
+              "first_changed_visit": 17
+            }
+          },
+          "raw_logits": {
+            "elements": 1200348,
+            "changed": 399943,
+            "max_abs": 0.0343017578125
+          },
+          "hidden": {
+            "elements": 677376,
+            "changed": 133628,
+            "max_abs": 0.052959442138671875
+          },
+          "greedy_matches": true
+        },
+        "qkv+out+experts+router+messages+head": {
+          "visits": {
+            "qkv": 48,
+            "out": 48,
+            "router": 48,
+            "experts": 48,
+            "messages": 48,
+            "head": 1
+          },
+          "first_changed_tap": null,
+          "different_values_by_tap": [
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0
+          ],
+          "states": {
+            "kv": {
+              "elements": 2457600,
+              "changed": 0,
+              "max_abs": 0.0,
+              "first_changed_visit": null
+            },
+            "conv": {
+              "elements": 958464,
+              "changed": 0,
+              "max_abs": 0.0,
+              "first_changed_visit": null
+            }
+          },
+          "raw_logits": {
+            "elements": 1200348,
+            "changed": 0,
+            "max_abs": 0.0
+          },
+          "hidden": {
+            "elements": 677376,
+            "changed": 0,
+            "max_abs": 0.0
+          },
+          "greedy_matches": true,
+          "router_changed_rows": [
+            {
+              "visit": 14,
+              "row": 5,
+              "scores": {
+                "elements": 128,
+                "changed": 1,
+                "max_abs": 0.001953125
+              },
+              "expert_ids": {
+                "elements": 8,
+                "changed": 0,
+                "max_abs": 0.0
+              },
+              "weights": {
+                "elements": 8,
+                "changed": 0,
+                "max_abs": 0.0
+              }
+            },
+            {
+              "visit": 17,
+              "row": 4,
+              "scores": {
+                "elements": 128,
+                "changed": 1,
+                "max_abs": 6.103515625e-05
+              },
+              "expert_ids": {
+                "elements": 8,
+                "changed": 0,
+                "max_abs": 0.0
+              },
+              "weights": {
+                "elements": 8,
+                "changed": 8,
+                "max_abs": 2.4378299713134766e-05
+              }
+            },
+            {
+              "visit": 31,
+              "row": 4,
+              "scores": {
+                "elements": 128,
+                "changed": 1,
+                "max_abs": 0.001953125
+              },
+              "expert_ids": {
+                "elements": 8,
+                "changed": 0,
+                "max_abs": 0.0
+              },
+              "weights": {
+                "elements": 8,
+                "changed": 0,
+                "max_abs": 0.0
+              }
+            }
+          ],
+          "message_changes": [
+            {
+              "visit": 34,
+              "gate": "qkv",
+              "elements": 82944,
+              "changed": 1,
+              "max_abs": 1.1920928955078125e-07
+            },
+            {
+              "visit": 38,
+              "gate": "mlp",
+              "elements": 27648,
+              "changed": 573,
+              "max_abs": 0.015625
+            }
+          ]
         }
       }
     }

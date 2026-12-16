@@ -150,6 +150,8 @@ Each process verifies the final buffer contents. Each trial times eight synchron
 
 Use the original local routing capture with token IDs. The probe selects fully accepted first linear blocks with matching tokens and one example per width from two through eight. Starting from the same serial prompt cache it runs all eight combinations of native and single-row projections. Every selected operation must be intercepted at all 48 visits. The probe compares active state, 49 hidden snapshots, raw vocabulary logits and greedy decisions against one-token replay. All temporary substitutions are confined to the diagnostic command. The [measured controls](results.md#which-projections-contribute-to-the-difference) include no performance claims.
 
+Five extra block controls test the output vocabulary head, the expert router and the message gates between passes. The router control changes the matrix product before expert selection, keeping the native top-eight kernel and planner. The message control uses two single-row gate operations on each of the 24 repeated visits. The full control records both native and single-row router and gate outputs on identical input activations. It saves counts for changed rows and operations only. The call counters count one intercepted block per operation, irrespective of how many rows it contains.
+
 ## Measure serial repeatability on AC
 
 ```sh
