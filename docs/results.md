@@ -101,6 +101,8 @@ The [byte model](../src/inkbench/diagnostics.py) adds packed expert weights per 
 
 The bandwidth column divides an earlier MLX 0.32.4 copy measurement by the modeled bytes. Serial achieved about 43% of this proxy rate in the instrumented replay. Neither the copy test nor the model measures physical DRAM traffic in the decoder. Cache reuse, extra reads, draft work, unmodeled tensors and compute costs all affect real execution. These rates are conditional estimates, not hardware limits.
 
+A [repeat on the inference build](../evidence/m5/bandwidth.json) used MLX 0.32.5, AC power and three fresh processes. The 256 MiB medians were 122.08, 123.12 and 122.70 GB/s. Using the middle result by rank, 122.70 GB/s, gives 57.26 serial, 65.09 linear 4 and 77.32 upstream tokens/s under the same byte model. The earlier instrumented serial replay would reach approximately 39% of this proxy. The original column and routing export retain 112.8 GB/s for reproducibility. The sensitivity to the calibration is a reason to avoid interpreting either number as a physical ceiling.
+
 The [upstream planner](https://github.com/ShinMegamiBoson/lookatmyquant/blob/baf698cb094bc18e941d5726ae1f46e3ac9b898c/runtime_mlx/inkling/fast_kernels.py#L3471-L3503) already groups four routes to an expert. Replacing the grouped count by one read per distinct expert leaves little additional traffic to remove here. This bound holds for the recorded routing decisions and the same set of verified positions. Reducing rejected verification work or speeding up the projections themselves could still help. The decoders eventually generate different continuations, so this table cannot rank exact performance.
 
 ## Which part of speculation changed the token?

@@ -130,3 +130,14 @@ Recalculate the [transfer scores](results.md#does-it-transfer-to-other-prompts) 
 ```sh
 ./inkling transfer --input evidence/m5/transfer.jsonl
 ```
+
+## Recheck effective copy bandwidth
+
+Run the copy kernel in three new processes using the same pinned MLX as inference. Record the median of the three per-process medians at each size. The 256 MiB measurement is the sensitivity check for the [model traffic calculation](results.md#how-much-more-can-expert-reuse-save).
+
+```sh
+mkdir -p runs
+for i in 1 2 3; do ./inkling bandwidth > "runs/bandwidth-$i.json"; done
+```
+
+Each process verifies the final buffer contents. Each trial times eight synchronized copy iterations, with 11 trials per size and three warmup copies. A trial counts both the logical read and write bytes.

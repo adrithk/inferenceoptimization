@@ -99,3 +99,23 @@ class ProcessSample(unittest.TestCase):
         b.update(pageouts=5)
         with self.assertRaisesRegex(ValueError, "counters"):
             trial_condition(row)
+
+    def test_copy_control_uses_inference_build(self):
+        import json
+        import statistics
+        from inkbench import ROOT
+
+        root = ROOT / "evidence/m5"
+        copy = json.loads((root / "bandwidth.json").read_text())
+        machine = json.loads((root / "default.json").read_text())["setup"]["machine"]
+        self.assertEqual(copy["mlx"], machine["mlx"])
+        self.assertEqual(copy["device"]["device_name"], machine["chip"])
+        for size in copy["results"]:
+            medians = []
+            for run in size["trials"]:
+                self.assertEqual(run["mib"], size["mib"])
+                self.assertEqual(len(run["samples"]), 11)
+                medians.append(statistics.median(run["samples"]))
+                self.assertAlmostEqual(medians[-1], run["median_GBs"])
+            self.assertEqual(len(medians), 3)
+            self.assertAlmostEqual(statistics.median(medians), size["median_GBs"])
