@@ -105,3 +105,15 @@ To build a new table, run the two independent diagnostics above on the same prom
 ```sh
 PYTHONPATH=src .venv/bin/python -m inkbench.round_cost runs/rounds.csv --join runs/traffic.jsonl runs/timeline.jsonl
 ```
+
+## Test whether the timing model transfers
+
+Train one set of coefficients for linear 4 and another for upstream using only the published terminal replay. Keep those coefficients fixed when scoring code, reasoning and prose. For each prompt use the first original development task and a cap of 128 tokens. Run a single diagnostic timing pass and a separate routing pass per mode. Alternate mode order by prompt. Keep machine warnings and all observations.
+
+```sh
+scripts/timeline.sh
+./inkling transfer --out runs/transfer.jsonl
+./inkling transfer --input runs/transfer.jsonl
+```
+
+The timing pass records the widths and tree flags via Python array dimensions without forcing tensor values to the CPU. The routing pass reads the actual expert assignments. Check that calls, contexts, yield sizes, hashes and shapes agree. Scoring also checks both earlier AC screen repetitions for the matching output hash. The primary metric is mean absolute error in milliseconds, pooled over all rounds whose kind and width occur in the training trace. Report the number of unseen shapes excluded, plus errors for each prompt. Do not adjust for thermal state, fit a new intercept to each prompt or drop slow rounds. A transfer result tests an explanation of measured latency using routing known after the fact. Building a scheduling policy requires a separate test with information available before the verification.

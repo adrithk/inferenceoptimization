@@ -53,6 +53,11 @@ def align(route, trace):
             if (r["positions"], r["ctx"]) != (width, ctx):
                 raise ValueError("shape disagrees with routing ledger")
             kind = r["kind"]
+        if trace.get("shapes") is not None and (
+            len(trace["shapes"]) != len(trace["rounds"])
+            or tuple(trace["shapes"][i]) != (width, kind == "tree")
+        ):
+            raise ValueError("timed verifier had a different width or topology")
         unique, units = expert_counts(visits)
         yield {
             "mode": route["mode"],

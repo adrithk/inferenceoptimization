@@ -18,7 +18,7 @@ def main():
     )
     parser.add_argument(
         "command",
-        choices="status study timeline traffic divergence chat pilot generate verify profile probes calibrate benchmark feasibility compare replay autotune soak demo bandwidth groups packed shortlist".split(),
+        choices="status study timeline traffic divergence transfer chat pilot generate verify profile probes calibrate benchmark feasibility compare replay autotune soak demo bandwidth groups packed shortlist".split(),
     )
     parser.add_argument(
         "--prompt",
@@ -80,7 +80,9 @@ def main():
     if a.idle_seconds < 0 or (a.idle_seconds and cmd != "study"):
         parser.error("--idle-seconds requires study and a nonnegative integer")
     if a.chunk is None:
-        a.chunk = 32 if cmd in ("chat", "study", "timeline", "traffic") else 256
+        a.chunk = (
+            32 if cmd in ("chat", "study", "timeline", "traffic", "transfer") else 256
+        )
     if a.mode is None:
         a.mode = "linear4" if cmd == "chat" and a.drafter != "none" else "serial"
     if cmd == "chat" and (a.contexts or a.out or a.history_tokens < 1):
@@ -89,6 +91,26 @@ def main():
         )
     if a.direct and (cmd not in ("generate", "chat") or a.contexts):
         parser.error("--direct requires generate or chat without --context")
+    if cmd == "transfer":
+        from .transfer import capture, report
+
+        if bool(a.input) == bool(a.out) or (a.input and len(a.input) != 1):
+            parser.error(
+                "transfer expects --out NEW_JSONL to capture or --input JSONL to score"
+            )
+        if (
+            a.contexts
+            or a.tokens
+            or a.reps
+            or a.modes
+            or a.chunk != 32
+            or a.drafter != "default"
+            or a.stock_head
+        ):
+            parser.error("transfer uses the frozen 128-token default-drafter protocol")
+        if a.input:
+            return dump(report(a.input[0]))
+        return capture(a.out)
     if cmd == "divergence":
         from .divergence import run
 

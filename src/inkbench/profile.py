@@ -3,8 +3,9 @@
 import re
 import threading
 import time
-from contextlib import nullcontext
+from contextlib import contextmanager, nullcontext
 from pathlib import Path
+from unittest.mock import patch
 
 from . import host
 from .engine import Engine, digest, write
@@ -26,9 +27,27 @@ def gpu_samples(stop, values):
         stop.wait(0.25)
 
 
-def observe(eng, trace, mode, n, split=False):
+@contextmanager
+def verification_shapes(model):
+    """Read Python dimensions only, without materializing any MLX tensors."""
+    from runtime_mlx.inkling.generate import _unwrap_model
+
+    model = _unwrap_model(model)
+    original = model._forward_core
+    shapes = []
+
+    def forward(ids, *args, **kwargs):
+        width = len(ids) if isinstance(ids, (list, tuple)) else int(ids.size)
+        shapes.append((width, kwargs.get("tree_spec") is not None))
+        return original(ids, *args, **kwargs)
+
+    with patch.object(model, "_forward_core", forward):
+        yield shapes
+
+
+def observe(eng, trace, mode, n, split=False, *, text=REPLAY[2], shapes=False):
     mx = eng.mx
-    prompt = eng.rt.encode_prompt(REPLAY[2])
+    prompt = eng.rt.encode_prompt(text)
     before = host.sample()
     if before["thermal"] in ("serious", "critical"):
         raise RuntimeError("thermal stop")
@@ -50,6 +69,7 @@ def observe(eng, trace, mode, n, split=False):
         with (
             host_calls(mx) as calls,
             split_ops(mx, trace) if split else nullcontext() as spans,
+            verification_shapes(eng.rt.model) if shapes else nullcontext() as verified,
         ):
             trace.start()
             cpu = time.thread_time()
@@ -80,6 +100,7 @@ def observe(eng, trace, mode, n, split=False):
         thread_s=thread,
         host=calls,
         rounds=rounds,
+        shapes=verified,
         device_pct=gpu,
         attribution=attribute(samples, spans) if split else None,
         peak_mb=mx.get_peak_memory() / 1e6,

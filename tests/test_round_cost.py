@@ -71,3 +71,68 @@ class RoundCosts(unittest.TestCase):
                 self.assertAlmostEqual(
                     result["models"][feature]["mae_ms"], metrics["mae_ms"]
                 )
+
+    def test_transfer_uses_frozen_shapes(self):
+        from inkbench.transfer import score
+
+        train = [
+            {
+                "kind": "linear",
+                "positions": 4,
+                "context": i,
+                "unique": 5,
+                "units": 5,
+                "expert_bytes": 100,
+                "ms": 10 + i,
+            }
+            for i in range(20)
+        ]
+        tests = [
+            dict(train[0], ms=15),
+            dict(train[1], ms=17),
+            dict(train[2], positions=8, ms=999),
+        ]
+        data = score(train, {"a": tests[:1], "b": tests[1:]})
+        self.assertEqual(data["overall"]["rounds"], 3)
+        self.assertEqual(data["overall"]["scored"], 2)
+        self.assertAlmostEqual(data["overall"]["mae_ms"]["shape_context"], 5.5)
+        with self.assertRaises(ValueError):
+            score(train, {"c": tests[-1:]})
+
+    def test_verifier_shape_mismatch_is_caught(self):
+        route = {
+            "mode": "linear4",
+            "ids_hash": "out",
+            "prompt_hash": "test",
+            "context": 19,
+            "max_tokens": 3,
+            "emitted": [1, 2],
+            "rounds": None,
+            "expert_routes": [[], [[1] * 32] * 48],
+            "traffic": [
+                {
+                    "positions": 4,
+                    "commits": 2,
+                    "ctx": 19,
+                    "expert_bytes": {"grouped": 123},
+                }
+            ],
+        }
+        trace = {
+            "mode": "linear4",
+            "prompt_hash": "test",
+            "context": 19,
+            "max_tokens": 3,
+            "split": False,
+            "output_hash": "out",
+            "rounds": [(2, 0.1)],
+            "decode": {"wall_s": 0.11},
+            "shapes": [(4, False)],
+        }
+        self.assertEqual(list(align(route, trace))[0]["units"], 48 * 8)
+        trace["shapes"] = [(4, True)]
+        with self.assertRaisesRegex(ValueError, "topology"):
+            list(align(route, trace))
+        trace["shapes"] = [(3, False)]
+        with self.assertRaisesRegex(ValueError, "width"):
+            list(align(route, trace))
