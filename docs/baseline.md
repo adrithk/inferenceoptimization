@@ -163,3 +163,13 @@ PYTHONPATH=src .venv/bin/python -m inkbench.results stability runs/ac-serial.jso
 This fixed panel cycles through code, reasoning and prose three times. Within each A/A pair the two requests are consecutive and use the same prompt, configuration and output cap. Keep a pair only when both timings qualify and both outputs match the reference. Report the median and maximum of the faster rate divided by the slower rate minus one. The pooled descriptive rate sums tokens and seconds over both arms of eligible pairs. Nulls preserve missing measurements. These gaps describe short-term repeatability on the observed prompts. A comparison across machines, temperatures or longer responses requires separate measurements.
 
 The `stability` command works on public study exports without weights. For example, run it on `evidence/m5/serial-only.json` to check that no complete battery pair qualified.
+
+## Compare every committed score vector
+
+```sh
+./inkling parity --input runs/traffic.jsonl --out runs/parity.jsonl
+```
+
+Use the private trace from `./inkling traffic`. The parity diagnostic rebuilds a serial reference on the terminal prompt and checks its ordered vocabulary scores against every recorded serial decision. It runs each original greedy stream with native arithmetic and with temporary one-row controls, leaving prompt processing, proposal generation, top-eight selection, acceptance and cache commit logic in place. It validates the native output hash against the routing capture.
+
+For each yield the diagnostic reads the target's raw, pre-softcap scores and the actual committed node indices, including noncontiguous tree paths. It checks the winning token for each row. It compares SHA-256 fingerprints of contiguous row bytes, dtype and size against serial from the second token up to and including the first different decision. Equal fingerprints include the sign of zero. The first token comes from prefill and is checked separately. The output file contains aggregate counts and hashes. The device synchronizations, repeated projections and hashing make these runs unsuitable for timing.

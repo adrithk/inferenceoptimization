@@ -143,8 +143,8 @@ def row_control(mx, model, families, *, router_pairs=None, message_pairs=None):
                 dynamic,
                 evolved_plan,
             )
-        if dynamic or eids.size % 8 or eids.size > 64:
-            raise ValueError("expected a fixed top-eight linear block")
+        if dynamic or eids.size % 8 or eids.size > 256:
+            raise ValueError("expected a fixed top-eight block with at most 32 rows")
         counts["experts"] += 1
         parts = []
         for i in range(eids.size // 8):
