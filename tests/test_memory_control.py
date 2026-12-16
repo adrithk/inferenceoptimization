@@ -73,3 +73,29 @@ class ProcessSample(unittest.TestCase):
 
         self.assertEqual(len(serial_hash("serial-only")), 1)
         self.assertEqual(serial_hash("serial-only"), serial_hash("default"))
+
+    def test_sleep_or_clock_adjustment(self):
+        a, b = self.snapshot(), self.snapshot()
+        a.update(at=1000.0, monotonic=5.0)
+        b.update(at=1004.0, monotonic=9.0)
+        self.assertEqual(host.issues(a, b), [])
+        b["at"] += 20
+        self.assertEqual(host.issues(a, b), ["clock_gap"])
+        b["at"] -= 40
+        self.assertEqual(host.issues(a, b), ["clock_gap"])
+
+    def test_legacy_unexplained_interval_is_quarantined(self):
+        from inkbench.results import trial_condition
+
+        a, b = self.snapshot(), self.snapshot()
+        a.update(at=5.0)
+        b.update(at=30.0)
+        row = dict(before=a, after=b, ttft_s=1.0, decode_s=4.0, issues=[], valid=True)
+        result = trial_condition(row)
+        self.assertEqual(result["unaccounted_wall_s"], 20.0)
+        self.assertFalse(result["valid"])
+        self.assertEqual(result["issues"], ["wall_gap"])
+        self.assertEqual(row["issues"], [])
+        b.update(pageouts=5)
+        with self.assertRaisesRegex(ValueError, "counters"):
+            trial_condition(row)

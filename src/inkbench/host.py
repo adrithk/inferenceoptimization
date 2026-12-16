@@ -83,6 +83,7 @@ def sample():
     n, u = re.search(r"used =\s*([0-9.]+)([KMG])", swap).groups()
     return dict(
         at=time.time(),
+        monotonic=time.perf_counter(),
         thermal=thermal(),
         swap_mb=float(n) * dict(K=1 / 1024, M=1, G=1024)[u],
         swapouts=counts["Swapouts"],
@@ -102,6 +103,11 @@ def issues(a, b):
         flags.append("power")
     if "critical" in (a["thermal"], b["thermal"]):
         flags.append("critical")
+    if "monotonic" in a and "monotonic" in b:
+        wall = b["at"] - a["at"]
+        monotonic = b["monotonic"] - a["monotonic"]
+        if abs(wall - monotonic) > 1:
+            flags.append("clock_gap")
     return flags
 
 

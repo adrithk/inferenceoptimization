@@ -6,6 +6,7 @@ import statistics
 from collections import Counter, defaultdict
 from pathlib import Path
 
+from . import host
 from .analysis import mismatch
 from .bench import read
 from .engine import digest
@@ -44,6 +45,21 @@ def rate(rows):
     return sum(r["decode_tokens"] for r in rows) / sum(r["decode_s"] for r in rows)
 
 
+def trial_condition(row):
+    """Reject unaccounted intervals even in older files without both host clocks."""
+    info = condition(row)
+    a, b = row["before"], row["after"]
+    if host.issues(a, b) != row["issues"]:
+        raise ValueError("host flags inconsistent with counters")
+    gap = b["at"] - a["at"] - (row["ttft_s"] + row["decode_s"])
+    if abs(gap) > 1:
+        info["unaccounted_wall_s"] = round(gap, 3)
+        if "clock_gap" not in info["issues"]:
+            info["issues"] = [*info["issues"], "wall_gap"]
+        info["valid"] = False
+    return info
+
+
 def screen(path):
     meta, *rows = read(path)
     if meta.get("diagnostic") or meta["stage"] != "load":
@@ -69,6 +85,9 @@ def screen(path):
             r["device_key"] != meta["device_key"]
             or r["diagnostic"]
             or digest(r["ids"]) != r["ids_hash"]
+            or r["decode_tokens"] != len(r["ids"]) - 1
+            or r["decode_s"] <= 0
+            or r["ttft_s"] <= 0
         ):
             raise ValueError("incompatible study row")
         key = (r["prompt_hash"], r["max_tokens"])
@@ -82,7 +101,7 @@ def screen(path):
             "stage rep prompt_id mode context max_tokens ids_hash prompt_hash ttft_s decode_tokens decode_s peak_mb valid",
         )
         record.update(
-            condition(r),
+            trial_condition(r),
             reference=key in refs,
             first_difference=err["index"] if err else None,
         )
@@ -109,6 +128,11 @@ def screen(path):
     ]
     if planned != actual:
         raise ValueError("incomplete or reordered screen")
+    expected_aa = [(i, "serial") for i in range(2 * meta["aa"])]
+    if [
+        (r["rep"], r["mode"]) for r in observations if r["stage"] == "aa"
+    ] != expected_aa:
+        raise ValueError("incomplete A/A controls")
     expected_long = [
         (rep, mode)
         for rep in range(meta["replay"])
