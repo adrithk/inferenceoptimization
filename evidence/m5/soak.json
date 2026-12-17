@@ -58,6 +58,7 @@
         ]
       }
     },
+    "require_ac": false,
     "reference": {
       "mode": "serial",
       "context": 19,
@@ -144,6 +145,7 @@
       "background": 20
     },
     "elapsed_s": 759.1066506670031,
+    "completed_window": false,
     "inference_duty": 0.9960413401775496,
     "decode_tps_all": 17.606116023928628,
     "decode_tps_clean": 18.048669245636713,

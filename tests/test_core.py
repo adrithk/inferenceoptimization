@@ -70,6 +70,18 @@ class Cases(unittest.TestCase):
         self.assertEqual(r["n_prompts"], 6)
         self.assertEqual(r["n_pairs"], 36)
 
+    def test_exact_source_fingerprint(self):
+        rows = self.rows()
+        for r in rows:
+            if r["config"] == "B":
+                r.update(mode="exact-upstream", verifier_revision="a" * 64)
+        result = a.summarize(iter(rows), "A", "B", 20)
+        self.assertEqual(result["verifier_revision"], "a" * 64)
+        for invalid in ("b" * 64, "?", None):
+            rows[-1]["verifier_revision"] = invalid
+            with self.assertRaisesRegex(ValueError, "verifier revision"):
+                a.summarize(rows, "A", "B", 20)
+
     def test_fail_closed(self):
         for mod in (
             dict(valid=False),
@@ -184,6 +196,9 @@ class Cases(unittest.TestCase):
         ]
         with self.assertRaises(ValueError):
             bench.rank(rows)
+        rows[0].update(prompt_id="code-0")
+        with self.assertRaisesRegex(ValueError, "duplicate"):
+            bench.rank(rows * 2)
 
     def test_artifact_integrity(self):
         lock = json.loads((ROOT / "artifacts.json").read_text())

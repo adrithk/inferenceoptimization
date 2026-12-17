@@ -1,6 +1,6 @@
 """Context limits and sustained decoding on one resident model. Keep every attempt.
 
-Both commands are measurements of the unmodified decoders. The ladder retries each
+Both commands measure a selected decoder on the development split. The ladder retries each
 length until one attempt passes every timing gate, and classifies each attempt by
 whether this process read pages back or swap grew. Pageouts alone, which also occur
 with the model idle, do not end the ladder. The soak
@@ -16,6 +16,7 @@ from collections import Counter
 from pathlib import Path
 
 from . import host
+from .analysis import verifier_info
 from .bench import read
 from .engine import Engine, digest, write
 from .prompts import suite
@@ -287,6 +288,7 @@ def ladder_report(path):
     )
     from .results import condition
 
+    header.update(verifier_info(rows))
     header["load"] = dict(seconds=meta["seconds"], **condition(meta))
     attempts = []
     idles = []
@@ -368,6 +370,7 @@ def soak_report(path):
     )
     from .results import condition
 
+    header.update(verifier_info(rows))
     header["load"] = dict(seconds=meta["seconds"], **condition(meta))
     header["require_ac"] = meta.get("require_ac", False)
     if header["require_ac"]:

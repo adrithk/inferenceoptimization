@@ -8,7 +8,7 @@ from collections import Counter, defaultdict
 from pathlib import Path
 
 from . import host
-from .analysis import mismatch
+from .analysis import mismatch, verifier_info
 from .bench import read
 from .engine import digest
 from .study import schedule
@@ -70,8 +70,15 @@ def screen(path):
         "machine drafter device_key stock_head chunk tokens modes reps aa replay contexts seconds",
     )
     header.update(
-        condition(meta), long_modes=meta.get("long_modes", ["linear4", "serial"])
+        condition(meta),
+        long_modes=meta.get("long_modes", ["linear4", "serial"]),
+        **verifier_info(rows),
     )
+    if "require_ac" in meta:
+        header["require_ac"] = meta["require_ac"]
+    if meta.get("require_ac"):
+        for interval in (meta, *rows):
+            host.check_ac(True, interval["before"], interval["after"])
     if "idle_seconds" in meta:
         header.update(subset(meta, "idle_seconds recommended_bytes resident_mlx_bytes"))
         header["idle"] = []
@@ -84,6 +91,7 @@ def screen(path):
             continue
         if (
             r["device_key"] != meta["device_key"]
+            or r["prefill_chunk"] != meta["chunk"]
             or r["diagnostic"]
             or digest(r["ids"]) != r["ids_hash"]
             or r["decode_tokens"] != len(r["ids"]) - 1

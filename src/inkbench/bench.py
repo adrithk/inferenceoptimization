@@ -7,7 +7,7 @@ import time
 from pathlib import Path
 
 from . import host
-from .analysis import mismatch
+from .analysis import mismatch, verifier_info
 from .engine import digest, write
 from .prompts import suite
 
@@ -180,12 +180,16 @@ def rank(rows):
     import math
     from collections import defaultdict
 
+    rows = list(rows)
+    verifier_info(rows)
     obs = defaultdict(lambda: defaultdict(dict))
     for r in rows:
         if int(r["prompt_id"].split("-")[-1]) >= 3:
             raise ValueError("never tune on held-out rows")
         name = r["drafter"] + "/" + r["mode"]
         key = r["context"], r["prompt_id"], r["rep"]
+        if key in obs[r["category"]][name]:
+            raise ValueError(f"duplicate development trial for {name} at {key}")
         obs[r["category"]][name][key] = r
     winners = {}
     for cat, configs in obs.items():

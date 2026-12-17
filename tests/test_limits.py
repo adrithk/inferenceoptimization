@@ -90,6 +90,54 @@ def write(rows):
 
 
 class LimitTests(unittest.TestCase):
+    def test_study_exports_require_one_revision_and_a_consistent_power_source(self):
+        from inkbench import host, results, study
+
+        modes = ["serial", "exact-linear4"]
+        meta = load(
+            "study",
+            modes=modes,
+            stock_head=False,
+            tokens=3,
+            reps=1,
+            aa=0,
+            replay=0,
+            contexts=[],
+            require_ac=True,
+        )
+        meta["drafter"] = "default"
+        rows = [meta]
+        for i, (rep, (pid, _, _), mode) in enumerate(study.schedule(1, modes)):
+            r = run(
+                i,
+                128,
+                [1, 2, 3],
+                stage="screen",
+                prompt_id=pid,
+                rep=rep,
+                mode=mode,
+                difference=None,
+                prompt_hash=digest(pid),
+            )
+            if mode == "serial":
+                rows.insert(1, dict(r, stage="reference", valid=False))
+            else:
+                r["verifier_revision"] = "a" * 64
+            rows.append(r)
+        exported = results.screen(write(rows))
+        self.assertEqual(exported["setup"]["verifier_revision"], "a" * 64)
+        self.assertTrue(exported["setup"]["require_ac"])
+        self.assertNotIn('"ids":', json.dumps(exported))
+        rows[0]["before"]["power"] = "Battery"
+        with self.assertRaises(host.PowerError):
+            results.screen(write(rows))
+        rows[0]["before"]["power"] = host.AC
+        next(r for r in rows if r.get("mode") == "exact-linear4")[
+            "verifier_revision"
+        ] = "b" * 64
+        with self.assertRaisesRegex(ValueError, "mixed verifier"):
+            results.screen(write(rows))
+
     def test_pressure_classes(self):
         ids = [1, 2, 3]
         self.assertIsNone(pressure(run(0, 512, ids)))

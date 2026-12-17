@@ -2,6 +2,7 @@
 
 import math
 import random
+import re
 import statistics as st
 from collections import Counter, defaultdict
 
@@ -65,6 +66,20 @@ def oracle(probes, n_tokens, *, decisions=False):
         # Include positions skipped by the globally optimal path for the explorer.
         out["actions"] = {i: k for i, (_, k) in path.items()}
     return out
+
+
+def verifier_info(rows):
+    """Require one source fingerprint across all exact-mode trials in a result."""
+    info = {}
+    for r in rows:
+        if not r.get("mode", r.get("config", "")).startswith("exact-"):
+            continue
+        key = r.get("verifier_revision")
+        if not isinstance(key, str) or not re.fullmatch(r"[a-f0-9]{64}", key):
+            raise ValueError("missing or invalid verifier revision")
+        if info.setdefault("verifier_revision", key) != key:
+            raise ValueError("mixed verifier revisions")
+    return info
 
 
 def summarize(rows, base, candidate, draws=5000):
@@ -135,6 +150,7 @@ def summarize(rows, base, candidate, draws=5000):
         base=base,
         candidate=candidate,
         n_pairs=len(pairs),
+        **verifier_info(r for pair in pairs.values() for r in pair.values()),
         **stats(list(values.values())),
         aggregate_tps={k: n / t for k, (n, t) in totals.items()},
         by_category={k: stats([a]) for k, a in values.items()},

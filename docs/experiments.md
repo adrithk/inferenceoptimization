@@ -4,6 +4,8 @@ Run one inference process at a time. Keep the power source stable and record the
 
 Use `--require-ac` with `benchmark`, `soak`, `study` or an `overhead` capture for plugged-in measurements. This checks the power source before loading weights and at request boundaries. During a cooldown it checks at most 15 seconds apart. If the power header claims AC while the internal battery reports discharging, the source is unconfirmed. An interrupted run keeps the data already written. The flag does not change any macOS settings.
 
+Exact-mode trials carry a SHA-256 fingerprint of the local verifier source. Study, context and soak exports preserve it, and paired comparisons and development rankings reject missing or mixed fingerprints. Use a fresh output file after changing the verifier. The fingerprint identifies the implementation, while prompt, token and score hashes check what it processed and produced.
+
 ## 1. Find a clean operating range
 
 Run `scripts/first_light.sh` first. This loads one model for the six decoder variants, logit replay, forced rollback cases and route capture. The pilot uses 32-token prefill chunks to reduce temporary memory. Use `--chunk 32` to fix this setting across comparisons. An experiment containing an [exact verifier](exact.md) defaults to 32 for every participant. An ordinary serial-only benchmark defaults to 256. Read [memory and parity findings](memory.md) before interpreting results.
