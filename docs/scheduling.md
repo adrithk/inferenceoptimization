@@ -60,3 +60,20 @@ The probability assigned to a drafted node estimates the chance that its token a
 Compare four rules in a fixed two-by-two experiment. Keep the unmodified probabilities or recalibrate them by logistic regression using the original log odds, node rank and whether the maximum depth increased. Keep the ordinary expected-tokens-per-time decision or select the block maximizing expected tokens minus a time charge. Fit the charge on the two training prompts by iterating the ratio of summed predicted tokens to summed predicted costs across all prefixes. A fixed draft cost cancels from the marginal comparison. This approximation assumes that the value of future time is independent of the current choice.
 
 Evaluate each whole policy on the third prompt using the same offline work-unit prices as above. Score probability calibration separately using mean squared probability error (Brier score). Use no future expert counts or acceptance labels in live choices. To justify a new standalone mode from these data, look for a geometric mean gain of at least 5% over each prompt's strongest comparison policy and no loss on any prompt. Otherwise retain these rules as diagnostics. These prompts have already informed other analyses. Even a pass requires independent live development tests.
+
+### Results on 2,583 added nodes
+
+| Probability estimate | Decision | Code | Reasoning | Prose | Geometric mean |
+| --- | --- | ---: | ---: | ---: | ---: |
+| Raw | Ratio | −4.7% | +6.0% | +4.9% | +1.9% |
+| Raw | Time charge | −2.6% | +5.8% | +3.5% | **+2.2%** |
+| Recalibrated | Ratio | −3.7% | +1.0% | +5.9% | +1.0% |
+| Recalibrated | Time charge | −2.2% | +1.0% | +4.2% | +1.0% |
+
+These are modeled differences from the best comparison policy for each prompt. The first row reproduces the original shape policy. Recalibration reduced the pooled Brier score from 0.1202 to 0.1188, but neither rule made better choices overall with the calibrated probabilities. All four missed the predeclared threshold. The live decoder remains unchanged by this experiment.
+
+The [replay](../src/inkbench/marginal.py) fits each calibration with a unit L2 penalty centered on the raw log odds. It freezes the decisions before scoring the path of visited prefixes. The [aggregate results](../evidence/m5/marginal.json) include each fold's fitted coefficients, charge, width counts and comparison policy. Reproduce them on CPU with the project environment.
+
+```sh
+PYTHONPATH=src .venv/bin/python -m inkbench.marginal evidence/m5/frontier.jsonl
+```
