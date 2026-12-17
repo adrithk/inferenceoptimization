@@ -52,3 +52,11 @@ Use a new output path for a fresh capture on Metal. Scoring the checked-in log u
 ./inkling frontier --suite dev --tokens 128 --limit 3 --reps 2 --out runs/frontier.jsonl
 ./inkling frontier --input evidence/m5/frontier.jsonl
 ```
+
+## Marginal acceptance experiment
+
+The probability assigned to a drafted node estimates the chance that its token appears on the accepted path. Adding one ranked node can increase the number of committed tokens by zero or one. This gives us binary labels from the existing grid, including positions a particular policy would skip.
+
+Compare four rules in a fixed two-by-two experiment. Keep the unmodified probabilities or recalibrate them by logistic regression using the original log odds, node rank and whether the maximum depth increased. Keep the ordinary expected-tokens-per-time decision or select the block maximizing expected tokens minus a time charge. Fit the charge on the two training prompts by iterating the ratio of summed predicted tokens to summed predicted costs across all prefixes. A fixed draft cost cancels from the marginal comparison. This approximation assumes that the value of future time is independent of the current choice.
+
+Evaluate each whole policy on the third prompt using the same offline work-unit prices as above. Score probability calibration separately using mean squared probability error (Brier score). Use no future expert counts or acceptance labels in live choices. To justify a new standalone mode from these data, look for a geometric mean gain of at least 5% over each prompt's strongest comparison policy and no loss on any prompt. Otherwise retain these rules as diagnostics. These prompts have already informed other analyses. Even a pass requires independent live development tests.
