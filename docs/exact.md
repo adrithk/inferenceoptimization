@@ -125,6 +125,8 @@ The [projection test](../evidence/m5/dense-tile.json) reads the actual packed li
 
 For each stage, divide the median pair-split time by the median tiled time across nine randomized pairs. Each sample includes graph construction, five queued calls and a final synchronization. The table gives each physical stage equal weight. These isolated calls reuse buffers and omit all other model work. The Air ran on battery at nominal thermal state and logged 1,347 system swap-ins. Small differences may be noise.
 
+The [combined replay](../evidence/m5/regression-dense.jsonl) exercised tiled projections, batched routing and message gates, grouped experts and the attention grid together. All six streams reproduced the reference hashes for the full responses and 1,530 score rows. The same 45 branched blocks and 26 noncontiguous winning paths occurred. Each replay recorded pageouts. The experiment establishes development parity and leaves sustained throughput unmeasured.
+
 ```sh
 PYTHONPATH=src:.local/upstream .venv/bin/python -m inkbench.dense_probe > runs/dense-tile.json
 ```

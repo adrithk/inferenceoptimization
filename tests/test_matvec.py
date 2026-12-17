@@ -107,13 +107,18 @@ class RegressionTests(unittest.TestCase):
                 check_stream(None, None, [], [1], [], [], dict(ids=[1]), ())
 
     def test_integrated_regression(self):
+        for label, measurement in (("matvec", "matvec"), ("dense", "dense-tile")):
+            with self.subTest(label=label):
+                self.check_integrated_regression(label, measurement)
+
+    def check_integrated_regression(self, label, measurement):
         meta, prompts = references(SOURCE)
-        run, *streams = read(DATA / "regression-matvec.jsonl")
+        run, *streams = read(DATA / f"regression-{label}.jsonl")
         self.assertEqual(
             run["reference_sha256"], hashlib.sha256(SOURCE.read_bytes()).hexdigest()
         )
         self.assertEqual(run["device_key"], meta["setup"]["device_key"])
-        probe = json.loads((DATA / "matvec.json").read_text())
+        probe = json.loads((DATA / f"{measurement}.json").read_text())
         self.assertEqual(run["verifier_revision"], probe["verifier_revision"])
         old = [r for r in read(SOURCE) if r.get("kind") == "stream"]
         refs = {r["prompt_id"]: r for r, _ in prompts}
