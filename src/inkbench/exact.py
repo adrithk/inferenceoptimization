@@ -12,7 +12,7 @@ from hashlib import sha256
 from pathlib import Path
 from types import MethodType
 
-from . import attention, invariant
+from . import attention, dense as projection, invariant
 
 PREFIX = "exact-"
 METHODS = frozenset(
@@ -24,7 +24,15 @@ METHODS = frozenset(
 def revision():
     """Fingerprint local implementation files once, before any trial timers."""
     h = sha256()
-    for name in ("engine", "policy", "invariant", "exact", "attention", "shortlist"):
+    for name in (
+        "engine",
+        "policy",
+        "invariant",
+        "exact",
+        "attention",
+        "dense",
+        "shortlist",
+    ):
         h.update(name.encode() + b"\0")
         h.update(Path(__file__).with_name(name + ".py").read_bytes())
     return h.hexdigest()
@@ -46,7 +54,7 @@ def _stage(original, mx):
     def dense(x, T, W_cached=None):
         if W_cached is not None:
             raise ValueError("exact verification requires packed projections")
-        return invariant.dense_rows(original, x, T)
+        return projection.project(original, x, T)
 
     def sg8(x, T=8, **kwargs):
         if x.shape != (original.n_mats, original.n, 8) or T > 8:

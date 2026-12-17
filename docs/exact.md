@@ -102,3 +102,29 @@ export PYTHONPATH=src:.local/upstream HF_HUB_OFFLINE=1 TOKENIZERS_PARALLELISM=fa
 .venv/bin/python -m inkbench.matvec_probe > runs/matvec.json
 .venv/bin/python -m inkbench.regression --out runs/regression.jsonl
 ```
+
+## Tiled dense projections
+
+In the earlier exact verifier, some attention projections [split verification blocks into pairs](limits.md#batch-invariant-kernels). The original Metal kernel held four expanded input vectors per token alongside its accumulators. Widening the block made it slower. Pairing kept the working set small but repeated weight decoding and launched multiple kernels.
+
+The [new kernel](../src/inkbench/dense.py) unpacks 16 weights and consumes the inputs of one token at a time. It keeps one four-component FP32 accumulator per position. A group of 16 lanes owns a single output row. The fused multiply-add sequence, component sum, lane shuffles and final scale preserve the serial order. Widths three and four use four positions per tile. Larger widths use eight. Extra planes in the grid handle additional tiles in the same dispatch. The last tile repeats its final legal input for unused positions and writes only real results.
+
+The change applies to 21 output stages and five QKV stages. The other 22 stages use a different lookup table layout. Those, the vocabulary head, and blocks of width one and two keep the previous path.
+
+### Results on all applicable stages
+
+The [projection test](../evidence/m5/dense-tile.json) reads the actual packed linears with synthetic rotated inputs. It checked **780 combinations** of stage and width, from 3 through 32. Both the previous and new kernels matched **47,913,600 FP32 outputs** from independent single-position calls.
+
+| Verification width | Median speedup across 26 stages | Smallest | Largest |
+| ---: | ---: | ---: | ---: |
+| 3 | 1.54× | 1.20× | 1.86× |
+| 4 | 1.55× | 1.35× | 1.80× |
+| 8 | 2.08× | 1.41× | 2.82× |
+| 16 | 2.17× | 1.12× | 2.50× |
+| 32 | 2.20× | 1.01× | 2.68× |
+
+For each stage, divide the median pair-split time by the median tiled time across nine randomized pairs. Each sample includes graph construction, five queued calls and a final synchronization. The table gives each physical stage equal weight. These isolated calls reuse buffers and omit all other model work. The Air ran on battery at nominal thermal state and logged 1,347 system swap-ins. Small differences may be noise.
+
+```sh
+PYTHONPATH=src:.local/upstream .venv/bin/python -m inkbench.dense_probe > runs/dense-tile.json
+```

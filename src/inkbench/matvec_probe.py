@@ -96,9 +96,9 @@ def compare(mx, functions, args):
     return ref.size
 
 
-def timing(mx, pair, args, reps, batch, rng):
+def timing(mx, pair, args, reps, batch, rng, labels=("rows", "batched")):
     # Include Python graph construction here. Removing the loop is part of the change.
-    samples = {"rows": [], "batched": []}
+    samples = {label: [] for label in labels}
     order = list(zip(samples, pair, strict=True))
     for _ in range(reps):
         rng.shuffle(order)
