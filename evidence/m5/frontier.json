@@ -1,0 +1,997 @@
+{
+  "diagnostic": true,
+  "conditional_on": "one-row draft history, ranked top 1-8 without suffix copy",
+  "meta": {
+    "stage": "frontier",
+    "version": 1,
+    "diagnostic": true,
+    "machine": {
+      "model": "Mac17,3",
+      "chip": "Apple M5",
+      "gpu_cores": 8,
+      "memory": "16 GB",
+      "os": "26.6.2",
+      "build": "25G83",
+      "python": "3.12.14",
+      "mlx": "0.32.5",
+      "mlx_lm": "0.32.2",
+      "runtime": "baf698cb094bc18e941d5726ae1f46e3ac9b898c",
+      "revisions": {
+        "weights": "05d55f3ca70d7a9556c9adfb2bf9492551d8f6fd",
+        "drafter": "066145afce01614b6b4b57b6eabc355a9e90b905"
+      }
+    },
+    "device_key": "ae5dc8fd2a344ff83b6da8dddd31e7d20bfb58cec30e2ca0ba6b419c188917b3",
+    "verifier_revision": "8ec3d3101e63fb9c78a4aa607785fbfc59e8d4f65f6195ac1702f5b7866d8f13",
+    "seed": 71297,
+    "tokens": 128,
+    "prompts": [
+      "code-0",
+      "reasoning-0",
+      "prose-0"
+    ],
+    "reps": 2,
+    "cap": 8,
+    "chunk": 32,
+    "drafter": "default"
+  },
+  "timed_streams": 9,
+  "flagged": 9,
+  "flags": {
+    "pageouts": 9,
+    "paging": 9,
+    "swapouts": 2,
+    "swap_mb": 1
+  },
+  "thermal": {
+    "nominal": 6,
+    "fair": 3
+  },
+  "power": [
+    "Now drawing from 'Battery Power'"
+  ],
+  "aligned": 306,
+  "unmatched": 12,
+  "by_width": {
+    "1": {
+      "rounds": 42,
+      "median_ms": 53.01099999633152,
+      "median_proposal_ms": 6.219104514457285
+    },
+    "2": {
+      "rounds": 41,
+      "median_ms": 70.00708402483724,
+      "median_proposal_ms": 6.312333018286154
+    },
+    "3": {
+      "rounds": 38,
+      "median_ms": 85.18689550692216,
+      "median_proposal_ms": 6.3324995135189965
+    },
+    "4": {
+      "rounds": 37,
+      "median_ms": 96.45933299907483,
+      "median_proposal_ms": 6.353540986310691
+    },
+    "5": {
+      "rounds": 41,
+      "median_ms": 115.08066699025221,
+      "median_proposal_ms": 6.206291989656165
+    },
+    "6": {
+      "rounds": 38,
+      "median_ms": 127.69877101527527,
+      "median_proposal_ms": 6.2679999973624945
+    },
+    "7": {
+      "rounds": 35,
+      "median_ms": 142.0454999897629,
+      "median_proposal_ms": 6.2853749841451645
+    },
+    "8": {
+      "rounds": 34,
+      "median_ms": 153.88939599506557,
+      "median_proposal_ms": 6.325437512714416
+    }
+  },
+  "price_models": {
+    "shape": {
+      "mae_ms": 4.183607732562209,
+      "median_abs_error_ms": 3.503919099465797,
+      "oracle_vs_reference": 1.221566179398895,
+      "ratio_vs_serial": {
+        "oracle": 1.554984418403935,
+        "confidence": 1.3017993461173034,
+        "shape_policy": 1.3017993461173034,
+        "cheap_policy": 1.3008229647337153,
+        "upstream": 1.2471207766748937,
+        "fixed1": 0.846646677703169,
+        "fixed2": 1.1359643426597934,
+        "fixed3": 1.1422720560456008,
+        "fixed4": 1.185548738171257,
+        "fixed5": 1.059764387388413,
+        "fixed6": 1.0479566264300229,
+        "fixed7": 0.9888994897412755,
+        "fixed8": 0.9346067960028827
+      },
+      "ratio_vs_strongest": {
+        "oracle": 1.221566179398895,
+        "confidence": 1.0226688028248798,
+        "shape_policy": 1.0226688028248798,
+        "cheap_policy": 1.0219017761831528,
+        "upstream": 0.9797143587942961,
+        "fixed1": 0.6651095246627525,
+        "fixed2": 0.8923919787058809,
+        "fixed3": 0.8973471983532603,
+        "fixed4": 0.9313445366002637,
+        "fixed5": 0.8325307433587325,
+        "fixed6": 0.8232547909630157,
+        "fixed7": 0.7768606277950276,
+        "fixed8": 0.7342093203771968
+      }
+    },
+    "cheap": {
+      "mae_ms": 4.2337647400318446,
+      "median_abs_error_ms": 3.5645977254715078,
+      "oracle_vs_reference": 1.22257797178642,
+      "ratio_vs_serial": {
+        "oracle": 1.5606030128104862,
+        "confidence": 1.3047668706115052,
+        "shape_policy": 1.3044134275432857,
+        "cheap_policy": 1.3047668706115052,
+        "upstream": 1.2467299071932518,
+        "fixed1": 0.8466466259379571,
+        "fixed2": 1.1391445310491137,
+        "fixed3": 1.1474996079021362,
+        "fixed4": 1.1896718197595009,
+        "fixed5": 1.0646890380051233,
+        "fixed6": 1.0447190988053072,
+        "fixed7": 0.9909779049261965,
+        "fixed8": 0.9336053877968427
+      },
+      "ratio_vs_strongest": {
+        "oracle": 1.22257797178642,
+        "confidence": 1.0221556803568985,
+        "shape_policy": 1.0218787927013329,
+        "cheap_policy": 1.0221556803568985,
+        "upstream": 0.9766894647709445,
+        "fixed1": 0.6632638193456705,
+        "fixed2": 0.8924069727595363,
+        "fixed3": 0.898952348379882,
+        "fixed4": 0.9319901016169926,
+        "fixed5": 0.8340784645310737,
+        "fixed6": 0.8184339940519092,
+        "fixed7": 0.776333088648824,
+        "fixed8": 0.7313874009547013
+      }
+    },
+    "distinct": {
+      "mae_ms": 3.3291565019315437,
+      "median_abs_error_ms": 2.76335084109029,
+      "oracle_vs_reference": 1.2230511415421268,
+      "ratio_vs_serial": {
+        "oracle": 1.5608631762939762,
+        "confidence": 1.3041531175386787,
+        "shape_policy": 1.3027367115532813,
+        "cheap_policy": 1.302797984594798,
+        "upstream": 1.2521149759017578,
+        "fixed1": 0.8473828924585082,
+        "fixed2": 1.1355219093190516,
+        "fixed3": 1.137752938328727,
+        "fixed4": 1.1809889566829854,
+        "fixed5": 1.0573163494601614,
+        "fixed6": 1.052908246147235,
+        "fixed7": 0.99156095103302,
+        "fixed8": 0.9438613571060782
+      },
+      "ratio_vs_strongest": {
+        "oracle": 1.2230511415421268,
+        "confidence": 1.0218999226688081,
+        "shape_policy": 1.020790064364994,
+        "cheap_policy": 1.0208380763012808,
+        "upstream": 0.9811242099097417,
+        "fixed1": 0.6639868437446251,
+        "fixed2": 0.889764963727475,
+        "fixed3": 0.8915131391079566,
+        "fixed4": 0.9253917406452592,
+        "fixed5": 0.8284851534833375,
+        "fixed6": 0.8250310802046591,
+        "fixed7": 0.7769609607608066,
+        "fixed8": 0.7395848193478488
+      }
+    },
+    "units": {
+      "mae_ms": 3.2021547711556866,
+      "median_abs_error_ms": 2.7647781287733153,
+      "oracle_vs_reference": 1.2223791174199305,
+      "ratio_vs_serial": {
+        "oracle": 1.5607956034120583,
+        "confidence": 1.3130612244447268,
+        "shape_policy": 1.3014620539248751,
+        "cheap_policy": 1.3017738462825217,
+        "upstream": 1.2506525771800123,
+        "fixed1": 0.8474341865367828,
+        "fixed2": 1.1350018373267954,
+        "fixed3": 1.1369683773979278,
+        "fixed4": 1.1796302926417428,
+        "fixed5": 1.0566739503310265,
+        "fixed6": 1.0510974649926241,
+        "fixed7": 0.9918963021787094,
+        "fixed8": 0.9419266383859276
+      },
+      "ratio_vs_strongest": {
+        "oracle": 1.2223791174199305,
+        "confidence": 1.0283592657143938,
+        "shape_policy": 1.019275062893817,
+        "cheap_policy": 1.0195192514769507,
+        "upstream": 0.9794822526089991,
+        "fixed1": 0.663690909140029,
+        "fixed2": 0.8889072605974313,
+        "fixed3": 0.890447409423624,
+        "fixed4": 0.9238592374613089,
+        "fixed5": 0.827562666106042,
+        "fixed6": 0.8231952914085738,
+        "fixed7": 0.7768303061456049,
+        "fixed8": 0.7376952179948822
+      }
+    }
+  },
+  "unit_prediction_mae": {
+    "shape": 54.90376957298899,
+    "cheap": 51.87295328040566
+  },
+  "prompts": {
+    "code-0": {
+      "prefixes": 127,
+      "actions": 988,
+      "aligned": 96,
+      "unmatched": 6,
+      "serial_ms": 45.53004659049572,
+      "timing_mae_ms": {
+        "shape": 4.2989345123174685,
+        "cheap": 4.137746952773245,
+        "distinct": 4.0477011107712,
+        "units": 4.00813155014212
+      },
+      "prices": {
+        "shape": {
+          "fastest_reference": "upstream",
+          "ratio_vs_serial": {
+            "oracle": 1.5798097193002214,
+            "fixed1": 0.8367289369106592,
+            "fixed2": 1.1523009436279563,
+            "fixed3": 1.1228604642782223,
+            "fixed4": 1.2400258281636884,
+            "fixed5": 1.0919151252641983,
+            "fixed6": 1.0930032569259842,
+            "fixed7": 1.0357903600295781,
+            "fixed8": 0.9934013626836236,
+            "upstream": 1.3084644390770048,
+            "confidence": 1.253574316941881,
+            "shape_policy": 1.253574316941881,
+            "cheap_policy": 1.2522364420821024
+          },
+          "ratio_vs_strongest": {
+            "oracle": 1.2073768855457965,
+            "fixed1": 0.6394739604088061,
+            "fixed2": 0.8806513262529269,
+            "fixed3": 0.85815130372996,
+            "fixed4": 0.9476954750397397,
+            "fixed5": 0.8345011852476778,
+            "fixed6": 0.8353327949034614,
+            "fixed7": 0.791607573806307,
+            "fixed8": 0.759211586510041,
+            "upstream": 1.0,
+            "confidence": 0.9580499702583867,
+            "shape_policy": 0.9580499702583867,
+            "cheap_policy": 0.9570274932083245
+          },
+          "oracle_vs_reference": 1.2073768855457965,
+          "widths": {
+            "1": 10,
+            "2": 11,
+            "3": 4,
+            "4": 9,
+            "5": 2,
+            "6": 2,
+            "7": 2,
+            "8": 2
+          },
+          "rounds": {
+            "oracle": 42,
+            "fixed1": 127,
+            "fixed2": 71,
+            "fixed3": 60,
+            "fixed4": 48,
+            "fixed5": 46,
+            "fixed6": 42,
+            "fixed7": 40,
+            "fixed8": 39,
+            "upstream": 46,
+            "confidence": 58,
+            "shape_policy": 58,
+            "cheap_policy": 58
+          }
+        },
+        "cheap": {
+          "fastest_reference": "upstream",
+          "ratio_vs_serial": {
+            "oracle": 1.582114088672164,
+            "fixed1": 0.836728587032592,
+            "fixed2": 1.153214507200782,
+            "fixed3": 1.1240158710223727,
+            "fixed4": 1.2428928869459295,
+            "fixed5": 1.0933579674636373,
+            "fixed6": 1.0903913033635455,
+            "fixed7": 1.0404609636648836,
+            "fixed8": 0.9904397764897761,
+            "upstream": 1.3088078895883053,
+            "confidence": 1.2535547894391186,
+            "shape_policy": 1.254170565281465,
+            "cheap_policy": 1.2535547894391186
+          },
+          "ratio_vs_strongest": {
+            "oracle": 1.2088207148337327,
+            "fixed1": 0.6393058856756975,
+            "fixed2": 0.8811182423140295,
+            "fixed3": 0.8588089053894226,
+            "fixed4": 0.949637373699581,
+            "fixed5": 0.8353846092779597,
+            "fixed6": 0.8331179174863744,
+            "fixed7": 0.7949684380281111,
+            "fixed8": 0.7567495461853656,
+            "upstream": 1.0,
+            "confidence": 0.9577836437350886,
+            "shape_policy": 0.9582541297760462,
+            "cheap_policy": 0.9577836437350886
+          },
+          "oracle_vs_reference": 1.2088207148337327,
+          "widths": {
+            "1": 10,
+            "2": 11,
+            "3": 5,
+            "4": 8,
+            "5": 2,
+            "6": 2,
+            "7": 1,
+            "8": 3
+          },
+          "rounds": {
+            "oracle": 42,
+            "fixed1": 127,
+            "fixed2": 71,
+            "fixed3": 60,
+            "fixed4": 48,
+            "fixed5": 46,
+            "fixed6": 42,
+            "fixed7": 40,
+            "fixed8": 39,
+            "upstream": 46,
+            "confidence": 58,
+            "shape_policy": 58,
+            "cheap_policy": 58
+          }
+        },
+        "distinct": {
+          "fastest_reference": "upstream",
+          "ratio_vs_serial": {
+            "oracle": 1.575113290210363,
+            "fixed1": 0.8384703146094225,
+            "fixed2": 1.1455379009018067,
+            "fixed3": 1.1131576777939545,
+            "fixed4": 1.2331763993326104,
+            "fixed5": 1.0822056413595529,
+            "fixed6": 1.0883240962479617,
+            "fixed7": 1.036623802135306,
+            "fixed8": 0.9905276405259543,
+            "upstream": 1.3024497076223887,
+            "confidence": 1.2244572534110756,
+            "shape_policy": 1.243736144401036,
+            "cheap_policy": 1.246300045687767
+          },
+          "ratio_vs_strongest": {
+            "oracle": 1.209346726397382,
+            "fixed1": 0.6437640622147655,
+            "fixed2": 0.8795256309688739,
+            "fixed3": 0.854664614901726,
+            "fixed4": 0.946813064731508,
+            "fixed5": 0.8309001376606783,
+            "fixed6": 0.8355977892111386,
+            "fixed7": 0.7959031324346906,
+            "fixed8": 0.7605112387288676,
+            "upstream": 1.0,
+            "confidence": 0.9401186443093548,
+            "shape_policy": 0.954920667663603,
+            "cheap_policy": 0.9568891899579582
+          },
+          "oracle_vs_reference": 1.209346726397382,
+          "widths": {
+            "1": 8,
+            "2": 14,
+            "3": 5,
+            "4": 7,
+            "5": 2,
+            "6": 2,
+            "7": 1,
+            "8": 3
+          },
+          "rounds": {
+            "oracle": 42,
+            "fixed1": 127,
+            "fixed2": 71,
+            "fixed3": 60,
+            "fixed4": 48,
+            "fixed5": 46,
+            "fixed6": 42,
+            "fixed7": 40,
+            "fixed8": 39,
+            "upstream": 46,
+            "confidence": 59,
+            "shape_policy": 58,
+            "cheap_policy": 58
+          }
+        },
+        "units": {
+          "fastest_reference": "upstream",
+          "ratio_vs_serial": {
+            "oracle": 1.5760590510780117,
+            "fixed1": 0.838746460834857,
+            "fixed2": 1.1438098773958039,
+            "fixed3": 1.1117098187496426,
+            "fixed4": 1.2316299877610226,
+            "fixed5": 1.0835793962807085,
+            "fixed6": 1.0881692442545048,
+            "fixed7": 1.038217580038296,
+            "fixed8": 0.9908411109385421,
+            "upstream": 1.3029626062309052,
+            "confidence": 1.2493199132612818,
+            "shape_policy": 1.241591931744883,
+            "cheap_policy": 1.2449370846420222
+          },
+          "ratio_vs_strongest": {
+            "oracle": 1.2095965329635174,
+            "fixed1": 0.6437225879114892,
+            "fixed2": 0.8778531877476636,
+            "fixed3": 0.8532169790854537,
+            "fixed4": 0.94525351830608,
+            "fixed5": 0.8316273936787726,
+            "fixed6": 0.8351500181592043,
+            "fixed7": 0.7968130283044421,
+            "fixed8": 0.7604524536623192,
+            "upstream": 1.0,
+            "confidence": 0.9588302129983635,
+            "shape_policy": 0.952899128346016,
+            "cheap_policy": 0.9554664720910647
+          },
+          "oracle_vs_reference": 1.2095965329635174,
+          "widths": {
+            "1": 9,
+            "2": 14,
+            "3": 4,
+            "4": 7,
+            "5": 2,
+            "6": 1,
+            "7": 1,
+            "8": 4
+          },
+          "rounds": {
+            "oracle": 42,
+            "fixed1": 127,
+            "fixed2": 71,
+            "fixed3": 60,
+            "fixed4": 48,
+            "fixed5": 46,
+            "fixed6": 42,
+            "fixed7": 40,
+            "fixed8": 39,
+            "upstream": 46,
+            "confidence": 58,
+            "shape_policy": 58,
+            "cheap_policy": 58
+          }
+        }
+      }
+    },
+    "reasoning-0": {
+      "prefixes": 127,
+      "actions": 988,
+      "aligned": 91,
+      "unmatched": 0,
+      "serial_ms": 44.928447503823875,
+      "timing_mae_ms": {
+        "shape": 3.1205981862186594,
+        "cheap": 3.3165382331927327,
+        "distinct": 2.1115430886044533,
+        "units": 1.8315556867401652
+      },
+      "prices": {
+        "shape": {
+          "fastest_reference": "fixed4",
+          "ratio_vs_serial": {
+            "oracle": 1.7200085035679542,
+            "fixed1": 0.8433411920889294,
+            "fixed2": 1.1296031202012078,
+            "fixed3": 1.2629792323476066,
+            "fixed4": 1.3493940905130875,
+            "fixed5": 1.2631237948589364,
+            "fixed6": 1.2254411086583477,
+            "fixed7": 1.1942195677609644,
+            "fixed8": 1.134338799453855,
+            "upstream": 1.2689287094062573,
+            "confidence": 1.4317930126133018,
+            "shape_policy": 1.4317930126133018,
+            "cheap_policy": 1.4400989937151667
+          },
+          "ratio_vs_strongest": {
+            "oracle": 1.2746524648806978,
+            "fixed1": 0.6249776829601065,
+            "fixed2": 0.8371187691889866,
+            "fixed3": 0.9359602515136086,
+            "fixed4": 1.0,
+            "fixed5": 0.936067382938258,
+            "fixed6": 0.9081417484142025,
+            "fixed7": 0.8850042964890116,
+            "fixed8": 0.8406282548803361,
+            "upstream": 0.9403692504120615,
+            "confidence": 1.0610636452905196,
+            "shape_policy": 1.0610636452905196,
+            "cheap_policy": 1.0672189865360904
+          },
+          "oracle_vs_reference": 1.2746524648806978,
+          "widths": {
+            "1": 8,
+            "2": 4,
+            "3": 8,
+            "4": 6,
+            "5": 2,
+            "6": 3,
+            "7": 3,
+            "8": 2
+          },
+          "rounds": {
+            "oracle": 36,
+            "fixed1": 127,
+            "fixed2": 72,
+            "fixed3": 53,
+            "fixed4": 44,
+            "fixed5": 40,
+            "fixed6": 37,
+            "fixed7": 34,
+            "fixed8": 33,
+            "upstream": 36,
+            "confidence": 43,
+            "shape_policy": 43,
+            "cheap_policy": 43
+          }
+        },
+        "cheap": {
+          "fastest_reference": "fixed4",
+          "ratio_vs_serial": {
+            "oracle": 1.7326678459502405,
+            "fixed1": 0.8433422253347559,
+            "fixed2": 1.135001534129254,
+            "fixed3": 1.274352522198194,
+            "fixed4": 1.3597849436859337,
+            "fixed5": 1.2755486182218114,
+            "fixed6": 1.2259402451286363,
+            "fixed7": 1.1997822397196238,
+            "fixed8": 1.1337536156975805,
+            "upstream": 1.2668924195867368,
+            "confidence": 1.4524855723784162,
+            "shape_policy": 1.4408740898009225,
+            "cheap_policy": 1.4524855723784162
+          },
+          "ratio_vs_strongest": {
+            "oracle": 1.274221967227805,
+            "fixed1": 0.6202026498754502,
+            "fixed2": 0.8346919411040358,
+            "fixed3": 0.9371721080716188,
+            "fixed4": 1.0,
+            "fixed5": 0.9380517295361536,
+            "fixed6": 0.9015692156478156,
+            "fixed7": 0.8823323462218998,
+            "fixed8": 0.8337742089012576,
+            "upstream": 0.9316858709676579,
+            "confidence": 1.068173007153029,
+            "shape_policy": 1.0596338020151792,
+            "cheap_policy": 1.068173007153029
+          },
+          "oracle_vs_reference": 1.274221967227805,
+          "widths": {
+            "1": 7,
+            "2": 5,
+            "3": 8,
+            "4": 6,
+            "5": 3,
+            "6": 2,
+            "7": 3,
+            "8": 2
+          },
+          "rounds": {
+            "oracle": 36,
+            "fixed1": 127,
+            "fixed2": 72,
+            "fixed3": 53,
+            "fixed4": 44,
+            "fixed5": 40,
+            "fixed6": 37,
+            "fixed7": 34,
+            "fixed8": 33,
+            "upstream": 36,
+            "confidence": 43,
+            "shape_policy": 43,
+            "cheap_policy": 43
+          }
+        },
+        "distinct": {
+          "fastest_reference": "fixed4",
+          "ratio_vs_serial": {
+            "oracle": 1.7498389247875459,
+            "fixed1": 0.8437957250831005,
+            "fixed2": 1.1404094627193637,
+            "fixed3": 1.2755242084415288,
+            "fixed4": 1.3758663164630114,
+            "fixed5": 1.2807962075991612,
+            "fixed6": 1.2562935063471112,
+            "fixed7": 1.2135083469843542,
+            "fixed8": 1.1636767661000924,
+            "upstream": 1.2994160166552378,
+            "confidence": 1.4655266477024638,
+            "shape_policy": 1.4592140842060828,
+            "cheap_policy": 1.4665815855495783
+          },
+          "ratio_vs_strongest": {
+            "oracle": 1.2718088260826963,
+            "fixed1": 0.6132832201694394,
+            "fixed2": 0.8288664742160815,
+            "fixed3": 0.9270698709454305,
+            "fixed4": 1.0,
+            "fixed5": 0.9309016379525519,
+            "fixed6": 0.913092712071555,
+            "fixed7": 0.881995825076933,
+            "fixed8": 0.8457774946417743,
+            "upstream": 0.9444347907256665,
+            "confidence": 1.0651664556117235,
+            "shape_policy": 1.060578391044078,
+            "cheap_policy": 1.0659332000508392
+          },
+          "oracle_vs_reference": 1.2718088260826963,
+          "widths": {
+            "1": 8,
+            "2": 5,
+            "3": 8,
+            "4": 5,
+            "5": 2,
+            "6": 2,
+            "7": 3,
+            "8": 3
+          },
+          "rounds": {
+            "oracle": 36,
+            "fixed1": 127,
+            "fixed2": 72,
+            "fixed3": 53,
+            "fixed4": 44,
+            "fixed5": 40,
+            "fixed6": 37,
+            "fixed7": 34,
+            "fixed8": 33,
+            "upstream": 36,
+            "confidence": 42,
+            "shape_policy": 43,
+            "cheap_policy": 43
+          }
+        },
+        "units": {
+          "fastest_reference": "fixed4",
+          "ratio_vs_serial": {
+            "oracle": 1.7513752944599903,
+            "fixed1": 0.843617209167009,
+            "fixed2": 1.141710581828804,
+            "fixed3": 1.2769081602909416,
+            "fixed4": 1.3780455703780237,
+            "fixed5": 1.2768555754383106,
+            "fixed6": 1.2502286136943934,
+            "fixed7": 1.2090986526816845,
+            "fixed8": 1.1564243216729249,
+            "upstream": 1.2949508751945138,
+            "confidence": 1.4676758588591476,
+            "shape_policy": 1.4602626412211146,
+            "cheap_policy": 1.4675540592990695
+          },
+          "ratio_vs_strongest": {
+            "oracle": 1.2709124662543312,
+            "fixed1": 0.6121838256303738,
+            "fixed2": 0.8284998742934252,
+            "fixed3": 0.9266080801236941,
+            "fixed4": 1.0,
+            "fixed5": 0.9265699211151961,
+            "fixed6": 0.9072476560781895,
+            "fixed7": 0.8774010661708423,
+            "fixed8": 0.8391771263091802,
+            "upstream": 0.9397010541816007,
+            "confidence": 1.0650415997901557,
+            "shape_policy": 1.0596620841940207,
+            "cheap_policy": 1.064953214062792
+          },
+          "oracle_vs_reference": 1.2709124662543312,
+          "widths": {
+            "1": 8,
+            "2": 5,
+            "3": 8,
+            "4": 5,
+            "5": 2,
+            "6": 2,
+            "7": 3,
+            "8": 3
+          },
+          "rounds": {
+            "oracle": 36,
+            "fixed1": 127,
+            "fixed2": 72,
+            "fixed3": 53,
+            "fixed4": 44,
+            "fixed5": 40,
+            "fixed6": 37,
+            "fixed7": 34,
+            "fixed8": 33,
+            "upstream": 36,
+            "confidence": 42,
+            "shape_policy": 43,
+            "cheap_policy": 43
+          }
+        }
+      }
+    },
+    "prose-0": {
+      "prefixes": 127,
+      "actions": 988,
+      "aligned": 119,
+      "unmatched": 6,
+      "serial_ms": 45.33244029130222,
+      "timing_mae_ms": {
+        "shape": 4.903460655761859,
+        "cheap": 5.012632972798103,
+        "distinct": 3.6806064024706884,
+        "units": 3.6000601988793415
+      },
+      "prices": {
+        "shape": {
+          "fastest_reference": "upstream",
+          "ratio_vs_serial": {
+            "oracle": 1.3837025755951298,
+            "fixed1": 0.8600397483525704,
+            "fixed2": 1.1261657033997015,
+            "fixed3": 1.0509611392723583,
+            "fixed4": 0.9958380194954115,
+            "fixed5": 0.8629649670001995,
+            "fixed6": 0.8592430405512215,
+            "fixed7": 0.7818085409829921,
+            "fixed8": 0.7244680970710972,
+            "upstream": 1.1682247315415144,
+            "confidence": 1.2291413317906184,
+            "shape_policy": 1.2291413317906184,
+            "cheap_policy": 1.2206071253632207
+          },
+          "ratio_vs_strongest": {
+            "oracle": 1.1844489662269728,
+            "fixed1": 0.7361937520512145,
+            "fixed2": 0.9639974852387223,
+            "fixed3": 0.8996224021773426,
+            "fixed4": 0.8524370291162793,
+            "fixed5": 0.7386977382866106,
+            "fixed6": 0.7355117704257291,
+            "fixed7": 0.6692278633335965,
+            "fixed8": 0.6201444615156669,
+            "upstream": 1.0,
+            "confidence": 1.0521445905093298,
+            "shape_policy": 1.0521445905093298,
+            "cheap_policy": 1.0448393125118878
+          },
+          "oracle_vs_reference": 1.1844489662269728,
+          "widths": {
+            "1": 17,
+            "2": 22,
+            "3": 7,
+            "4": 4,
+            "5": 1,
+            "6": 4,
+            "8": 1
+          },
+          "rounds": {
+            "oracle": 56,
+            "fixed1": 127,
+            "fixed2": 74,
+            "fixed3": 65,
+            "fixed4": 62,
+            "fixed5": 60,
+            "fixed6": 55,
+            "fixed7": 54,
+            "fixed8": 54,
+            "upstream": 64,
+            "confidence": 68,
+            "shape_policy": 68,
+            "cheap_policy": 68
+          }
+        },
+        "cheap": {
+          "fastest_reference": "upstream",
+          "ratio_vs_serial": {
+            "oracle": 1.3865138401313235,
+            "fixed1": 0.8600388965223512,
+            "fixed2": 1.1293536058101599,
+            "fixed3": 1.0548619110595663,
+            "fixed4": 0.9962712378801925,
+            "fixed5": 0.865384190959301,
+            "fixed6": 0.8529958561937641,
+            "fixed7": 0.779585395708105,
+            "fixed8": 0.724675017109253,
+            "upstream": 1.1686958212196106,
+            "confidence": 1.2199544491139553,
+            "shape_policy": 1.2281831831943504,
+            "cheap_policy": 1.2199544491139553
+          },
+          "ratio_vs_strongest": {
+            "oracle": 1.1863769981520131,
+            "fixed1": 0.73589627078913,
+            "fixed2": 0.9663366509102475,
+            "fixed3": 0.9025974867940818,
+            "fixed4": 0.8524641055364758,
+            "fixed5": 0.7404699967663235,
+            "fixed6": 0.7298698606653757,
+            "fixed7": 0.667055859662916,
+            "fixed8": 0.6200715395328504,
+            "upstream": 1.0,
+            "confidence": 1.0438596827024271,
+            "shape_policy": 1.050900637184328,
+            "cheap_policy": 1.0438596827024271
+          },
+          "oracle_vs_reference": 1.1863769981520131,
+          "widths": {
+            "1": 17,
+            "2": 20,
+            "3": 7,
+            "4": 4,
+            "5": 1,
+            "6": 4,
+            "7": 1,
+            "8": 1
+          },
+          "rounds": {
+            "oracle": 55,
+            "fixed1": 127,
+            "fixed2": 74,
+            "fixed3": 65,
+            "fixed4": 62,
+            "fixed5": 60,
+            "fixed6": 55,
+            "fixed7": 54,
+            "fixed8": 54,
+            "upstream": 64,
+            "confidence": 68,
+            "shape_policy": 68,
+            "cheap_policy": 68
+          }
+        },
+        "distinct": {
+          "fastest_reference": "upstream",
+          "ratio_vs_serial": {
+            "oracle": 1.3796999091994322,
+            "fixed1": 0.8600309165473016,
+            "fixed2": 1.1207694371023555,
+            "fixed3": 1.0372859743340987,
+            "fixed4": 0.9708140806126033,
+            "fixed5": 0.8527564579052824,
+            "fixed6": 0.8537332994260478,
+            "fixed7": 0.7749867931237093,
+            "fixed8": 0.7295006032571764,
+            "upstream": 1.1599077538988372,
+            "confidence": 1.2360851921852936,
+            "shape_policy": 1.2182114784053295,
+            "cheap_policy": 1.209768843691704
+          },
+          "ratio_vs_strongest": {
+            "oracle": 1.1894910647521757,
+            "fixed1": 0.7414649256860734,
+            "fixed2": 0.9662573884303086,
+            "fixed3": 0.8942831624734247,
+            "fixed4": 0.8369752485483204,
+            "fixed5": 0.7351933419178235,
+            "fixed6": 0.7360355136487063,
+            "fixed7": 0.6681451956146685,
+            "fixed8": 0.6289298444683048,
+            "upstream": 1.0,
+            "confidence": 1.0656754280936553,
+            "shape_policy": 1.0502658287355302,
+            "cheap_policy": 1.0429871165403173
+          },
+          "oracle_vs_reference": 1.1894910647521757,
+          "widths": {
+            "1": 16,
+            "2": 19,
+            "3": 7,
+            "4": 4,
+            "5": 1,
+            "6": 5,
+            "7": 1,
+            "8": 1
+          },
+          "rounds": {
+            "oracle": 54,
+            "fixed1": 127,
+            "fixed2": 74,
+            "fixed3": 65,
+            "fixed4": 62,
+            "fixed5": 60,
+            "fixed6": 55,
+            "fixed7": 54,
+            "fixed8": 54,
+            "upstream": 64,
+            "confidence": 67,
+            "shape_policy": 68,
+            "cheap_policy": 68
+          }
+        },
+        "units": {
+          "fastest_reference": "upstream",
+          "ratio_vs_serial": {
+            "oracle": 1.377483465620216,
+            "fixed1": 0.8600858621105204,
+            "fixed2": 1.119643658877224,
+            "fixed3": 1.035366367823573,
+            "fixed4": 0.9671501774245199,
+            "fixed5": 0.8527475642449203,
+            "fixed6": 0.8535777477613838,
+            "fixed7": 0.7774074494381008,
+            "fixed8": 0.7293399502146629,
+            "upstream": 1.1593773233220024,
+            "confidence": 1.2346706272350836,
+            "shape_policy": 1.2158630881191685,
+            "cheap_policy": 1.207438762101823
+          },
+          "ratio_vs_strongest": {
+            "oracle": 1.1881235193330044,
+            "fixed1": 0.7418515480758998,
+            "fixed2": 0.9657284443593153,
+            "fixed3": 0.8930365869645469,
+            "fixed4": 0.8341979422655192,
+            "fixed5": 0.7355220316035804,
+            "fixed6": 0.7362380914227297,
+            "fixed7": 0.6705387743919032,
+            "fixed8": 0.6290790198697875,
+            "upstream": 1.0,
+            "confidence": 1.0649428813195527,
+            "shape_policy": 1.0487207776630612,
+            "cheap_policy": 1.0414545271957785
+          },
+          "oracle_vs_reference": 1.1881235193330044,
+          "widths": {
+            "1": 16,
+            "2": 19,
+            "3": 7,
+            "4": 4,
+            "5": 1,
+            "6": 5,
+            "7": 1,
+            "8": 1
+          },
+          "rounds": {
+            "oracle": 54,
+            "fixed1": 127,
+            "fixed2": 74,
+            "fixed3": 65,
+            "fixed4": 62,
+            "fixed5": 60,
+            "fixed6": 55,
+            "fixed7": 54,
+            "fixed8": 54,
+            "upstream": 64,
+            "confidence": 67,
+            "shape_policy": 68,
+            "cheap_policy": 68
+          }
+        }
+      }
+    }
+  }
+}

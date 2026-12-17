@@ -40,6 +40,8 @@ The second question is hardware-specific. The [grouped expert kernel](https://gi
 
 In the [cross-prompt timing test](docs/results.md#does-it-transfer-to-other-prompts), adding work units to a model of round duration cut prediction error by **29.5% for linear 4 and 24.0% for upstream** across 300 scored rounds. These counts come from completed verification. Using them in a live scheduler will require an estimate available earlier.
 
+**[What a scheduler could recover](docs/scheduling.md)** · Across 2,964 projected actions on three development prompts, perfect knowledge of future matches gave a modeled 22.2% gain over each prompt’s best fixed or capped adaptive policy. Choosing with draft confidence and block shape recovered 1.9%. The machine was paging on battery. These are conditional projections.
+
 ## Get started
 
 Use Apple Silicon macOS, Python 3.12, Git and [uv](https://docs.astral.sh/uv/). Metal access is required for inference. Run from the repository root. Setup fetches a pinned runtime and approximately 9.2 GB of public model files, including two drafters. It verifies their hashes and omits vision weights.

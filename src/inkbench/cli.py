@@ -18,7 +18,7 @@ def main():
     )
     parser.add_argument(
         "command",
-        choices="status study limits overhead invariant timeline traffic divergence projections parity transfer chat pilot generate verify profile probes calibrate benchmark feasibility compare replay autotune soak demo bandwidth groups packed shortlist".split(),
+        choices="status study limits overhead invariant timeline traffic divergence projections parity transfer frontier chat pilot generate verify profile probes calibrate benchmark feasibility compare replay autotune soak demo bandwidth groups packed shortlist".split(),
     )
     parser.add_argument(
         "--prompt",
@@ -124,6 +124,7 @@ def main():
                 "timeline",
                 "traffic",
                 "transfer",
+                "frontier",
                 "limits",
                 "soak",
                 "parity",
@@ -139,6 +140,33 @@ def main():
         )
     if a.direct and (cmd not in ("generate", "chat") or a.contexts):
         parser.error("--direct requires generate or chat without --context")
+    if cmd == "frontier":
+        from .frontier import collect
+
+        if a.input:
+            if len(a.input) != 1 or a.out:
+                parser.error("frontier takes exactly one log to score")
+            from .frontier_analysis import report
+
+            return dump(report(a.input[0]))
+        if (
+            not a.out
+            or a.contexts
+            or a.modes
+            or a.chunk != 32
+            or a.stock_head
+            or a.drafter != "default"
+            or a.suite not in ("dev", "smoke")
+        ):
+            parser.error(
+                "frontier requires --out NEW_FILE and native development prompts with the default drafter"
+            )
+        return collect(
+            a.out,
+            3 if a.limit is None else a.limit,
+            128 if a.tokens is None else a.tokens,
+            2 if a.reps is None else a.reps,
+        )
     if cmd == "transfer":
         from .transfer import capture, report
 

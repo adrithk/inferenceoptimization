@@ -13,3 +13,40 @@ For a fixed drafter, an oversized tree wastes target work. An undersized one rep
 ## Decision rules
 
 If hindsight improves on the strongest fixed or capped upstream policy by less than 5% across prompts, deprioritize scheduling for this action set. If observed expert counts help but a predictor using only pre-verification features fails to improve cost estimates on other prompts, keep expert counts offline. Advance a policy to paired development measurements only when its signal transfers. Reserve held-out prompts for a finalist with exact IDs and a credible gain over the strongest compatible baseline. The overall goal remains a 25% sustained gain on AC.
+
+## First M5 replay
+
+The [collector](../src/inkbench/frontier.py) ran on the 8-core M5 Air with the default drafter. The [log](../evidence/m5/frontier.jsonl) and [report](../evidence/m5/frontier.json) contain **diagnostic data**. Power was battery throughout. All nine serial and mixed-width streams had pageouts and swapins above the timing gate. The machine reached fair thermal state during the second prompt. None of the ratios below measure a deployed speedup.
+
+Three 128-token serial responses gave 381 prefixes after prefill. The first eight possible widths, restricted by the remaining output budget, gave 2,964 actions. The collector verified one maximal tree per prefix and renumbered the smaller subtrees by ancestry. In a separate pair of mixed-width streams per prompt, every output token matched serial. Of 318 timed rounds, 306 matched their projected tokens and parent layout. Every aligned action had the predicted acceptance length. The other 12 proposed different subtrees and were excluded from pricing. This is one reason a path through canonical one-row histories can differ from a real run.
+
+| Development prompt | Aligned / total rounds | Best fixed or capped policy | Hindsight gain over that policy | Shape policy vs that policy |
+| --- | ---: | --- | ---: | ---: |
+| Code | 96 / 102 | Capped upstream | +21.0% | −4.7% |
+| Reasoning | 91 / 91 | Width four | +27.1% | +6.0% |
+| Prose | 119 / 125 | Capped upstream | +18.8% | +4.9% |
+| Geometric mean | 306 / 318 | Best for each prompt | **+22.2%** | **+1.9%** |
+
+For each prompt the [analysis](../src/inkbench/frontier_analysis.py) fits a robust linear model to the other two prompts. Durations are in units of each prompt's serial decode time per token to account for machine speed. Converting a prediction back to milliseconds uses that prompt's measured serial rate. All policies in the table pay the same fitted costs, including the proposal. That model uses the observed number of four-assignment work units. Only the hindsight policy knows future acceptance. The shape policy maximizes expected advancement from drafter probabilities divided by estimated cost from width, branching and depth. Width four here means the four highest-ranked positions, which can include siblings. It differs from fixed linear drafting.
+
+### Can we use routing before verification?
+
+| Available features | Mean absolute round-time error across 306 aligned observations |
+| --- | ---: |
+| Width, branching, depth | 4.18 ms |
+| Above plus confidence and repeated proposal tokens | 4.23 ms |
+| Shape plus distinct experts after verification | 3.33 ms |
+| Shape plus work units after verification | 3.20 ms |
+
+The cheap features lowered work-unit prediction error from 54.9 to 51.9 units per block. They did not improve latency estimates. Under identical work-unit prices, adding even perfect route counts to the probability-based selector changed its modeled gain over capped upstream from 4.1% to 5.0%. Most of the gap to the oracle depends on knowing **which tokens will match**. A runtime route predictor has little support here. The evidence favors reducing verification cost and studying acceptance prediction.
+
+The cap excludes wide suffix copies and larger adaptive trees. The three prompts share the same length cap, and their early responses can be easier to draft than later text. These ratios do not compare a live implementation to the unrestricted exact decoder. They also do not establish whether the 25% sustained target is achievable.
+
+## Reproduce
+
+Use a new output path for a fresh capture on Metal. Scoring the checked-in log uses CPU only and does not load the model.
+
+```sh
+./inkling frontier --suite dev --tokens 128 --limit 3 --reps 2 --out runs/frontier.jsonl
+./inkling frontier --input evidence/m5/frontier.jsonl
+```
