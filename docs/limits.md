@@ -151,7 +151,25 @@ Each timing queues eight calls and divides the synchronized MLX evaluation time 
 
 **This bounds the strategy.** A batch-invariant expert kernel that keeps the per-slot arithmetic but shares weight decoding across routes to the same expert could at best approach native grouped cost. In the earlier 256-token replay, native linear 4 already ran at serial speed (22.4 tok/s) because acceptance fell. Exactness alone therefore cannot produce the 25% target on long responses. The gain must come from rounds that advance several tokens, from weight sharing across routes and from a cheaper verifier.
 
-The planned next kernel keeps `_make_periodic_moe_t1_kernel`'s per-slot reduction and loads each weight chunk once for all slots routed to that expert.
+### Expert projections: exact at native grouped cost
+
+The upstream grouped kernel decodes an expert once for up to four routes. Its helpers for the periodic formats call the same decode-and-dot routine as the single-token kernel. When compiled with the single-token lanes (16 for gate/up), four rows per thread and the per-slot accumulators, those formats already reproduced one-row bits. NVFP4 was the exception. The single-token helper widens weights and activations to `float4` and accumulates FP32 `dot` products. The grouped helper multiplies and adds in `half4` before converting. In the first run the grouped variant was exact on layers 0 and 23 and failed on most cases in layers 6 and 11, the layers with NVFP4 down projections.
+
+[`invariant.grouped_kernel`](../src/inkbench/invariant.py) captures the upstream grouped source and swaps in an NVFP4 helper with the single-token expression, keeping one accumulator per slot. It changes nothing else and leaves the pinned runtime untouched. **The row-exact grouped kernel matched one-row calls in all 40 cases, and cost 0.94–1.03× the native grouped kernel.** Against the one-dispatch per-slot path it cost 0.57–0.65× at eight tokens with four shared experts, and 0.80–0.94× with distinct experts. [Raw results](../evidence/m5/invariant-grouped.json).
+
+| Grouped ms over native ms | Distinct experts | Four shared |
+| --- | ---: | ---: |
+| Layer 0, 8 tokens | 0.999 | 1.021 |
+| Layer 6, 8 tokens | 1.007 | 1.017 |
+| Layer 11, 8 tokens | 1.013 | 1.030 |
+| Layer 23, 8 tokens | 0.998 | 1.018 |
+
+**The expert correction is now about as cheap as the native grouped kernel at kernel level.** The stream test is `--grouped` on parity and overhead. It compares native decoding, the one-dispatch set and the same set with grouped experts.
+
+```sh
+./inkling parity --suite dev --grouped --out runs/parity-dev-grouped.jsonl
+./inkling overhead --grouped --out runs/overhead-grouped.jsonl
+```
 
 ### Dense projections and the head: exact and cheap
 
