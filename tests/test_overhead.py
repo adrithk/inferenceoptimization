@@ -75,3 +75,20 @@ class OverheadTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class ControlSetTests(unittest.TestCase):
+    def test_grouped_sets_and_call_counts(self):
+        from inkbench.overhead import FOCUS
+        from inkbench.projection_probe import expected_calls
+        from inkbench.stream_probe import ALL_INVARIANT, GROUPED, ROTATED
+
+        self.assertEqual(len(GROUPED), len(ALL_INVARIANT))
+        self.assertIn("grouped_experts", GROUPED)
+        self.assertNotIn("invariant_experts", GROUPED)
+        self.assertEqual(ROTATED[-1], "rotation")
+        self.assertIn(GROUPED, FOCUS)
+        self.assertEqual(name(GROUPED), "one-dispatch projections, grouped experts")
+        self.assertEqual(expected_calls(("rotation",), 2)["rotation"], 194)
+        self.assertEqual(expected_calls(ROTATED, 2)["rotation"], 192)
+        self.assertEqual(expected_calls(ROTATED, 2)["grouped_experts"], 96)

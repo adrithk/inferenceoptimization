@@ -255,6 +255,52 @@ def grouped_side(side, x, eids, x_div, x_raw=None):
     )[0]
 
 
+def rotate_rows(
+    x,
+    signs,
+    n_signs=1,
+    T=None,
+    split_qkv=False,
+    out_dtype=None,
+    transpose_for_sg8=False,
+    pad_zero_row=False,
+):
+    """`rht_in_2304_fast` that never takes its 64-row sg8 kernel.
+
+    A one-token QKV rotation has five output rows and uses the per-row kernel. A
+    block of T tokens has 5·T rows and switches to the sg8 kernel at T ≥ 13. This
+    splits such blocks into chunks below 64 rows and reassembles the sign-major
+    `[n_signs, T, 2304]` layout."""
+    import mlx.core as mx
+    from runtime_mlx.inkling import fast_kernels as fk
+
+    out_dtype = mx.float16 if out_dtype is None else out_dtype
+    if T is None:
+        T = int(x.size) // (2304 * (3 if split_qkv else 1))
+    n = 5 if split_qkv else n_signs
+    call = dict(n_signs=n_signs, split_qkv=split_qkv, out_dtype=out_dtype)
+    if transpose_for_sg8 or n * T < 64:
+        return fk.rht_in_2304_fast(
+            x,
+            signs,
+            T=T,
+            transpose_for_sg8=transpose_for_sg8,
+            pad_zero_row=pad_zero_row,
+            **call,
+        )
+    xs = x.reshape(3, T, 2304) if split_qkv else x.reshape(T, 2304)
+    step = max(1, 63 // n)
+    parts = []
+    for a in range(0, T, step):
+        b = min(T, a + step)
+        chunk = xs[:, a:b] if split_qkv else xs[a:b]
+        parts.append(fk.rht_in_2304_fast(chunk, signs, T=b - a, **call).reshape(n, b - a, 2304))
+    out = mx.concatenate(parts, axis=1).reshape(n * T, 2304)
+    if pad_zero_row:
+        out = mx.concatenate([out, mx.zeros((1, 2304), dtype=out.dtype)], axis=0)
+    return out
+
+
 def direct_swiglu(gu, signs, gate_cap, up_cap, also_raw):
     """`swiglu_rht_1152_evolved` with its eight-slot configuration for any slot count."""
     import mlx.core as mx

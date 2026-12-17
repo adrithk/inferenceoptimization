@@ -43,6 +43,9 @@ ALL_INVARIANT = (
 # The one-dispatch set with each expert's weights decoded once for up to four slots.
 GROUPED = tuple("grouped_experts" if f == "invariant_experts" else f for f in ALL_INVARIANT)
 
+# The grouped set plus single-token input rotations for 13- to 32-token blocks.
+ROTATED = (*GROUPED, "rotation")
+
 
 def fingerprint(x):
     a = np.ascontiguousarray(x)

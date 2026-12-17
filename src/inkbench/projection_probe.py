@@ -21,6 +21,8 @@ from .study import REPLAY
 def expected_calls(families, blocks):
     """One intercepted call per block for the head, two stages per visit for dense."""
     per = {"head": 1, "invariant_head": 1, "invariant_dense": 96}
+    # QKV and expert inputs in every visit, plus the head unless a head control runs it.
+    per["rotation"] = 96 + (0 if {"head", "invariant_head"} & set(families) else 1)
     return Counter({k: blocks * per.get(k, 48) for k in families})
 
 
@@ -73,6 +75,15 @@ def row_control(mx, model, families, *, router_pairs=None, message_pairs=None):
     plan = m.sigmoid_top8_norm_and_plan_fast
 
     attention = m.gqa_relpos_sinks_sdpa_fast
+    rotation = m.rht_in_2304_fast
+
+    def rotate(x, signs, n_signs=1, T=None, split_qkv=False, **kw):
+        if T is None or T == 1:
+            return rotation(x, signs, n_signs=n_signs, T=T, split_qkv=split_qkv, **kw)
+        from .invariant import rotate_rows
+
+        counts["rotation"] += 1
+        return rotate_rows(x, signs, n_signs=n_signs, T=T, split_qkv=split_qkv, **kw)
 
     def attend(
         q,
@@ -337,6 +348,8 @@ def row_control(mx, model, families, *, router_pairs=None, message_pairs=None):
     with ExitStack() as stack:
         if "attention" in families:
             stack.enter_context(patch.object(m, "gqa_relpos_sinks_sdpa_fast", attend))
+        if "rotation" in families:
+            stack.enter_context(patch.object(m, "rht_in_2304_fast", rotate))
         if "messages" in families:
             for name in (
                 "_msg_3x_shared_h_compiled",

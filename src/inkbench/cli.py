@@ -150,14 +150,14 @@ def main():
             parser.error(
                 "parity --suite dev requires --out NEW_FILE and the default drafter"
             )
-        from .stream_probe import GROUPED
+        from .stream_probe import GROUPED, ROTATED
 
         return suite_run(
             a.out,
             a.tokens or 256,
             a.modes or ("linear4", "upstream"),
             chunk=a.chunk,
-            sets=((), GROUPED) if a.grouped else None,
+            sets=((), GROUPED, ROTATED) if a.grouped else None,
         )
     if cmd == "overhead":
         from . import overhead
