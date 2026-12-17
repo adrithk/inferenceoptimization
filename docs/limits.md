@@ -74,16 +74,16 @@ The last window ran at 0.86 of the first. The thermal state left "nominal" after
 
 The [suite](../evidence/m5/parity-dev.jsonl) used the default drafter on AC, the first development prompt in each domain at native length (39–61 tokens) and a 256-token cap. Cells give the first differing token, or ✓ when all 256 matched, then unequal score rows over rows compared.
 
-| Prompt · decoder | Native | Six projection controls | Plus one-row attention | Plus one-dispatch experts | One-dispatch dense, experts and head |
-| --- | ---: | ---: | ---: | ---: | ---: |
-| Code · linear 4 | 84 · 84/84 | ✓ · 41/255 | ✓ · **0/255** | ✓ · **0/255** | ✓ · **0/255** |
-| Code · upstream | 131 · 131/131 | 144 · 88/144 | ✓ · **0/255** | ✓ · **0/255** | ✓ · **0/255** |
-| Reasoning · linear 4 | 93 · 93/93 | ✓ · 61/255 | ✓ · **0/255** | ✓ · **0/255** | ✓ · **0/255** |
-| Reasoning · upstream | ✓ · 255/255 | ✓ · 252/255 | 161 · 137/161 | 161 · 137/161 | 161 · 137/161 |
-| Prose · linear 4 | 119 · 119/119 | ✓ · 39/255 | ✓ · **0/255** | ✓ · **0/255** | ✓ · **0/255** |
-| Prose · upstream | 64 · 64/64 | 76 · 42/76 | ✓ · **0/255** | ✓ · **0/255** | ✓ · **0/255** |
+| Prompt · decoder | Native | Six projection controls | Plus one-row attention | Plus one-dispatch experts | One-dispatch dense, experts and head | Same, grouped experts |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Code · linear 4 | 84 · 84/84 | ✓ · 41/255 | ✓ · **0/255** | ✓ · **0/255** | ✓ · **0/255** | ✓ · **0/255** |
+| Code · upstream | 131 · 131/131 | 144 · 88/144 | ✓ · **0/255** | ✓ · **0/255** | ✓ · **0/255** | ✓ · **0/255** |
+| Reasoning · linear 4 | 93 · 93/93 | ✓ · 61/255 | ✓ · **0/255** | ✓ · **0/255** | ✓ · **0/255** | ✓ · **0/255** |
+| Reasoning · upstream | ✓ · 255/255 | ✓ · 252/255 | 161 · 137/161 | 161 · 137/161 | 161 · 137/161 | 161 · 137/161 |
+| Prose · linear 4 | 119 · 119/119 | ✓ · 39/255 | ✓ · **0/255** | ✓ · **0/255** | ✓ · **0/255** | ✓ · **0/255** |
+| Prose · upstream | 64 · 64/64 | 76 · 42/76 | ✓ · **0/255** | ✓ · **0/255** | ✓ · **0/255** | ✓ · **0/255** |
 
-The last column keeps one-row router products, message gates and attention. A [focused rerun](../evidence/m5/parity-dev-invariant.jsonl) produced it after two errors were fixed. The first all-invariant run [failed on every stream](../evidence/m5/parity-dev.jsonl):
+The last two columns keep one-row router products, message gates and attention. The [grouped-expert column](../evidence/m5/parity-dev-grouped.jsonl) replaces the per-slot expert kernel with the [row-exact grouped kernel](#expert-projections-exact-at-native-grouped-cost) and changed no result. A [focused rerun](../evidence/m5/parity-dev-invariant.jsonl) produced it after two errors were fixed. The first all-invariant run [failed on every stream](../evidence/m5/parity-dev.jsonl):
 
 - MLX batched matrix-vector products for the router, `(T,1,K) @ W.T`, differ from one-row `(1,K) @ W.T` products at every tested width.
 - The head's input rotation switches kernels once n_signs × T reaches 64. With eight sign blocks that happens at eight tokens. The head now rotates at most seven tokens per call.
