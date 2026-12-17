@@ -4,7 +4,7 @@ Run one inference process at a time. Keep the power source stable and record the
 
 ## 1. Find a clean operating range
 
-Run `scripts/first_light.sh` first. This loads one model for the six decoder variants, logit replay, forced rollback cases and route capture. The pilot uses 32-token prefill chunks to reduce temporary memory. Explicitly pass `--chunk 32` to reuse that setting in later experiments. The general CLI default is 256. Read [memory and parity findings](memory.md) before interpreting results.
+Run `scripts/first_light.sh` first. This loads one model for the six decoder variants, logit replay, forced rollback cases and route capture. The pilot uses 32-token prefill chunks to reduce temporary memory. Use `--chunk 32` to fix this setting across comparisons. An experiment containing an [exact verifier](exact.md) defaults to 32 for every participant. An ordinary serial-only benchmark defaults to 256. Read [memory and parity findings](memory.md) before interpreting results.
 
 Feasibility, benchmark and soak store the initial eight-token serial pass in a separate `.startup.jsonl` file. This isolates initial residency and compilation from the measured rows. The ordinary per-mode warmups and reference checks still apply. A measured run fails for any increase in swap usage, swapouts or pageouts, over 1,024 swapins, a power source change or a critical thermal state. Telemetry is system-wide.
 

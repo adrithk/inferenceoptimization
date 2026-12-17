@@ -7,9 +7,11 @@ from pathlib import Path
 from . import host
 from .analysis import mismatch
 from .engine import Engine, write
+from .exact import METHODS
 from .prompts import suite
 
 MODES = ("serial", "upstream", "linear2", "linear3", "linear4", "linear6", "linear8")
+ALLOWED = set(MODES) | {"exact-" + name for name in METHODS}
 REPLAY = ("explain", "prose", "Explain how black holes work.")
 
 
@@ -47,11 +49,11 @@ def collect(
         raise ValueError("invalid study dimensions")
     if drafter == "none" and (stock or set(modes) | set(long_modes) != {"serial"}):
         raise ValueError("without a drafter use serial only and omit --stock-head")
-    if len(set(modes)) != len(modes) or not set(modes) <= set(MODES) or not modes:
+    if len(set(modes)) != len(modes) or not set(modes) <= ALLOWED or not modes:
         raise ValueError("use distinct baseline modes")
     if (
         len(set(long_modes)) != len(long_modes)
-        or not set(long_modes) <= set(MODES)
+        or not set(long_modes) <= ALLOWED
         or not long_modes
     ):
         raise ValueError("use distinct long replay modes")
@@ -168,7 +170,12 @@ def collect(
             for rep in range(replay):
                 for mode in long_modes if rep % 2 == 0 else reversed(long_modes):
                     trial("repeat", REPLAY, mode, 256, rep)
-        for mode in ("serial", "upstream", "linear4"):
+        for mode in (
+            "serial",
+            "upstream",
+            "linear4",
+            *(m for m in modes if m.startswith("exact-")),
+        ):
             if mode not in modes:
                 continue
             for ctx in contexts:

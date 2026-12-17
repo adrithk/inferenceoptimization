@@ -1,0 +1,284 @@
+"""Opt-in greedy verification on M5. The packed weights and serial prefill are shared.
+
+Uses the pinned LookAtMyQuant block and expert interfaces (see UPSTREAM-LICENSE).
+Only the local verifier has alternate operation bindings. It never changes classes,
+global MLX functions, the reference model or acceptance logic.
+"""
+
+from copy import copy
+from functools import cache
+from hashlib import sha256
+from pathlib import Path
+from types import MethodType
+
+from . import invariant
+
+PREFIX = "exact-"
+METHODS = frozenset(
+    {"upstream", "nocopy", "copy8", "skip"} | {f"linear{i}" for i in range(2, 9)}
+)
+
+
+@cache
+def revision():
+    """Fingerprint local implementation files once, before any trial timers."""
+    h = sha256()
+    for name in ("engine", "policy", "invariant", "exact", "shortlist"):
+        h.update(name.encode() + b"\0")
+        h.update(Path(__file__).with_name(name + ".py").read_bytes())
+    return h.hexdigest()
+
+
+def decoder(mode):
+    """Return the proposal method, rejecting unrecognized exact variants."""
+    if not mode.startswith(PREFIX):
+        return mode
+    name = mode[len(PREFIX) :]
+    if name not in METHODS:
+        raise ValueError(f"unsupported exact proposal method {name!r}")
+    return name
+
+
+def _stage(original, mx):
+    stage = copy(original)
+
+    def dense(x, T, W_cached=None):
+        if W_cached is not None:
+            raise ValueError("exact verification requires packed projections")
+        return invariant.dense_rows(original, x, T)
+
+    def sg8(x, T=8, **kwargs):
+        if x.shape != (original.n_mats, original.n, 8) or T > 8:
+            raise ValueError("unexpected transposed activation")
+        return dense(mx.contiguous(x.transpose(0, 2, 1)[:, :T, :]), T)
+
+    stage.matmul_rotated_f16 = dense
+    stage.matmul_rotated_sg8_f16 = sg8
+    return stage
+
+
+def _gate(fn, mx):
+    def apply(h, messages, *weights):
+        return mx.concatenate(
+            [
+                fn(
+                    mx.contiguous(h[..., i : i + 1, :]),
+                    mx.contiguous(messages[..., i : i + 1, :]),
+                    *weights,
+                )
+                for i in range(h.shape[-2])
+            ],
+            axis=-2,
+        )
+
+    return apply
+
+
+def _moe(layer, h, x, residual, conv_weight, cache, slot, T, tree_lag=None):
+    """Match the T=1 router products and keep the fused top-8 and both work plans."""
+    import mlx.core as mx
+    from runtime_mlx.inkling import model as m
+
+    scores = mx.concatenate([h[i : i + 1] @ layer.router_w_f16.T for i in range(T)])
+    gu, dn = layer.gu_unified, layer.dn_unified
+    ids, weights, gate_plan, down_plan = m.sigmoid_top8_norm_and_plan_fast(
+        scores,
+        layer.router_bias,
+        layer.cfg.route_scale,
+        gu.exp_fid,
+        gu.fids,
+        dn.exp_fid,
+        dn.fids,
+    )
+    down = invariant.project(
+        layer,
+        h,
+        x,
+        ids,
+        invariant.grouped_side,
+        plans=(gate_plan, down_plan),
+    )
+    prev = cache.get_conv_prev(slot, 3, 2304)
+    if layer.dn_signs_out is None:
+        out, new, raw = m.moe_wsum_sconv4_res_fused(
+            down, weights, prev, conv_weight, residual, T, tree_lag=tree_lag
+        )
+    else:
+        raw = layer._sum_fast(down, ids, weights, False).reshape(1, T, 2304)
+        out, new = m.short_conv4_res_fused(
+            prev,
+            raw,
+            conv_weight,
+            T,
+            2304,
+            residual=residual,
+            tree_lag=tree_lag,
+        )
+    cache.set_conv_after(slot, 3, prev, raw, new)
+    return out
+
+
+def causal_paths(width, tree):
+    """Read CPU ancestry once per block. A linear prefix uses the original KV buffer."""
+    if not 2 <= width <= 32:
+        raise ValueError("verification must have 2 to 32 positions")
+    if tree is None:
+        return (None,) * width
+    parents = tree["parents"]
+    if len(parents) != width or parents[0] != -1:
+        raise ValueError("invalid root or tree width")
+    paths = [[0]]
+    for i, p in enumerate(parents[1:], 1):
+        if not 0 <= p < i:
+            raise ValueError("invalid parent")
+        paths.append([*paths[p], i])
+    if paths != tree["paths"]:
+        raise ValueError("inconsistent tree ancestry")
+    return tuple(None if len(p) == i + 1 else p for i, p in enumerate(paths))
+
+
+class Verification:
+    def __init__(self, base, mx):
+        from runtime_mlx.inkling import model as m
+
+        self.mx = mx
+        self.attention = m.gqa_relpos_sinks_sdpa_fast
+        self.paths = ()
+        self.native = copy(base)
+        self.block = copy(base)
+        self.block.layers = []
+        overrides = dict(
+            rht_in_2304_fast=invariant.rotate_rows,
+            gqa_relpos_sinks_sdpa_fast=self.attend,
+        )
+        for name in (
+            "_msg_3x_shared_h_compiled",
+            "_msg_3x_split_h_compiled",
+            "_msg_1x_compiled",
+        ):
+            overrides[name] = _gate(getattr(m, name), mx)
+        forward = invariant.bind_operations(
+            m.PackedDecoderLayer.forward_fast, **overrides
+        )
+        for original in base.layers:
+            layer = copy(original)
+            layer.qkv_stage = _stage(original.qkv_stage, mx)
+            layer.o_stage = _stage(original.o_stage, mx)
+            layer.moe = copy(original.moe)
+            layer.moe.forward_fast_fused_prerot = MethodType(_moe, layer.moe)
+            layer.forward_fast = MethodType(forward, layer)
+            self.block.layers.append(layer)
+        # The prompt path requests only the last logit. The private head also
+        # lets a diagnostic observe every chosen row without touching serial.
+        head = copy(base.lm_head)
+        head._ordered_logits = lambda x: (
+            base.lm_head._ordered_logits(x)
+            if x.shape[0] == 1
+            else invariant.head_rows(head, x)
+        )
+        self.native.lm_head = self.block.lm_head = head
+
+    def run(self, ids, cache, **kwargs):
+        if not kwargs["all_logits"]:
+            return self.native._forward_core_fast(ids, cache, **kwargs)
+        width = len(ids) if isinstance(ids, (list, tuple)) else int(ids.size)
+        if width == 1:
+            return self.native._forward_core_fast(ids, cache, **kwargs)
+        if self.paths:
+            raise RuntimeError("overlapping verification on the same model")
+        self.paths = causal_paths(width, kwargs.get("tree_spec"))
+        try:
+            return self.block._forward_core_fast(ids, cache, **kwargs)
+        finally:
+            self.paths = ()
+
+    def attend(
+        self,
+        q,
+        kv,
+        rel,
+        rel_proj,
+        q_in,
+        sinks,
+        T,
+        length,
+        start,
+        position,
+        capacity,
+        sliding,
+        **kw,
+    ):
+        mx = self.mx
+        # Positions are absolute. Storage is relative to the sliding window's
+        # first retained key. A newly appended block is still contiguous.
+        stored = length - T
+        if (
+            len(self.paths) != T
+            or stored < 0
+            or start + stored != position
+            or kv is None
+            or kv.dtype != mx.float16
+            or kv.shape != (2, 8, capacity, 128)
+            or (not sliding and start != 0)
+            or (sliding and stored < min(1024, position))
+            or kw.get("kv_fp8")
+            or kw.get("kv_q4_scales") is not None
+            or kw.get("kv_lm_spec") is not None
+        ):
+            raise ValueError("unsupported FP16 KV layout")
+        queries, relative, inputs = (
+            q.reshape(T, -1),
+            rel.reshape(T, -1),
+            q_in.reshape(T, -1),
+        )
+        result = []
+        for i, path in enumerate(self.paths):
+            buffer, cap, active = kv, capacity, stored + i + 1
+            if path is not None:
+                # Sibling keys change the serial reduction order even when masked.
+                gather = mx.array([stored + j for j in path], dtype=mx.int32)
+                buffer = mx.concatenate(
+                    [kv[:, :, :stored, :], mx.take(kv, gather, axis=2)], axis=2
+                )
+                cap = active = stored + len(path)
+            result.append(
+                self.attention(
+                    queries[i : i + 1],
+                    buffer,
+                    relative[i : i + 1],
+                    rel_proj,
+                    inputs[i : i + 1],
+                    sinks,
+                    1,
+                    active,
+                    start,
+                    start + active - 1,
+                    cap,
+                    sliding,
+                )
+            )
+        return mx.concatenate(result)
+
+
+def build(model, mx):
+    """Return a separate greedy target with normal prefill and specialized block math."""
+    from runtime_mlx.inkling import fast_kernels as fk
+    from runtime_mlx.inkling.generate import _unwrap_model
+
+    base = _unwrap_model(model)
+    cfg = base.cfg
+    if (
+        not base._fast
+        or not fk._has_mpp()
+        or cfg.global_kv_mode != "fp16"
+        or cfg.moe_k_max != 8
+        or cfg.moe_ratio_thr > 0
+        or cfg.sliding_window_size != 1024
+        or base.split is not None
+        or len(base.layers) != 24
+    ):
+        raise ValueError("exact decoding needs the pinned M5 packed FP16-cache model")
+    verifier = Verification(base, mx)
+    target = copy(verifier.native)
+    target._forward_core_fast = verifier.run
+    return target

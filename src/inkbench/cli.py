@@ -27,7 +27,7 @@ def main():
     parser.add_argument(
         "--mode",
         default=None,
-        help="serial, upstream, nocopy, copy8, linear2..8, skip, calibrated, adaptive",
+        help="serial, upstream, nocopy, copy8, linear2..8, skip, calibrated, adaptive, exact-linear4, exact-upstream",
     )
     parser.add_argument("--modes", nargs="+")
     parser.add_argument("--aa-pairs", type=int, default=4)
@@ -98,10 +98,26 @@ def main():
         parser.error(
             "--idle-seconds requires study or limits and a nonnegative integer"
         )
+    exact = [
+        m
+        for m in [a.mode, *(a.modes or []), *(a.long_modes or [])]
+        if m and m.startswith("exact-")
+    ]
+    if exact:
+        from .exact import decoder
+
+        try:
+            for m in exact:
+                decoder(m)
+        except ValueError as error:
+            parser.error(str(error))
+        if a.drafter == "none":
+            parser.error("exact speculative verification requires a drafter")
     if a.chunk is None:
         a.chunk = (
             32
-            if cmd
+            if exact
+            or cmd
             in (
                 "chat",
                 "study",
@@ -146,18 +162,28 @@ def main():
     if cmd == "parity" and not a.input and a.suite == "dev":
         from .stream_probe import suite_run
 
-        if not a.out or a.drafter != "default":
+        if (
+            not a.out
+            or a.drafter == "none"
+            or a.stock_head
+            or (a.contexts and len(a.contexts) != 1)
+        ):
             parser.error(
-                "parity --suite dev requires --out NEW_FILE and the default drafter"
+                "parity --suite dev requires --out NEW_FILE, one context and a tiled drafter"
             )
+        if a.grouped and exact:
+            parser.error("--grouped is for native decoders only")
         from .stream_probe import GROUPED, ROTATED
 
         return suite_run(
             a.out,
             a.tokens or 256,
             a.modes or ("linear4", "upstream"),
+            drafter=a.drafter,
             chunk=a.chunk,
             sets=((), GROUPED, ROTATED) if a.grouped else None,
+            context=(a.contexts or [0])[0],
+            limit=3 if a.limit is None else a.limit,
         )
     if cmd == "overhead":
         from . import overhead

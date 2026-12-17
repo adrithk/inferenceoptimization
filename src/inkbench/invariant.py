@@ -6,7 +6,7 @@ configuration. Blocks of
 2-32 tokens switch to a grouped kernel with half-precision partial sums and to a
 different SwiGLU tiling. The helpers here launch the single-token kernels once over
 every slot of a block, so each slot executes the code it would execute alone, in one
-dispatch per kernel rather than one per token. Nothing here changes normal decoding.
+dispatch per kernel. The opt-in exact verifier uses the grouped implementation.
 The probe checks bits against one-row calls on real packed layers before timing.
 """
 
@@ -14,6 +14,7 @@ import math
 import random
 import statistics
 import time
+from types import FunctionType, SimpleNamespace
 
 from . import host
 from .engine import check_assets
@@ -169,6 +170,18 @@ def _pp7_exact(n, lpr, rps, c_val):
 _GROUPED = {}
 
 
+def bind_operations(fn, **replacements):
+    """Reuse a pinned Python function with private bindings for selected operations."""
+    if not replacements.keys() <= set(fn.__code__.co_names):
+        raise RuntimeError("pinned operation bindings changed")
+    clone = FunctionType(
+        fn.__code__, {**fn.__globals__, **replacements}, fn.__name__,
+        fn.__defaults__, fn.__closure__,
+    )
+    clone.__kwdefaults__ = fn.__kwdefaults__
+    return clone
+
+
 def grouped_kernel(n, fids, rps, sg, lpr):
     """Upstream's grouped periodic MoE kernel with the NVFP4 helper made row-exact.
 
@@ -181,24 +194,24 @@ def grouped_kernel(n, fids, rps, sg, lpr):
     import mlx.core as mx
     from runtime_mlx.inkling import fast_kernels as fk
 
-    seen = {}
-    real = mx.fast.metal_kernel
-    mx.fast.metal_kernel = lambda **kw: seen.update(kw) or kw
-    try:
-        fk._make_unified_moe_kernel.__wrapped__(
-            n, fids, "grouped", rps=rps, sg=sg, lpr=lpr, n_rg=1, stage_rtr=False, per_expert=True
-        )
-    finally:
-        mx.fast.metal_kernel = real
+    # Capture only this invocation of the source builder. Never replace MLX's
+    # process-wide compiler, even briefly, when another kernel could be created.
+    capture = SimpleNamespace(fast=SimpleNamespace(metal_kernel=lambda **kw: kw))
+    build = bind_operations(fk._make_unified_moe_kernel.__wrapped__, mx=capture)
+    seen = build(
+        n, fids, "grouped", rps=rps, sg=sg, lpr=lpr, n_rg=1, stage_rtr=False, per_expert=True
+    )
     header = seen["header"]
     if 7 in fids:
+        if "half2(lut_e2m1[idx & 15u], lut_e2m1[idx >> 4u])" not in seen["source"]:
+            raise RuntimeError("NVFP4 nibble order changed")
         for c_val in (1, 2, 3, 4):
             start = header.index(f"inline void umoe_pp7_c{c_val}(")
             end = header.find("inline void ", start + 1)
             end = len(header) if end < 0 else end
             body = _pp7_exact(n, math.gcd(n // 16, lpr), rps, c_val)
             header = header[:start] + body + ("\n" if end < len(header) else "") + header[end:]
-    _GROUPED[key] = real(
+    _GROUPED[key] = mx.fast.metal_kernel(
         name=seen["name"] + "_rowexact",
         input_names=seen["input_names"],
         output_names=seen["output_names"],
@@ -208,26 +221,29 @@ def grouped_kernel(n, fids, rps, sg, lpr):
     return _GROUPED[key]
 
 
-def grouped_side(side, x, eids, x_div, x_raw=None):
+def grouped_side(side, x, eids, x_div, x_raw=None, *, plan=None):
     """The grouped periodic kernel with the single-token lanes and rows per thread.
 
     Each work unit decodes one expert's weights once for up to four slots and keeps
-    one accumulator per slot. A hypothesis until the bits match the one-row calls."""
+    one accumulator per slot. A fused router can supply its plan directly."""
     import mlx.core as mx
     from runtime_mlx.inkling import fast_kernels as fk
 
     if single_token_path(side, x_div) != "periodic":
         raise ValueError("grouped invariance is only defined for periodic sides")
     ns = int(eids.size)
-    ids = (eids if eids.dtype == mx.uint32 else eids.astype(mx.uint32)).reshape(-1)
     sg, rps, lpr = (4 if side.n_cols == 2048 else 8), 4, 16
-    plan = fk._make_moe_plan_only_kernel(side.fids, plan_cap=256, n_experts=128)(
-        inputs=[ids, side.exp_fid, fk._u32(ns)],
-        grid=(128, 1, 1),
-        threadgroup=(128, 1, 1),
-        output_shapes=[(513,)],
-        output_dtypes=[mx.uint32],
-    )[0]
+    if plan is None:
+        ids = (eids if eids.dtype == mx.uint32 else eids.astype(mx.uint32)).reshape(-1)
+        plan = fk._make_moe_plan_only_kernel(side.fids, plan_cap=256, n_experts=128)(
+            inputs=[ids, side.exp_fid, fk._u32(ns)],
+            grid=(128, 1, 1),
+            threadgroup=(128, 1, 1),
+            output_shapes=[(513,)],
+            output_dtypes=[mx.uint32],
+        )[0]
+    elif plan.dtype != mx.uint32 or plan.size not in (129, 513) or ns > plan.size // 2:
+        raise ValueError("invalid expert plan for this block")
     ntg = fk._moe_row_blocks(side.m_rows, side.n_cols, sg, rps, lpr)
     kernel = grouped_kernel(side.n_cols, tuple(side.fids), rps, sg, lpr)
     tail = (
@@ -513,7 +529,7 @@ def head_rows(head, x2):
     return dense_rows(head.stage, x_rot, T)
 
 
-def project(layer, raw, rotated, eids, side_fn=None):
+def project(layer, raw, rotated, eids, side_fn=None, *, plans=None):
     """Batch-invariant `PackedMoE._project_fast` for static top-eight routing."""
     from runtime_mlx.inkling import fast_kernels as fk
     from runtime_mlx.inkling.kernels import rotate_trellis_output
@@ -521,7 +537,12 @@ def project(layer, raw, rotated, eids, side_fn=None):
     if not fk._has_mpp():
         raise ValueError("expected the M5 evolved single-token path")
     side_fn = side_fn or direct_side
-    gu = side_fn(layer.gu_unified, rotated, eids, 8, raw)
+    if plans is not None and (side_fn is not grouped_side or len(plans) != 2):
+        raise ValueError("only grouped experts take gate/up and down plans")
+    if plans is None:
+        gu = side_fn(layer.gu_unified, rotated, eids, 8, raw)
+    else:
+        gu = grouped_side(layer.gu_unified, rotated, eids, 8, raw, plan=plans[0])
     if layer.gu_signs_out is not None:
         # Batched over independent rows with fixed matrix shapes. The probe checks bits.
         gu = rotate_trellis_output(
@@ -536,7 +557,9 @@ def project(layer, raw, rotated, eids, side_fn=None):
         need_raw,
     )
     act_rot, act_raw = activation if need_raw else (activation, None)
-    return side_fn(layer.dn_unified, act_rot, eids, 1, act_raw)
+    if plans is None:
+        return side_fn(layer.dn_unified, act_rot, eids, 1, act_raw)
+    return grouped_side(layer.dn_unified, act_rot, eids, 1, act_raw, plan=plans[1])
 
 
 def per_row(layer, raw, rotated, eids):

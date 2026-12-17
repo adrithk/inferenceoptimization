@@ -6,6 +6,8 @@ Inkbench is a local inference and measurement project for the 8-core Apple M5 GP
 
 The target is a **25% sustained decoding improvement** over the strongest tested exact-compatible baseline on this Mac. This is a research goal. A faster individual GPU kernel does not establish a faster model.
 
+**[Run the exact verifier](docs/exact.md)** · `exact-linear4` and `exact-upstream` now work in chat, generation and paired benchmarks. On three development prompts both modes matched the serial token IDs and all **1,530 committed score rows** across six 256-token streams. The checks ran on battery with paging, so they establish correctness on those streams only.
+
 **[M5 baseline and GPU profile](docs/results.md)** · All 84 trials at 32 tokens reproduced serial output. At 128 tokens, only 8 of 36 speculative trials matched in the separate plugged-in test. Every unmodified speculative mode diverged on the 256-token replay. No sustained speedup has qualified.
 
 **[Exact serial baseline on AC](docs/results.md#how-stable-is-the-exact-serial-baseline)** · Three clean 256-token replays of one prompt reached **20.88 decode tokens/s** with the model resident. Median time to the first token was **0.258 seconds**. Seven qualifying pairs of shorter serial requests had a median within-pair difference of 0.35%.
@@ -47,10 +49,12 @@ scripts/bootstrap.sh
 ./inkling status
 INK_METAL_TEST=1 scripts/test.sh
 ./inkling generate --mode serial --prompt "Why does a soap bubble show colors?"
-./inkling generate --mode upstream --prompt "Explain the Euclidean algorithm."
+./inkling generate --mode exact-upstream --tokens 512 --prompt "Explain the Euclidean algorithm."
 ```
 
 For a resident session with serial decoding, use `./inkling chat --drafter none --tokens 512`. This is the reference path for exact greedy output. Type `/clear` to start over or `/quit` to exit.
+
+Use `./inkling chat --mode exact-linear4 --tokens 512` for a fixed four-position verification block or `--mode exact-upstream` for adaptive trees and suffix copying.
 
 For the speculative interactive path with an explicit answer prefix, try the following. This can change both the generation and the output length.
 

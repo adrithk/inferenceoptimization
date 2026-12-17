@@ -58,6 +58,11 @@ def bench(engine, args, profile):
     profiles = (
         profile if any(m in ("calibrated", "adaptive") for m in args.modes) else None
     )
+    revision = []
+    if any(m.startswith("exact-") for m in args.modes):
+        from . import exact
+
+        revision.append(exact.revision())
     key = digest(
         [
             tasks,
@@ -68,6 +73,7 @@ def bench(engine, args, profile):
             args.tokens,
             profiles,
             split,
+            *revision,
         ]
     )
     path = Path(args.out)

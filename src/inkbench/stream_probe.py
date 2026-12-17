@@ -41,7 +41,9 @@ ALL_INVARIANT = (
 
 
 # The one-dispatch set with each expert's weights decoded once for up to four slots.
-GROUPED = tuple("grouped_experts" if f == "invariant_experts" else f for f in ALL_INVARIANT)
+GROUPED = tuple(
+    "grouped_experts" if f == "invariant_experts" else f for f in ALL_INVARIANT
+)
 
 # The grouped set plus single-token input rotations for 13- to 32-token blocks.
 ROTATED = (*GROUPED, "rotation")
@@ -108,7 +110,7 @@ def check_stream(engine, model, prompt, ref, order, scores, row, families):
         # Enter after prefill. The drafter and its shortlist never call this target head.
         with (
             row_control(engine.mx, model, families) as calls,
-            verification_shapes(engine.rt.model) as shapes,
+            verification_shapes(model) as shapes,
             patch.object(Inkling2Cache, "commit_tree_verify", tree),
         ):
             head = model.lm_head._ordered_logits
@@ -251,18 +253,28 @@ def suite_run(
     drafter="default",
     chunk=32,
     sets=None,
+    context=0,
+    limit=3,
 ):
-    """Repeat the three parity streams on each development prompt at native length.
+    """Verify ordinary engine calls and replay the actual committed score rows.
 
     Builds serial references in the same process, so no routing capture is needed.
     The file holds hashes and counts only."""
-    from .prompts import suite
+    from .prompts import prompt_ids, suite
+    from .exact import METHODS
 
     path = Path(target)
     if path.exists():
         raise FileExistsError(path)
-    if tokens < 2 or not modes or set(modes) - {"linear4", "upstream"}:
-        raise ValueError("use linear4 and/or upstream with at least two tokens")
+    allowed = {"linear4", "upstream"} | {"exact-" + m for m in METHODS}
+    if tokens < 2 or not modes or set(modes) - allowed or len(set(modes)) != len(modes):
+        raise ValueError("use distinct development decoders and at least two tokens")
+    if not 1 <= limit <= len(suite("dev")) or context < 0:
+        raise ValueError("invalid development limit or context")
+    if sets and any(m.startswith("exact-") for m in modes):
+        raise ValueError(
+            "the exact verifier cannot be combined with diagnostic substitutions"
+        )
     path.parent.mkdir(parents=True, exist_ok=True)
     engine = Engine(drafter, chunk)
     from runtime_mlx.inkling.generate import _unwrap_model
@@ -285,11 +297,13 @@ def suite_run(
                 tokens=tokens,
                 modes=list(modes),
                 vocabulary=len(order),
+                requested_context=context,
+                limit=limit,
             ),
         )
-        for pid, category, text in suite("dev")[:3]:
-            prompt = engine.rt.encode_prompt(text)
-            serial = engine.run(text, "serial", 0, tokens)
+        for pid, category, text in suite("dev")[:limit]:
+            prompt = prompt_ids(engine.rt, text, context)
+            serial = engine.run(text, "serial", context, tokens)
             if serial["prompt_hash"] != digest(prompt):
                 raise RuntimeError("prompt construction changed")
             ref = serial["ids"]
@@ -309,24 +323,30 @@ def suite_run(
             )
             print(pid, "reference", len(prompt), len(ref), flush=True)
             for mode in modes:
-                native = engine.run(text, mode, 0, tokens)
+                integrated = mode.startswith("exact-")
+                target_model = _unwrap_model(engine.target(mode))
+                native = engine.run(text, mode, context, tokens)
                 row = dict(mode=mode, max_tokens=tokens, ids=native["ids"])
-                for families in sets or (
+                conditions = sets or (
                     (),
                     FULL,
                     (*FULL, "attention"),
                     INVARIANT,
                     ALL_INVARIANT,
-                ):
+                )
+                for families in ((),) if integrated else conditions:
                     result = check_stream(
-                        engine, model, prompt, ref, order, scores, row, families
+                        engine, target_model, prompt, ref, order, scores, row, families
                     )
+                    if integrated:
+                        result["ordinary_ids_hash"] = native["ids_hash"]
+                        result["verifier_revision"] = native["verifier_revision"]
                     result.update(kind="stream", **label)
                     write(out, result)
                     print(
                         pid,
                         mode,
-                        families or "native",
+                        "engine" if integrated else families or "native",
                         result["first_difference"],
                         result["unequal_rows"],
                         result["score_rows_compared"],

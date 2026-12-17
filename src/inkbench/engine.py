@@ -56,12 +56,13 @@ def check_assets():
 
 
 @contextlib.contextmanager
-def routing(log):
+def routing(log, *, exact=False):
     if log is None:
         yield
         return
     from unittest.mock import patch
 
+    from runtime_mlx.inkling import model
     from runtime_mlx.inkling.model import PackedMoE
 
     old = PackedMoE._project_fast
@@ -71,7 +72,21 @@ def routing(log):
             log.append(eids)
         return old(self, h, x, eids, *a, **kw)
 
-    with patch.object(PackedMoE, "_project_fast", record):
+    # The private verifier consumes the combined router/plan result directly.
+    # Record its assignment IDs only in a diagnostic process.
+    project = model.sigmoid_top8_norm_and_plan_fast
+
+    def route(*args, **kwargs):
+        result = project(*args, **kwargs)
+        log.append(result[0])
+        return result
+
+    with contextlib.ExitStack() as stack:
+        stack.enter_context(patch.object(PackedMoE, "_project_fast", record))
+        if exact:
+            stack.enter_context(
+                patch.object(model, "sigmoid_top8_norm_and_plan_fast", route)
+            )
         yield
 
 
@@ -136,6 +151,19 @@ class Engine:
             ]
         )
 
+    def target(self, mode):
+        if not mode.startswith("exact-"):
+            return self.rt.model
+        from .exact import build, decoder, revision
+
+        decoder(mode)
+        if self.rt.drafter is None:
+            raise ValueError("exact speculative modes require a drafter")
+        if not hasattr(self, "_exact_model"):
+            self.exact_revision = revision()
+            self._exact_model = build(self.rt.model, self.mx)
+        return self._exact_model
+
     def stream(self, ids, n, mode, profile=None, trace=None, synthetic=None):
         from runtime_mlx.inkling.generate import (
             _unwrap_model,
@@ -144,6 +172,8 @@ class Engine:
         )
 
         rt = self.rt
+        target = self.target(mode)
+        mode = mode.removeprefix("exact-")
         opts = dict(max_tokens=n, eos_ids=self.eos, prefill_chunk=self.chunk)
         if mode == "serial":
             return stream_serial(rt.model, ids, **opts)
@@ -154,7 +184,7 @@ class Engine:
             if not 2 <= width <= rt.drafter.block_size:
                 raise ValueError("unsupported verification width")
             return stream_dspark(
-                rt.model,
+                target,
                 rt.drafter,
                 ids,
                 tree="linear",
@@ -164,7 +194,7 @@ class Engine:
                 **opts,
             )
         if mode == "upstream" and trace is None and synthetic is None:
-            return stream_dspark(rt.model, rt.drafter, ids, **opts)
+            return stream_dspark(target, rt.drafter, ids, **opts)
         if mode not in (
             "upstream",
             "nocopy",
@@ -182,7 +212,7 @@ class Engine:
         ctl = policy.Control(table, mode in ("skip", "adaptive"), trace, synthetic)
         ctl.copy_limit = 8 if mode == "copy8" else None
         return policy.patched()(
-            _unwrap_model(rt.model),
+            _unwrap_model(target),
             rt.drafter,
             ids,
             max_tokens=n,
@@ -223,7 +253,7 @@ class Engine:
             []
             if (diagnostic or events)
             and mode not in ("serial",)
-            and not mode.startswith("linear")
+            and not mode.removeprefix("exact-").startswith("linear")
             else None
         )
         log = [] if route else None
@@ -253,7 +283,7 @@ class Engine:
         num_first = 0
         route_rows = []
         emitted = []
-        with routing(log):
+        with routing(log, exact=mode.startswith("exact-")):
             t0 = time.perf_counter()
             for chunk in it:
                 if first is None:
@@ -340,6 +370,8 @@ class Engine:
             valid=not flags and tokens > 0,
             diagnostic=bool(diagnostic or events or echo or route or synthetic),
         )
+        if mode.startswith("exact-"):
+            row["verifier_revision"] = self.exact_revision
         if decoder:
             row.update(
                 answer_tokens=answer.count, first_answer_s=first_answer, stop=reason
