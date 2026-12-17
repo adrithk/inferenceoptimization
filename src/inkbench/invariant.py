@@ -109,6 +109,63 @@ def direct_side(side, x, eids, x_div, x_raw=None):
     )[0]
 
 
+def grouped_side(side, x, eids, x_div, x_raw=None):
+    """The grouped periodic kernel with the single-token lanes and rows per thread.
+
+    Each work unit decodes one expert's weights once for up to four slots and keeps
+    one accumulator per slot. A hypothesis until the bits match the one-row calls."""
+    import mlx.core as mx
+    from runtime_mlx.inkling import fast_kernels as fk
+
+    if single_token_path(side, x_div) != "periodic":
+        raise ValueError("grouped invariance is only defined for periodic sides")
+    ns = int(eids.size)
+    ids = (eids if eids.dtype == mx.uint32 else eids.astype(mx.uint32)).reshape(-1)
+    sg, rps, lpr = (4 if side.n_cols == 2048 else 8), 4, 16
+    plan = fk._make_moe_plan_only_kernel(side.fids, plan_cap=256, n_experts=128)(
+        inputs=[ids, side.exp_fid, fk._u32(ns)],
+        grid=(128, 1, 1),
+        threadgroup=(128, 1, 1),
+        output_shapes=[(513,)],
+        output_dtypes=[mx.uint32],
+    )[0]
+    ntg = fk._moe_row_blocks(side.m_rows, side.n_cols, sg, rps, lpr)
+    kernel = fk._make_unified_moe_kernel(
+        side.n_cols,
+        side.fids,
+        "grouped",
+        rps=rps,
+        sg=sg,
+        lpr=lpr,
+        n_rg=1,
+        stage_rtr=False,
+        per_expert=True,
+    )
+    tail = (
+        [(x if x_raw is None else x_raw).reshape(-1), *side._nv_args]
+        if side.has_nvfp4
+        else []
+    )
+    return kernel(
+        inputs=[
+            x.reshape(-1),
+            side.codes,
+            side.scales,
+            side._kern_fid,
+            side.exp_code_off,
+            side.exp_scale_off,
+            *side._lut_args,
+            plan,
+            fk._u32(side.m_rows, x_div, ntg, 1 + plan.size // 2),
+            *tail,
+        ],
+        grid=(ntg * sg * 32, ns, 1),
+        threadgroup=(sg * 32, 1, 1),
+        output_shapes=[(ns, side.m_rows)],
+        output_dtypes=[mx.float32],
+    )[0]
+
+
 def direct_swiglu(gu, signs, gate_cap, up_cap, also_raw):
     """`swiglu_rht_1152_evolved` with its eight-slot configuration for any slot count."""
     import mlx.core as mx
@@ -321,14 +378,15 @@ def head_rows(head, x2):
     return dense_rows(head.stage, x_rot, T)
 
 
-def project(layer, raw, rotated, eids):
+def project(layer, raw, rotated, eids, side_fn=None):
     """Batch-invariant `PackedMoE._project_fast` for static top-eight routing."""
     from runtime_mlx.inkling import fast_kernels as fk
     from runtime_mlx.inkling.kernels import rotate_trellis_output
 
     if not fk._has_mpp():
         raise ValueError("expected the M5 evolved single-token path")
-    gu = direct_side(layer.gu_unified, rotated, eids, 8, raw)
+    side_fn = side_fn or direct_side
+    gu = side_fn(layer.gu_unified, rotated, eids, 8, raw)
     if layer.gu_signs_out is not None:
         # Batched over independent rows with fixed matrix shapes. The probe checks bits.
         gu = rotate_trellis_output(
@@ -343,7 +401,7 @@ def project(layer, raw, rotated, eids):
         need_raw,
     )
     act_rot, act_raw = activation if need_raw else (activation, None)
-    return direct_side(layer.dn_unified, act_rot, eids, 1, act_raw)
+    return side_fn(layer.dn_unified, act_rot, eids, 1, act_raw)
 
 
 def per_row(layer, raw, rotated, eids):
@@ -411,6 +469,7 @@ def case(layer, width, shared, reps, batch, rng):
         native=lambda: layer._project_fast(raw, rotated, eids, None, gu_plan, dn_plan),
         per_row=lambda: per_row(layer, raw, rotated, eids),
         invariant=lambda: project(layer, raw, rotated, eids),
+        grouped=lambda: project(layer, raw, rotated, eids, grouped_side),
     )
     out = {k: fn() for k, fn in calls.items()}
     mx.eval(*out.values())
@@ -433,6 +492,7 @@ def case(layer, width, shared, reps, batch, rng):
         unique=len(set(eids.tolist())),
         invariant_equals_per_row=same_bits(mx, out["invariant"], out["per_row"]),
         native_equals_per_row=same_bits(mx, out["native"], out["per_row"]),
+        grouped_equals_per_row=same_bits(mx, out["grouped"], out["per_row"]),
         median_ms={k: statistics.median(v) for k, v in ms.items()},
     )
 
@@ -477,6 +537,7 @@ def measure(reps=11, batch=8, layers=LAYERS, widths=WIDTHS):
         batch=batch,
         description="Gate/up, SwiGLU and down for one block on a real packed layer. Synthetic FP16 activations and routes. Bits compared with one-row calls before timing.",
         all_invariant=all(c["invariant_equals_per_row"] for c in flat),
+        all_grouped=all(c["grouped_equals_per_row"] for c in flat),
         native_differs=sum(not c["native_equals_per_row"] for c in flat),
         thermal=[start["thermal"], end["thermal"]],
         issues=host.issues(start, end),

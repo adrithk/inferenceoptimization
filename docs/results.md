@@ -212,6 +212,10 @@ With the six projection controls alone, linear 4 first differed on a score vecto
 
 For upstream we used the same approach and gathered each node’s keys and values in ancestor order. This preserves the serial order of the attention reduction even when another branch sits between parent and child. The full control verified 26 trees, committed 14 noncontiguous paths and advanced fewer tokens than the number of positions checked in 76 of its 126 rounds. The test covers actual partial commits and branches on one response. It gives a reference for testing future batched kernels. It does not establish exactness for every prompt or a viable performance improvement.
 
+### Does it hold on other prompts, and what does it cost?
+
+[On three development prompts](limits.md#parity-on-the-development-prompts), all seven one-row controls restored every token and score row for linear 4 and for two of three upstream streams. Batch-invariant replacements that launch the single-token kernels once per block were exact wherever the one-row controls were. Upstream on the reasoning prompt diverged under every control set; it was the only stream with 16- and 32-wide blocks. [Timed without readback](limits.md#what-each-correction-costs), the best exact linear 4 configuration took 1.20 times its native round time. That put it about 17% below serial measured in the same session. Expert projections were the largest cost. Single-token expert kernels reproduce one-row bits but reread each expert's weights for every route.
+
 ## Can expert overlap explain the cost of a round?
 
 **Yes, within this response.** On the linear 4 trace, every round verified the same number of positions. Even so, adding the number of distinct experts visited cut mean absolute timing error from 3.65 ms to 0.88 ms. These are explanatory measurements. A scheduler would need a low-cost prediction of routing before verification.
