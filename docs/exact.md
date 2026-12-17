@@ -33,12 +33,15 @@ In the [development run](../evidence/m5/parity-engine.jsonl), each mode generate
 
 All six responses matched all 256 serial token IDs. The first token comes from prefill. The next 255 positions per response matched byte for byte across 200,058 scores each. The reasoning stream exercised widths 16 and 32. These are three development prompts with the default drafter. System paging affected this battery session and the diagnostics collect scores on the CPU, so these rows contribute no timing claims.
 
+In a [separate 1,280-token test](../evidence/m5/parity-engine-1280.jsonl), the code prompt was padded through the sliding cache's compaction boundary. Both implementations reproduced 64 tokens and all 63 decode score rows. The adaptive run reached width 16 but used no branched blocks. A branch with a nonzero cache start is covered separately in the [unit tests](../tests/test_exact.py). The long-prompt session had paging and swap growth.
+
 ## Reproduce
 
 Use fresh output paths. The parity file contains counts and fingerprints. Benchmark logs contain token IDs and should stay local.
 
 ```sh
 ./inkling parity --suite dev --modes exact-linear4 exact-upstream --out runs/parity-engine.jsonl
+./inkling parity --suite dev --modes exact-linear4 exact-upstream --limit 1 --context 1280 --tokens 64 --out runs/parity-1280.jsonl
 ./inkling benchmark --suite smoke --modes serial exact-upstream --context 512 --tokens 64 --out runs/exact-smoke.jsonl
 ```
 

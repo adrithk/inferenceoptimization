@@ -10,6 +10,22 @@ from inkbench.invariant import bind_operations
 
 
 class ExactTests(unittest.TestCase):
+    def test_padded_prompt_matches(self):
+        from inkbench import ROOT
+        from inkbench.bench import read
+
+        meta, ref, *modes = read(ROOT / "evidence/m5/parity-engine-1280.jsonl")
+        self.assertEqual(meta["requested_context"], ref["context"])
+        self.assertEqual(ref["context"], 1280)
+        self.assertEqual([r["mode"] for r in modes], ["exact-linear4", "exact-upstream"])
+        for r in modes:
+            self.assertEqual(r["ordinary_ids_hash"], ref["reference_hash"])
+            self.assertEqual(r["ids_hash"], ref["reference_hash"])
+            self.assertEqual(r["scores_hash"], ref["scores_hash"])
+            self.assertEqual(r["score_rows_compared"], 63)
+            self.assertEqual(r["unequal_rows"], 0)
+            self.assertTrue(r["issues"])
+
     def test_engine_matches_independent_serial_runs(self):
         from inkbench import ROOT
         from inkbench.bench import read
