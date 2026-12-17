@@ -58,6 +58,45 @@ def score_replay(path, traffic):
     return dict(modes=groups, tokens=header["tokens"], vocabulary=header["vocabulary"])
 
 
+def schedule_results(directory):
+    """Inspect all legal actions, including prefixes skipped by each policy."""
+    from .bench import read
+    from .frontier_analysis import score, validate
+
+    data = validate(list(read(directory / "frontier.jsonl")))
+    schedules = score(data, inspect=True)
+    summary = json.loads((directory / "frontier.json").read_text())
+    result = {}
+    for key, steps in schedules.items():
+        prices = summary["prompts"][key]["prices"]["units"]
+        rates = prices["ratio_vs_serial"]
+        policies = {}
+        for rule, field in (
+            ("upstream", "upstream"),
+            ("shape", "shape_policy"),
+            ("oracle", "oracle"),
+        ):
+            start = rounds = 0
+            total = 0.0
+            while start < len(steps):
+                step = steps[start]
+                _, n, _, cost, _ = step["choices"][step[rule] - 1]
+                total += cost
+                start += n
+                rounds += 1
+            if (
+                start != len(steps)
+                or rounds != prices["rounds"][field]
+                or abs(len(steps) / total - rates[field]) > 0.0001
+            ):
+                raise ValueError("replay does not reproduce the published schedule")
+            policies[rule] = dict(
+                rounds=rounds, relative=round(rates[field] / rates["upstream"], 5)
+            )
+        result[key] = dict(steps=steps, policies=policies)
+    return result
+
+
 def model_results():
     """Build the offline explorer solely from the published measurement tables."""
     directory = ROOT / "evidence/m5"
@@ -127,6 +166,7 @@ def model_results():
         raise ValueError("missing qualifying serial replay")
     repeatability = stability(directory / "ac-serial.json")
     return {
+        "scheduler": schedule_results(directory),
         "parity": parity,
         "sequence": score_replay(directory / "parity.jsonl", load("traffic")),
         "baseline": dict(

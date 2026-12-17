@@ -131,7 +131,7 @@ def predict(rows, model, coef):
     return result
 
 
-def replay(grid, costs, name, selectors=None):
+def replay(grid, costs, name, selectors=None, *, inspect=False):
     """Prices are in units of serial decode time, one entry per feasible edge."""
     if len(costs) != sum(map(len, grid)):
         raise ValueError("missing prices")
@@ -152,25 +152,46 @@ def replay(grid, costs, name, selectors=None):
                     elapsed_s=float(costs[len(edges)]),
                 )
             )
-    best = oracle(edges, horizon)
+    best = oracle(edges, horizon, decisions=inspect)
     elapsed = {"oracle": best["elapsed_s"]}
     steps = {"oracle": len(best["path"])}
     selectors = {"confidence": costs, **(selectors or {})}
+
+    def choice(rule, i):
+        options = grid[i]
+        if rule == "upstream":
+            return next(k for k, o in enumerate(options) if o["upstream"])
+        if rule in selectors:
+            return max(
+                range(len(options)),
+                key=lambda k: options[k]["expected"] / selectors[rule][offset[i] + k],
+            )
+        return min(int(rule[5:]), len(options)) - 1
+
+    if inspect:
+        return [
+            dict(
+                upstream=choice("upstream", i) + 1,
+                shape=choice("shape_policy", i) + 1,
+                oracle=best["actions"][i],
+                choices=[
+                    [
+                        round(o["expected"], 2),
+                        o["advance"],
+                        o["units"],
+                        round(float(costs[offset[i] + k]), 4),
+                        o["shape"] == "tree",
+                    ]
+                    for k, o in enumerate(options)
+                ],
+            )
+            for i, options in enumerate(grid)
+        ]
     for rule in [*FIXED, "upstream", *selectors]:
         i, total, count = 0, 0.0, 0
         while i < horizon:
             options = grid[i]
-            if rule == "upstream":
-                k = next(k for k, o in enumerate(options) if o["upstream"])
-            elif rule in selectors:
-                k = max(
-                    range(len(options)),
-                    key=lambda k: (
-                        options[k]["expected"] / selectors[rule][offset[i] + k]
-                    ),
-                )
-            else:
-                k = min(int(rule[5:]), len(options)) - 1
+            k = choice(rule, i)
             total += costs[offset[i] + k]
             count += 1
             i += options[k]["advance"]
@@ -188,7 +209,7 @@ def replay(grid, costs, name, selectors=None):
     )
 
 
-def score(data):
+def score(data, *, inspect=False):
     """Hold out entire development prompts. Only the price model sees future routes."""
     errors = defaultdict(list)
     predictions = defaultdict(list)
@@ -222,6 +243,11 @@ def score(data):
         # Keep the cost of each action fixed when comparing live selectors
         # to one with access to the as-yet-unobserved expert assignments.
         selectors = {m + "_policy": prices[m] for m in ("shape", "cheap")}
+        if inspect:
+            per_prompt[pid] = replay(
+                test["grid"], prices["units"], pid, selectors, inspect=True
+            )
+            continue
         for model, costs in prices.items():
             replayed = replay(test["grid"], costs, pid, selectors)
             predictions[model].append(replayed)
@@ -235,6 +261,8 @@ def score(data):
             actual = [o["units"] for o in candidates]
             route_errors[model].extend(np.abs(estimates - actual).tolist())
 
+    if inspect:
+        return per_prompt
     summary = {}
     for model, values in predictions.items():
         summary[model] = dict(

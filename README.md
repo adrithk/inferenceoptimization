@@ -50,7 +50,7 @@ Use `./inkling chat --direct --tokens 512` for a resident session with the same 
 
 ## Explore the measurements
 
-Open [evidence/index.html](evidence/index.html) locally in a browser. The self-contained report includes a round-by-round scatterplot, the first mismatching token for each decoder, a cache experiment, serial repeatability, per-stream score comparisons and the GPU breakdown. Choose a workload or use the arrow keys over the plot to inspect individual rounds. No model files or web connection are needed.
+Open [evidence/index.html](evidence/index.html) locally in a browser. The **Scheduler** tab lets you step through all 381 development prefixes. Switch between code, reasoning and prose to compare draft confidence, committed tokens and estimated costs. The other tabs explore round timings, token parity, cache experiments and GPU work. The self-contained report needs no model files or web connection.
 
 ```sh
 open evidence/index.html

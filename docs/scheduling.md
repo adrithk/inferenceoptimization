@@ -44,6 +44,8 @@ The cap excludes wide suffix copies and larger adaptive trees. The three prompts
 
 ## Reproduce
 
+For an interactive view, open [the offline report](../evidence/index.html) and select **Scheduler**. The slider includes prefixes a real run might skip after a long acceptance. **Next difference** finds a disagreement between the shape policy and the hindsight choice. The displayed whole-response rates use capped upstream as a common reference. The table above uses each prompt's best reference, which differs on reasoning.
+
 Use a new output path for a fresh capture on Metal. Scoring the checked-in log uses CPU only and does not load the model.
 
 ```sh

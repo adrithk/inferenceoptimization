@@ -26,7 +26,7 @@ def amdahl(fraction, speedup=math.inf):
     return 1 / remaining if remaining else math.inf
 
 
-def oracle(probes, n_tokens):
+def oracle(probes, n_tokens, *, decisions=False):
     """Shortest conditional path over measured legal transitions, never invent missed edges."""
     edges = defaultdict(list)
     states = {}
@@ -60,7 +60,11 @@ def oracle(probes, n_tokens):
         j, k = path[i]
         result.append(dict(prefix=i, advance=j - i, action=k))
         i = j
-    return dict(elapsed_s=dp[0], path=result)
+    out = dict(elapsed_s=dp[0], path=result)
+    if decisions:
+        # Include positions skipped by the globally optimal path for the explorer.
+        out["actions"] = {i: k for i, (_, k) in path.items()}
+    return out
 
 
 def summarize(rows, base, candidate, draws=5000):

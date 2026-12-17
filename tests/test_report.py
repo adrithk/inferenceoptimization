@@ -8,11 +8,24 @@ class OfflineReport(unittest.TestCase):
     def test_asset_matches_published_data(self):
         page = report()
         self.assertEqual(page, (ROOT / "evidence/index.html").read_text())
-        for key in ("rounds", "parity", "gpu", "kernels"):
+        for key in ("rounds", "parity", "scheduler", "gpu", "kernels"):
             self.assertIn(f'data-page="{key}"', page)
         for private in ("/Users/", '"ids":', '"prompt":', '"before":{'):
             self.assertNotIn(private, page)
         self.assertNotIn("/*RESULTS*/null", page)
+
+    def test_scheduler_uses_all_prefixes_and_reproduces_costs(self):
+        data = model_results()["scheduler"]
+        self.assertEqual(set(data), {"code-0", "reasoning-0", "prose-0"})
+        for prompt in data.values():
+            rows = prompt["steps"]
+            self.assertEqual(len(rows), 127)
+            for i, point in enumerate(rows):
+                self.assertEqual(len(point["choices"]), min(8, 127 - i))
+                for key in prompt["policies"]:
+                    self.assertIn(point[key], range(1, len(point["choices"]) + 1))
+            self.assertEqual(prompt["policies"]["upstream"]["relative"], 1)
+            self.assertGreater(prompt["policies"]["oracle"]["relative"], 1)
 
     def test_plot_filters_align_with_scoring_population(self):
         data = model_results()

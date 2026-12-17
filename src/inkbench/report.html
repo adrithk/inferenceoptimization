@@ -91,6 +91,32 @@ h1{font-size:clamp(27px,8.1vw,40px)}#work{padding:20px}.window b{font-size:23px}
 .key span:nth-child(2):before,.chain i:nth-child(2){background:#c47846}
 #resident .box{padding:20px}
 @media(max-width:680px){#comparison{padding:15px}.trace-head{grid-template-columns:1fr auto;gap:2px}.trace-head span:first-of-type{grid-column:1/-1;grid-row:2}.trace-head b{font-size:13px}.trace-head .mono{font-size:11px}.key{gap:5px 12px}}
+
+/* Inspect one counterfactual choice, with its full response for context. */
+#scrub{display:grid;grid-template-columns:auto minmax(60px,1fr) auto;align-items:center;gap:14px;line-height:1.2;font-size:14px}
+#prefix{width:100%;margin:0;accent-color:var(--teal);cursor:pointer}
+#choices{width:100%;text-align:right;border-collapse:collapse;font-size:14px;font-variant-numeric:tabular-nums;margin-top:15px}
+#choices th{font-size:12px;font-weight:500;color:var(--faded)}
+#choices th:first-child,#choices td:first-child{text-align:left}
+#choices td,#choices th{padding:8px 5px;border-bottom:1px solid #e8edea}
+#choices .actual{color:var(--teal);font-weight:650;background:linear-gradient(90deg,#d9eee3 var(--fill),transparent var(--fill))}
+#choices tr.best{outline:1px solid #2b8368;outline-offset:-1px}
+#choices tr.best td:first-child{color:var(--teal);font-weight:650}
+#decision-strip{display:grid;gap:3px;grid-template-columns:repeat(3,1fr);margin-top:14px}
+#decision-strip>div{color:var(--ink);background:#eef2ee;padding:9px 12px;line-height:1.35;font-size:13px}
+#decision-strip>div:last-child{background:#d9eee3;color:#07543f}
+#decision-strip b{display:block;font-size:16px;font-variant-numeric:tabular-nums}
+#policy-chart{display:grid;gap:18px;margin:18px 0 24px}
+#policy-chart .row{font-size:13px;gap:4px}
+#policy-chart .track div{background:#91c4b7}
+#policy-chart>div:last-child .track div{background:var(--mint)}
+#schedule-note{font-size:13px;line-height:1.5;margin:12px 0 6px}
+@media(max-width:930px){#planner aside{display:block}#policy-chart{margin-top:20px}}
+@media(max-width:680px){nav{flex-wrap:wrap;justify-content:flex-start;column-gap:15px;row-gap:0}nav a{padding:9px 0}#scrub{font-size:12px;gap:7px}
+#choices{font-size:12px}#choices th{font-size:11px}#choices td,#choices th{padding:8px 3px}
+#decision-strip>div{font-size:11px;padding:8px 4px}#decision-strip b{font-size:13px}}
+@media(max-width:410px){#choices th{font-size:10px}#choices td{font-size:11px}#choices td,#choices th{padding:8px 2px}}
+@media(max-width:540px){#scrub{grid-template-columns:1fr auto;gap:8px;line-height:1.5}#prefix{grid-column:1/-1;grid-row:2;min-height:24px}#next-choice{font-size:11px;padding:6px 8px}}
 </style>
 <main><header>
   <div class="brand"><svg aria-hidden="true" width="30" height="28" viewBox="0 0 30 28"><path fill="currentColor" d="M1 22h6V6H1zM9 26h6V2H9zM17 20h6V8h-6zM25 16h4v-4h-4z"/></svg> Inkbench</div>
@@ -107,7 +133,7 @@ h1{font-size:clamp(27px,8.1vw,40px)}#work{padding:20px}.window b{font-size:23px}
   <p>How fast can speculative decoding go while preserving every serial token? The exact serial baseline reached <b id="serial-rate"></b> on three warm 256-token replays.</p>
 </div>
 <nav aria-label="Experiment views">
-  <a href="#rounds">Round timing</a><a href="#parity">Token parity</a><a href="#gpu">GPU profile</a><a href="#kernels">Kernel lab</a>
+  <a href="#rounds">Round timing</a><a href="#parity">Token parity</a><a href="#scheduler">Scheduler</a><a href="#gpu">GPU profile</a><a href="#kernels">Kernel lab</a>
 </nav>
 <div data-page="rounds">
   <div class="heading row"><h2>Expert work and latency</h2><div class="tabs" id="decoders" aria-label="Decoder"></div></div>
@@ -128,6 +154,30 @@ h1{font-size:clamp(27px,8.1vw,40px)}#work{padding:20px}.window b{font-size:23px}
   <div class="explain columns">
     <div><h3>Reading the points</h3><p id="dot-copy"></p></div>
     <div><h3>How we scored the model</h3><p id="test-copy"></p></div>
+  </div>
+</div>
+<div data-page="scheduler" id="planner" hidden>
+  <div class="heading row"><h2>How many positions should we check?</h2><div class="tabs" id="tasks" aria-label="Development prompt"></div></div>
+  <div class="plot-grid">
+    <div class="sheet">
+      <div id="scrub"><label for="prefix">Decode step <b id="step-number"></b></label><input id="prefix" type="range" min="1" max="127" value="1" step="1"><button type="button" id="next-choice">Next difference</button></div>
+      <div id="decision-strip" aria-live="polite"></div>
+      <table id="choices" aria-label="Candidate actions at this prefix">
+        <thead><tr><th scope="col">Block</th><th scope="col">Expected</th><th scope="col">Committed</th><th scope="col">Work units</th><th scope="col">Cost¹</th></tr></thead>
+        <tbody id="actions"></tbody>
+      </table>
+      <p id="schedule-note">The outlined block minimizes total modeled time through the rest of the response. A tree can check siblings, but only one path can win. ¹ Cost is estimated in units of one serial token.</p>
+    </div>
+    <aside>
+      <div><small>Modeled for the whole response</small><div id="potential" class="big"></div>
+      <p>Hindsight advantage over capped upstream on this prompt.</p></div>
+      <div id="policy-chart"></div>
+      <div class="aside-note">Each bar shows projected throughput relative to capped upstream. Every policy serves the same 127 decode tokens. These are offline estimates from battery runs with paging.</div>
+    </aside>
+  </div>
+  <div class="explain columns">
+    <div><h3>Before the target runs</h3><p>Both live choices rank draft nodes by probability. Upstream uses its own timing table. The shape policy estimates cost from width, depth and branching on the other two prompts. Each block includes the current token. One position still pays for drafting.</p></div>
+    <div><h3>What hindsight knows</h3><p>Replay reveals how many tokens would commit and how many groups of up to four expert assignments the block needs. All three schedules pay the same estimated cost per action. The oracle can also use future outcomes. The replay caps width at eight and excludes suffix copying.</p></div>
   </div>
 </div>
 <div data-page="parity" hidden>
@@ -364,6 +414,47 @@ selector('operators',{serial:'Serial',...modes},mode=>{
     box.append(stats);el('windows').append(box)
   }
   el('round-note').textContent='The first generated token is excluded. A round belongs to the window in which it starts. '+(mode==='serial'?'Serial overlaps the next step with the current yield, so these are intervals between tokens.':w.later.committed_histogram[1]+' of the '+w.later.rounds+' later rounds advanced by one token.')
+});
+const policyNames={upstream:'Upstream',shape:'Shape',oracle:'Hindsight'};
+const scrub=el('prefix');
+let schedule;
+function showStep(){
+  const step=schedule.steps[Number(scrub.value)-1];
+  el('step-number').textContent=scrub.value+' / '+scrub.max;
+  el('decision-strip').replaceChildren();
+  for(const [key,label] of Object.entries(policyNames)){
+    const width=step[key],box=element('div',label);
+    box.append(element('b',width+(width===1?' position':' positions')));
+    el('decision-strip').append(box)
+  }
+  el('actions').replaceChildren();
+  for(const [i,[expected,n,units,cost,tree]] of step.choices.entries()){
+    const line=element('tr'),w=i+1;
+    if(w===step.oracle)line.className='best';
+    line.append(element('td',w===1?'Single':(tree?'Tree ':'Chain ')+w),element('td',fmt(expected)));
+    const count=element('td',n,'actual');count.style.setProperty('--fill',(100*n/8)+'%');
+    line.append(count,element('td',units.toLocaleString('en-US')),element('td',fmt(cost)+'×'));
+    el('actions').append(line)
+  }
+}
+scrub.oninput=showStep;
+el('next-choice').onclick=()=>{
+  const n=schedule.steps.length;
+  for(let k=0;k<n;k++){
+    const i=(Number(scrub.value)+k)%n,r=schedule.steps[i];
+    if(r.oracle!==r.shape){scrub.value=i+1;showStep();return}
+  }
+};
+selector('tasks',Object.fromEntries(Object.entries(categories).map(([id,[name]])=>[id,name])),key=>{
+  schedule=study.scheduler[key];
+  scrub.max=schedule.steps.length;scrub.value=1;showStep();
+  const totals=schedule.policies;
+  el('potential').textContent='+'+fmt(100*(totals.oracle.relative-1),1)+'%';
+  el('policy-chart').replaceChildren();
+  for(const [rule,label] of Object.entries(policyNames)){
+    const p=totals[rule];
+    el('policy-chart').append(meter(label+' · '+p.rounds+' rounds',fmt(p.relative,3)+'×',100*p.relative/totals.oracle.relative))
+  }
 });
 function showPage(){
  const pages=Array.from(document.querySelectorAll('[data-page]'));
