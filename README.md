@@ -50,7 +50,11 @@ Use `./inkling chat --direct --tokens 512` for a resident session with the same 
 
 ## Explore the measurements
 
-Open [evidence/index.html](evidence/index.html) locally in a browser. The **Scheduler** tab lets you step through all 381 development prefixes. Switch between code, reasoning and prose to compare draft confidence, committed tokens and estimated costs. The other tabs explore round timings, token parity, cache experiments and GPU work. The self-contained report needs no model files or web connection.
+Open [evidence/index.html](evidence/index.html) locally in a browser. The self-contained report needs no model files or web connection.
+
+- **Verifier** lets you inspect 169 paired kernel comparisons. Try Attention with an eight-position tree and 4,096 cached keys. Select a line to see both measurements from that pair.
+- **Scheduler** lets you step through all 381 development prefixes. Switch between code, reasoning and prose to compare draft confidence, committed tokens and estimated costs.
+- The remaining views cover round timings, token parity, cache experiments and GPU work.
 
 ```sh
 open evidence/index.html

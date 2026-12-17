@@ -117,6 +117,29 @@ h1{font-size:clamp(27px,8.1vw,40px)}#work{padding:20px}.window b{font-size:23px}
 #decision-strip>div{font-size:11px;padding:8px 4px}#decision-strip b{font-size:13px}}
 @media(max-width:410px){#choices th{font-size:10px}#choices td{font-size:11px}#choices td,#choices th{padding:8px 2px}}
 @media(max-width:540px){#scrub{grid-template-columns:1fr auto;gap:8px;line-height:1.5}#prefix{grid-column:1/-1;grid-row:2;min-height:24px}#next-choice{font-size:11px;padding:6px 8px}}
+#solver .sheet{padding-bottom:18px}
+#solver select{max-width:100%;font:600 14px/1.4 -apple-system,BlinkMacSystemFont,Arial,sans-serif;border:1px solid var(--line);background:#f6f8f5;padding:8px}
+#solver .axis{position:relative;height:22px;color:var(--faded);font-size:11px;border-bottom:1px solid var(--line);margin:21px 7px 6px 32px}
+#solver .axis span{position:absolute;transform:translateX(-50%)}
+#solver .axis span:first-child{transform:none}
+#solver .axis span:last-child{transform:translateX(-100%)}
+#solver .key{padding-top:0}
+#solver .key span:first-child:before{background:#839391;border-radius:50%}
+#solver .key span+span:before{background:var(--teal);transform:rotate(45deg);border-radius:1px}
+#runs{display:grid;min-height:250px}
+.run{display:grid;grid-template-columns:30px 1fr;align-items:center;text-align:left;border:0;padding:0 7px 0 2px;min-height:25px;color:var(--faded);font-size:11px}
+.run[aria-pressed=true],.run:hover{background:#e4f3e9;color:var(--ink)}
+.join{position:relative;height:100%;background:linear-gradient(to right,#dce4df 1px,transparent 1px) 0 0/25% 100%;border-right:1px solid #dce4df}
+.join i,.join b{position:absolute;top:50%;transform:translate(-50%,-50%);background:#839391;border-radius:50%;width:10px;height:10px}
+.join b{background:var(--teal);height:9px;width:9px;transform:translate(-50%,-50%) rotate(45deg);border-radius:1px}
+.join em{position:absolute;top:calc(50% - 1px);height:2px;background:#9ab5ad}
+#sample{border-top:1px solid var(--line);padding-top:12px;margin-top:8px;gap:4px 12px;font-size:12px;justify-content:flex-start;color:var(--faded)}
+#latencies{display:grid;gap:14px;margin:22px 0 26px;font-size:13px}
+#latencies>div+div .track div{background:var(--mint)}
+#solver .aside-note{padding-top:12px}
+#proof{font-variant-numeric:tabular-nums}
+@media(max-width:930px){nav{gap:14px}#solver aside{display:block}#solver .aside-note{margin-top:10px}}
+@media(max-width:680px){nav{display:grid;grid-template-columns:repeat(3,1fr);gap:0 6px}nav a{text-align:center}#solver .tabs button{padding:6px 9px}#solver .sheet{padding:14px}#solver .key{font-size:11px;gap:10px}#solver .axis{font-size:10px}#solver .plot-top{gap:12px}#solver .row{gap:9px}#solver select{font-size:13px}#test-width button{padding:5px 8px}#solver .heading{align-items:flex-start}}
 </style>
 <main><header>
   <div class="brand"><svg aria-hidden="true" width="30" height="28" viewBox="0 0 30 28"><path fill="currentColor" d="M1 22h6V6H1zM9 26h6V2H9zM17 20h6V8h-6zM25 16h4v-4h-4z"/></svg> Inkbench</div>
@@ -133,7 +156,7 @@ h1{font-size:clamp(27px,8.1vw,40px)}#work{padding:20px}.window b{font-size:23px}
   <p>How fast can speculative decoding go while preserving every serial token? The exact serial baseline reached <b id="serial-rate"></b> on three warm 256-token replays.</p>
 </div>
 <nav aria-label="Experiment views">
-  <a href="#rounds">Round timing</a><a href="#parity">Token parity</a><a href="#scheduler">Scheduler</a><a href="#gpu">GPU profile</a><a href="#kernels">Kernel lab</a>
+  <a href="#rounds">Round timing</a><a href="#parity">Token parity</a><a href="#verifier">Verifier</a><a href="#scheduler">Scheduler</a><a href="#gpu">GPU profile</a><a href="#kernels">Kernel lab</a>
 </nav>
 <div data-page="rounds">
   <div class="heading row"><h2>Expert work and latency</h2><div class="tabs" id="decoders" aria-label="Decoder"></div></div>
@@ -154,6 +177,29 @@ h1{font-size:clamp(27px,8.1vw,40px)}#work{padding:20px}.window b{font-size:23px}
   <div class="explain columns">
     <div><h3>Reading the points</h3><p id="dot-copy"></p></div>
     <div><h3>How we scored the model</h3><p id="test-copy"></p></div>
+  </div>
+</div>
+<div data-page="verifier" id="solver" hidden>
+  <div class="heading row"><h2>Inside the exact verifier</h2><div class="tabs" id="component" aria-label="Operation family"></div></div>
+  <div class="plot-grid">
+    <div class="sheet">
+      <div class="plot-top"><select id="operation" aria-label="Measured operation"></select><div class="key"><span id="old-method"></span><span id="new-method"></span></div></div>
+      <div id="time-axis" class="mono axis"></div>
+      <div id="runs" aria-label="Paired timing samples in microseconds"></div>
+      <div id="sample" class="row mono" aria-live="polite"></div>
+    </div>
+    <aside>
+      <small>Isolated speedup</small><div id="factor" class="big"></div>
+      <p id="kernel-name"></p>
+      <div id="latencies"></div>
+      <p class="aside-note" id="method"></p>
+    </aside>
+  </div>
+  <div class="row" style="margin-top:14px"><b id="dimension"></b><div class="tabs" id="test-width" aria-label="Measurement setting"></div></div>
+  <p class="note">Each line joins two measurements from one randomized pair. Select a line for its values. Shorter times sit farther left. The speedup divides the two medians.</p>
+  <div class="columns explain">
+    <div><h3>What changed</h3><p id="technique"></p></div>
+    <div><h3>Did the answers change?</h3><p id="proof"></p></div>
   </div>
 </div>
 <div data-page="scheduler" id="planner" hidden>
@@ -209,7 +255,7 @@ h1{font-size:clamp(27px,8.1vw,40px)}#work{padding:20px}.window b{font-size:23px}
       <tr><th scope="row">Prose · upstream</th><td>64 · 64/64</td><td>✓ · 0/255</td><td>✓ · 0/255</td></tr>
     </tbody>
   </table>
-  <p class="note">The exact set runs dense, expert and head projections through single-token kernels in one dispatch per block, with the router, message gates and attention one row at a time. Timed without readback, it costs 1.05–1.06 times native round time. Details: docs/limits.md.</p>
+  <p class="note">This diagnostic kept routing, message gates and attention on one row at a time. The <a href="#verifier">integrated verifier</a> batches those operations and tiles the dense projections. Its separate correctness replay matched every score row shown in the last column.</p>
   <div class="heading row"><h2>Which cache changed the answer?</h2><div class="tabs" id="mismatch" aria-label="Replay decoder"></div></div>
   <div class="columns box">
     <div><small id="margin-label"></small><h3>The winner followed attention history</h3>
@@ -253,7 +299,7 @@ function element(tag,text,cls) {
   if(cls)x.className=cls;
   return x;
 }
-function selector(id,options,choose){
+function selector(id,options,choose,initial){
   const buttons=el(id);
   for(const [value,label] of Object.entries(options)){
     const b=element('button',label);b.type='button';b.value=value;
@@ -266,7 +312,8 @@ function selector(id,options,choose){
     };
     buttons.append(b)
   }
-  buttons.firstElementChild.click()
+  const first=Array.from(buttons.children).find(b=>b.value===String(initial));
+  (first||buttons.firstElementChild).click()
 }
 function meter(label,value,width){
   let node=element('div'),head=element('div',undefined,'row'),track=element('div',undefined,'track'),line=element('div');
@@ -455,6 +502,65 @@ selector('tasks',Object.fromEntries(Object.entries(categories).map(([id,[name]])
     const p=totals[rule];
     el('policy-chart').append(meter(label+' · '+p.rounds+' rounds',fmt(p.relative,3)+'×',100*p.relative/totals.oracle.relative))
   }
+});
+const verifier=study.verifier, operations=el('operation');
+el('proof').textContent='All '+verifier.streams+' development streams reproduced the serial tokens and all '+verifier.rows.toLocaleString('en-US')+' score rows. The isolated tests ran on battery with paging. Sustained model throughput still needs a separate measurement.';
+const changes={
+  dense:['Token pairs','Tiled grid','Layer 6 · QKV',4,
+    'A group of 16 GPU lanes unpacks a weight once and uses it for up to eight positions. Each position keeps the same sequence of additions as a one-token call. This path covers 26 of the 48 physical attention projections.',
+    'Five queued calls per measurement, including graph construction. The inputs are synthetic and the packed weights come from the selected layer.'],
+  gates:['Row loop','Batched','Layer 10 · MLP gate',4,
+    'Each position gets a one-row matrix. Putting the positions in the batch dimension preserves how the GPU sums the products while removing a Python loop.',
+    'Eight queued calls per measurement, including graph construction. The inputs are synthetic and the router and gate weights come from layer 10.'],
+  attention:['Row loop','Grid','8 positions · tree',4096,
+    'A small table maps each query to its ancestors. The GPU can read the right keys without copying the prefix whenever a path skips a sibling. Long contexts use a separate grid plane for each query.',
+    'Six queued calls per measurement, excluding graph construction. The attention inputs and cache are synthetic. Cases that use the old fallback are omitted.']
+};
+function kernelCase(kind,title,row){
+  const [a,b]=changes[kind], [old,now]=row.median, pairList=el('runs');
+  const values=row.pairs.flat(), peak=Math.max(...values);
+  const step=10**Math.floor(Math.log10(peak/4)), limit=Math.ceil(peak/(4*step))*4*step;
+  const us=n=>fmt(n,1)+' µs';
+  const label=kind==='attention'?row.group.toLocaleString('en-US')+' cached keys':row.group+' positions';
+  el('factor').textContent=fmt(old/now)+'×';
+  el('kernel-name').textContent=title+' · '+label;
+  el('latencies').replaceChildren(meter(a+' median',us(old),old*100/limit),meter(b+' median',us(now),now*100/limit));
+  el('time-axis').replaceChildren(...[0,1,2,3,4].map(i=>{
+    const tick=element('span',i*limit/4+(i===4?' µs':''));tick.style.left=25*i+'%';return tick;
+  }));
+  pairList.replaceChildren();
+  for(const [i,[x,y]] of row.pairs.entries()){
+    const line=element('button',String(i+1).padStart(2,'0'),'run'),track=element('span',undefined,'join');
+    const link=element('em'), left=element('i'), right=element('b');
+    link.style.left=100*Math.min(x,y)/limit+'%';link.style.width=100*Math.abs(x-y)/limit+'%';
+    left.style.left=x*100/limit+'%';right.style.left=y*100/limit+'%';
+    track.append(link,left,right);line.append(track);
+    line.setAttribute('aria-label','Pair '+(i+1)+', '+a+' '+us(x)+', '+b+' '+us(y));
+    line.onclick=()=>{
+      for(const other of pairList.children)other.setAttribute('aria-pressed',String(other===line));
+      el('sample').replaceChildren(element('b','Pair '+(i+1)),element('span',a+' '+us(x)),element('span',b+' '+us(y)));
+    };
+    pairList.append(line);
+  }
+  pairList.firstElementChild.click();
+}
+selector('component',{dense:'Dense',gates:'Router & gates',attention:'Attention'},kind=>{
+  const [a,b,initial,defaultGroup,text,method]=changes[kind], panels=verifier.panels[kind];
+  el('old-method').textContent=a;el('new-method').textContent=b;
+  el('dimension').textContent=kind==='attention'?'Cached keys':'Verification width';
+  el('technique').textContent=text;el('method').textContent=method;
+  operations.replaceChildren(...Object.keys(panels).map(label=>element('option',label)));
+  operations.value=initial;
+  let group=defaultGroup;
+  operations.onchange=()=>{
+    const title=operations.value,rows=panels[title],bar=el('test-width');
+    const choice=rows.some(c=>c.group===group)?group:rows[0].group;
+    bar.replaceChildren();
+    selector('test-width',Object.fromEntries(rows.map(c=>[c.group,String(c.group)])),key=>{
+      group=Number(key);kernelCase(kind,title,rows.find(c=>c.group===group));
+    },choice);
+  };
+  operations.onchange();
 });
 function showPage(){
  const pages=Array.from(document.querySelectorAll('[data-page]'));

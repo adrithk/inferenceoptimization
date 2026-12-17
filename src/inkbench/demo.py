@@ -97,6 +97,79 @@ def schedule_results(directory):
     return result
 
 
+def verifier_results(directory):
+    """Expose paired kernel samples and verify the separate whole-stream results."""
+    from .bench import read
+    from .regression import matches
+
+    def data(name):
+        return json.loads((directory / f"{name}.json").read_text())
+
+    def sample(row, a, b, group):
+        times = row["samples_us"]
+        if (
+            not times[a]
+            or len(times[a]) != len(times[b])
+            or min(*times[a], *times[b]) <= 0
+        ):
+            raise ValueError("invalid paired measurements")
+        return {
+            "group": group,
+            "median": [statistics.median(times[k]) for k in (a, b)],
+            "pairs": list(zip(times[a], times[b], strict=True)),
+        }
+
+    dense, gates, attention = (
+        data(k) for k in ("dense-tile", "matvec", "attention-grid")
+    )
+    panels = {"dense": {}, "gates": {}, "attention": {}}
+    for c in dense["cases"]:
+        label = "QKV" if c["kind"] == "qkv" else "Output"
+        key = f"Layer {c['layer']} · {label}"
+        panels["dense"][key] = [
+            sample(row, "pairs", "tile", int(width))
+            for width, row in c["timings"].items()
+        ]
+    labels = {
+        "router": "Router",
+        "single": "MLP gate",
+        "shared": "Shared QKV gates",
+        "split": "Separate QKV gates",
+    }
+    for c in gates["timings"]:
+        key = f"Layer {c['layer']} · {labels[c['kind']]}"
+        panels["gates"].setdefault(key, []).append(
+            sample(c, "rows", "batched", c["width"])
+        )
+    for c in attention["cases"]:
+        if c["fallback"]:
+            continue
+        key = f"{c['width']} positions · {c['shape']}" + (
+            " · sliding" if c["sliding"] else ""
+        )
+        panels["attention"].setdefault(key, []).append(
+            sample(c, "rows", "grid", c["history"])
+        )
+    setup, *streams = read(directory / "regression-dense.jsonl")
+    refs = {
+        r["prompt_id"]: r
+        for r in read(directory / "parity-engine.jsonl")
+        if r.get("kind") == "reference"
+    }
+    expected = {(pid, mode) for pid in refs for mode in setup["modes"]}
+    if (
+        not expected
+        or len(streams) != len(expected)
+        or {(r["prompt_id"], r["mode"]) for r in streams} != expected
+        or setup["verifier_revision"] != dense["verifier_revision"]
+        or not all(matches(refs[r["prompt_id"]], r, r["score_rows"]) for r in streams)
+    ):
+        raise ValueError("missing combined verifier evidence")
+    return dict(
+        panels=panels, streams=len(streams), rows=sum(r["score_rows"] for r in streams)
+    )
+
+
 def model_results():
     """Build the offline explorer solely from the published measurement tables."""
     directory = ROOT / "evidence/m5"
@@ -167,6 +240,7 @@ def model_results():
     repeatability = stability(directory / "ac-serial.json")
     return {
         "scheduler": schedule_results(directory),
+        "verifier": verifier_results(directory),
         "parity": parity,
         "sequence": score_replay(directory / "parity.jsonl", load("traffic")),
         "baseline": dict(

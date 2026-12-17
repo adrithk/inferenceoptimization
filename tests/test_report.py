@@ -8,11 +8,41 @@ class OfflineReport(unittest.TestCase):
     def test_asset_matches_published_data(self):
         page = report()
         self.assertEqual(page, (ROOT / "evidence/index.html").read_text())
-        for key in ("rounds", "parity", "scheduler", "gpu", "kernels"):
+        for key in ("rounds", "parity", "verifier", "scheduler", "gpu", "kernels"):
             self.assertIn(f'data-page="{key}"', page)
         for private in ("/Users/", '"ids":', '"prompt":', '"before":{'):
             self.assertNotIn(private, page)
         self.assertNotIn("/*RESULTS*/null", page)
+
+    def test_verifier_samples_and_medians(self):
+        import statistics
+
+        data = model_results()["verifier"]
+        self.assertEqual((data["streams"], data["rows"]), (6, 1530))
+        panels = data["panels"]
+        self.assertEqual(
+            {k: sum(map(len, v.values())) for k, v in panels.items()},
+            {"dense": 130, "gates": 20, "attention": 19},
+        )
+        for family, options in panels.items():
+            for measurements in options.values():
+                self.assertEqual(
+                    len(set(r["group"] for r in measurements)), len(measurements)
+                )
+                for m in measurements:
+                    self.assertEqual(len(m["pairs"]), 9 if family == "dense" else 11)
+                    self.assertEqual(
+                        m["median"],
+                        [statistics.median(v) for v in zip(*m["pairs"], strict=True)],
+                    )
+        for family, name, group, ratio in (
+            ("dense", "Layer 6 · QKV", 4, 1.47),
+            ("attention", "8 positions · tree", 4096, 2.9),
+            ("gates", "Layer 10 · MLP gate", 4, 2.37),
+        ):
+            row = next(r for r in panels[family][name] if r["group"] == group)
+            a, b = row["median"]
+            self.assertEqual(round(a / b, 2), ratio)
 
     def test_scheduler_uses_all_prefixes_and_reproduces_costs(self):
         data = model_results()["scheduler"]
