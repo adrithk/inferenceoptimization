@@ -146,6 +146,20 @@ h1{font-size:clamp(27px,8.1vw,40px)}#work{padding:20px}.window b{font-size:23px}
     <div class="key"><span>Identical scores</span><span>Different scores</span><span>Past first mismatch</span></div>
   </div>
   <p class="note" id="score-note"></p>
+  <div class="heading row"><h2>Exact on three more prompts</h2></div>
+  <table class="matrix compact">
+    <caption>Development prompts, default drafter, 256-token cap. Each cell gives the first differing token (✓ when all 256 matched), then unequal score rows over rows compared.</caption>
+    <thead><tr><th scope="col">Prompt · decoder</th><th scope="col">Native</th><th scope="col">Exact set, grouped experts</th><th scope="col">Plus chunked QKV rotation</th></tr></thead>
+    <tbody>
+      <tr><th scope="row">Code · linear 4</th><td>84 · 84/84</td><td>✓ · 0/255</td><td>✓ · 0/255</td></tr>
+      <tr><th scope="row">Code · upstream</th><td>131 · 131/131</td><td>✓ · 0/255</td><td>✓ · 0/255</td></tr>
+      <tr><th scope="row">Reasoning · linear 4</th><td>93 · 93/93</td><td>✓ · 0/255</td><td>✓ · 0/255</td></tr>
+      <tr><th scope="row">Reasoning · upstream</th><td>✓ · 255/255</td><td>161 · 137/161</td><td>✓ · 0/255</td></tr>
+      <tr><th scope="row">Prose · linear 4</th><td>119 · 119/119</td><td>✓ · 0/255</td><td>✓ · 0/255</td></tr>
+      <tr><th scope="row">Prose · upstream</th><td>64 · 64/64</td><td>✓ · 0/255</td><td>✓ · 0/255</td></tr>
+    </tbody>
+  </table>
+  <p class="note">The exact set runs dense, expert and head projections through single-token kernels in one dispatch per block, with the router, message gates and attention one row at a time. Timed without readback, it costs 1.05–1.06 times native round time. Details: docs/limits.md.</p>
   <div class="heading row"><h2>Which cache changed the answer?</h2><div class="tabs" id="mismatch" aria-label="Replay decoder"></div></div>
   <div class="columns box">
     <div><small id="margin-label"></small><h3>The winner followed attention history</h3>

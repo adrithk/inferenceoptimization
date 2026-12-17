@@ -22,7 +22,7 @@ from .profile import verification_shapes
 from .projection_probe import row_control
 from .prompts import prompt_ids, suite
 from .results import condition
-from .stream_probe import ALL_INVARIANT, FULL, GROUPED, INVARIANT
+from .stream_probe import ALL_INVARIANT, FULL, GROUPED, INVARIANT, ROTATED
 
 FAMILIES = (*FULL, "attention")
 CONDITIONS = (
@@ -40,7 +40,7 @@ CONDITIONS = (
 )
 
 # The grouped-expert follow-up: native, both one-dispatch expert kernels, both full sets.
-FOCUS = ((), ("invariant_experts",), ("grouped_experts",), ALL_INVARIANT, GROUPED)
+FOCUS = ((), ("invariant_experts",), ("grouped_experts",), ALL_INVARIANT, GROUPED, ROTATED)
 
 
 def name(families):
@@ -53,6 +53,8 @@ def name(families):
         return "all seven, one-dispatch experts"
     if families == ALL_INVARIANT:
         return "one-dispatch projections, row messages and attention"
+    if families == ROTATED:
+        return "complete exact set"
     if families == GROUPED:
         return "one-dispatch projections, grouped experts"
     if families == FULL:

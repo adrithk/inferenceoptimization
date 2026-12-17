@@ -70,31 +70,32 @@ The last window ran at 0.86 of the first. The thermal state left "nominal" after
 
 ## Parity on the development prompts
 
-**All seven one-row controls reproduced every token and all 255 post-prefill score rows on five of six streams. The one-dispatch kernels did exactly as well.** The remaining stream, upstream on the reasoning prompt, still differed from score row 25 and token 161 under every control set. It was the only stream that verified 16- and 32-wide blocks.
+**With one more control, every stream is exact: both decoders on all three prompts, every token and all 255 post-prefill score rows.** All seven one-row controls, and the one-dispatch kernels that replace them, fixed five of six streams. The sixth, upstream on the reasoning prompt, differed from score row 25 and token 161 under each of those sets. It was the only stream that verified 16- and 32-wide blocks. The cause was the QKV input rotation. A block rotates its rows with five sign sets in one call, 5·T output rows, and `rht_in_2304_fast` switches to a 64-row SIMD-group kernel at 64 rows, which is T ≥ 13. A single token produces five rows and always uses the per-row kernel. The `rotation` control (`invariant.rotate_rows`) splits such calls into chunks of at most twelve tokens and reassembles the sign-major layout. With it, that stream is [exact too](../evidence/m5/parity-dev-rotated.jsonl).
 
 The [suite](../evidence/m5/parity-dev.jsonl) used the default drafter on AC, the first development prompt in each domain at native length (39–61 tokens) and a 256-token cap. Cells give the first differing token, or ✓ when all 256 matched, then unequal score rows over rows compared.
 
-| Prompt · decoder | Native | Six projection controls | Plus one-row attention | Plus one-dispatch experts | One-dispatch dense, experts and head | Same, grouped experts |
-| --- | ---: | ---: | ---: | ---: | ---: | ---: |
-| Code · linear 4 | 84 · 84/84 | ✓ · 41/255 | ✓ · **0/255** | ✓ · **0/255** | ✓ · **0/255** | ✓ · **0/255** |
-| Code · upstream | 131 · 131/131 | 144 · 88/144 | ✓ · **0/255** | ✓ · **0/255** | ✓ · **0/255** | ✓ · **0/255** |
-| Reasoning · linear 4 | 93 · 93/93 | ✓ · 61/255 | ✓ · **0/255** | ✓ · **0/255** | ✓ · **0/255** | ✓ · **0/255** |
-| Reasoning · upstream | ✓ · 255/255 | ✓ · 252/255 | 161 · 137/161 | 161 · 137/161 | 161 · 137/161 | 161 · 137/161 |
-| Prose · linear 4 | 119 · 119/119 | ✓ · 39/255 | ✓ · **0/255** | ✓ · **0/255** | ✓ · **0/255** | ✓ · **0/255** |
-| Prose · upstream | 64 · 64/64 | 76 · 42/76 | ✓ · **0/255** | ✓ · **0/255** | ✓ · **0/255** | ✓ · **0/255** |
+| Prompt · decoder | Native | Six projection controls | Plus one-row attention | Plus one-dispatch experts | One-dispatch dense, experts and head | Same, grouped experts | Plus chunked QKV rotation |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| Code · linear 4 | 84 · 84/84 | ✓ · 41/255 | ✓ · **0/255** | ✓ · **0/255** | ✓ · **0/255** | ✓ · **0/255** | ✓ · **0/255** |
+| Code · upstream | 131 · 131/131 | 144 · 88/144 | ✓ · **0/255** | ✓ · **0/255** | ✓ · **0/255** | ✓ · **0/255** | ✓ · **0/255** |
+| Reasoning · linear 4 | 93 · 93/93 | ✓ · 61/255 | ✓ · **0/255** | ✓ · **0/255** | ✓ · **0/255** | ✓ · **0/255** | ✓ · **0/255** |
+| Reasoning · upstream | ✓ · 255/255 | ✓ · 252/255 | 161 · 137/161 | 161 · 137/161 | 161 · 137/161 | 161 · 137/161 | ✓ · **0/255** |
+| Prose · linear 4 | 119 · 119/119 | ✓ · 39/255 | ✓ · **0/255** | ✓ · **0/255** | ✓ · **0/255** | ✓ · **0/255** | ✓ · **0/255** |
+| Prose · upstream | 64 · 64/64 | 76 · 42/76 | ✓ · **0/255** | ✓ · **0/255** | ✓ · **0/255** | ✓ · **0/255** | ✓ · **0/255** |
 
 The last two columns keep one-row router products, message gates and attention. The [grouped-expert column](../evidence/m5/parity-dev-grouped.jsonl) replaces the per-slot expert kernel with the [row-exact grouped kernel](#expert-projections-exact-at-native-grouped-cost) and changed no result. A [focused rerun](../evidence/m5/parity-dev-invariant.jsonl) produced it after two errors were fixed. The first all-invariant run [failed on every stream](../evidence/m5/parity-dev.jsonl):
 
 - MLX batched matrix-vector products for the router, `(T,1,K) @ W.T`, differ from one-row `(1,K) @ W.T` products at every tested width.
 - The head's input rotation switches kernels once n_signs × T reaches 64. With eight sign blocks that happens at eight tokens. The head now rotates at most seven tokens per call.
 
-Two observations deserve follow-up:
+Two observations:
 
 - Upstream on the reasoning prompt kept every token natively while every score row differed. Equal tokens do not imply equal arithmetic.
-- The upstream failure that no control fixes coincides with the only 16- and 32-wide blocks among these six streams. Those widths take prefill-style kernels for several operations, and the one-row attention control has only been checked on short contiguous histories. Exactness for upstream's wide suffix-copy rounds is not established. Linear 4 never uses them.
+- The upstream failure that the first sets missed was the only one with 16- and 32-wide blocks. It came from the QKV rotation's kernel switch at 64 output rows and is fixed by the chunked rotation. The one-row attention control has still only been checked on these short contiguous histories.
 
 ```sh
 ./inkling parity --suite dev --out runs/parity-dev.jsonl
+./inkling parity --suite dev --grouped --out runs/parity-dev-grouped.jsonl
 ```
 
 ## What each correction costs
