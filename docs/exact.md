@@ -77,3 +77,28 @@ Reproduce the [attention test](../src/inkbench/attention_probe.py) on Metal with
 ```sh
 PYTHONPATH=src:.local/upstream .venv/bin/python -m inkbench.attention_probe
 ```
+
+## Batched one-row products
+
+For a verification block of width T, ordinary matrix multiplication can change the reduction that computes a router score. To preserve the single-token calculation, the [verifier](../src/inkbench/exact.py) puts T in a batch dimension. Each product has shape `[1,K] @ [K,N]`. A singleton dimension on the weights lets MLX share them across tokens. The same function covers the MLP gate and all three QKV gates, including the case where they share a hidden state. The implementation replaces a Python loop and a concatenation with one batched expression for each product.
+
+The [M5 check](../evidence/m5/matvec.json) compared every width from 2 through 32 on the actual 24 router matrices and all 12 sets of message gates. It tested the shared and separate QKV inputs independently. With synthetic activations, **205,605,888 of 205,605,888 FP16 and BF16 outputs matched bit for bit**. This checks the pinned MLX backend. A different release could select different kernels.
+
+| Operation on layer 10 | Width 4, row loop → batch | Width 8, row loop → batch |
+| --- | ---: | ---: |
+| Router | 38.28 → 28.55 µs | 48.43 → 34.46 µs |
+| MLP gate | 114.92 → 48.53 µs | 199.78 → 57.35 µs |
+| QKV gates with shared hidden state | 133.54 → 71.98 µs | 239.73 → 103.58 µs |
+| QKV gates with separate hidden states | 113.97 → 85.31 µs | 212.85 → 124.58 µs |
+
+The medians include graph construction, evaluation and a final synchronization amortized across eight calls. Each shape was warmed and measured in 11 randomized pairs. The isolated runs reuse weights. Repeating these savings across 48 visits would overstate what the timings establish about model speed. Thermal state stayed nominal on battery. The session recorded 254 system pageouts.
+
+The [integrated replay](../evidence/m5/regression-matvec.jsonl) matched the serial hashes for all six 256-token streams and their 1,530 complete score vectors. Fixed linear decoding and adaptive decoding retained the same width counts and accepted path statistics. All six streams recorded pageouts.
+
+Reproduce both checks with local assets. The second command reuses the serial fingerprints in `parity-engine.jsonl` and refuses a device or prompt mismatch. It makes one instrumented pass per stream. A fresh `./inkling parity` run also checks uninstrumented output and pinpoints the first difference.
+
+```sh
+export PYTHONPATH=src:.local/upstream HF_HUB_OFFLINE=1 TOKENIZERS_PARALLELISM=false
+.venv/bin/python -m inkbench.matvec_probe > runs/matvec.json
+.venv/bin/python -m inkbench.regression --out runs/regression.jsonl
+```

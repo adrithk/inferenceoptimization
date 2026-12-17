@@ -58,29 +58,30 @@ def _stage(original, mx):
     return stage
 
 
-def _gate(fn, mx):
-    def apply(h, messages, *weights):
-        return mx.concatenate(
-            [
-                fn(
-                    mx.contiguous(h[..., i : i + 1, :]),
-                    mx.contiguous(messages[..., i : i + 1, :]),
-                    *weights,
-                )
-                for i in range(h.shape[-2])
-            ],
-            axis=-2,
-        )
+def matvec(h, weight):
+    """Keep M=1 and put token positions in the batch, including for the 3 QKV groups."""
+    # MLX can select a different reduction for [T, K] @ [K, N]. Preserve
+    # [T, 1, K] @ [1, K, N] without materializing T copies of the weights.
+    return (h[..., None, :] @ weight.swapaxes(-1, -2)[..., None, :, :]).squeeze(-2)
+
+
+def message_gate(mx):
+    """Compile the same one-row math for MLP, shared-QKV and separate-QKV inputs."""
+
+    @mx.compile
+    def apply(h, messages, dh, dm, fm):
+        hn = mx.fast.rms_norm(h, None, 1e-6).astype(mx.bfloat16)
+        mn = mx.fast.rms_norm(messages, None, 1e-6).astype(mx.bfloat16)
+        return matvec(matvec(hn, dh) + matvec(mn, dm), fm)
 
     return apply
 
 
 def _moe(layer, h, x, residual, conv_weight, cache, slot, T, tree_lag=None):
     """Match the T=1 router products and keep the fused top-8 and both work plans."""
-    import mlx.core as mx
     from runtime_mlx.inkling import model as m
 
-    scores = mx.concatenate([h[i : i + 1] @ layer.router_w_f16.T for i in range(T)])
+    scores = matvec(h, layer.router_w_f16)
     gu, dn = layer.gu_unified, layer.dn_unified
     ids, weights, gate_plan, down_plan = m.sigmoid_top8_norm_and_plan_fast(
         scores,
@@ -155,12 +156,13 @@ class Verification:
             rht_in_2304_fast=invariant.rotate_rows,
             gqa_relpos_sinks_sdpa_fast=self.attend,
         )
+        gate = message_gate(mx)
         for name in (
             "_msg_3x_shared_h_compiled",
             "_msg_3x_split_h_compiled",
             "_msg_1x_compiled",
         ):
-            overrides[name] = _gate(getattr(m, name), mx)
+            overrides[name] = gate
         forward = invariant.bind_operations(
             m.PackedDecoderLayer.forward_fast, **overrides
         )

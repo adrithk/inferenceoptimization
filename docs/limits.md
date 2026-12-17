@@ -6,6 +6,8 @@ The ladder ran on AC power and the soak on battery, both with the serial decoder
 
 This page covers the Phase 1 context ladder and the tools added for the sustained soak, the multi-prompt parity check, correction costs and batch-invariant kernels.
 
+These measurements describe the first diagnostic implementations. The [integrated verifier](exact.md) now batches the router, message gates and attention while preserving serial scores in the development checks.
+
 ## How far can the exact baseline go without paging?
 
 **Contexts up to 8,192 tokens fit with no model paging or swap growth. At 16,384 all three attempts paged the model process.** Only 512 and 2,048 passed the strict timing gate. Decode speed held near 21–22 tokens/s through 4,096, then fell to 17.1 at 8,192 and 14.3 at 16,384. Prompt processing slowed from 98 to 74 tokens/s, so the first token at 16,384 took 3.7 minutes.

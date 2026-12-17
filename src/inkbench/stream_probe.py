@@ -88,7 +88,8 @@ def accepted_rows(width, count, tree, paths):
     return path
 
 
-def check_stream(engine, model, prompt, ref, order, scores, row, families):
+def observe(engine, model, prompt, order, row, families=(), *, ref=None):
+    """Follow the actual committed path. Return fingerprints and IDs to the caller only."""
     from runtime_mlx.inkling.model import Inkling2Cache
 
     if host.thermal() in ("serious", "critical"):
@@ -105,7 +106,7 @@ def check_stream(engine, model, prompt, ref, order, scores, row, families):
 
     try:
         output = list(next(stream))
-        if output != ref[:1]:
+        if len(output) != 1 or (ref is not None and output != ref[:1]):
             raise RuntimeError("prefill diverged before the control")
         # Enter after prefill. The drafter and its shortlist never call this target head.
         with (
@@ -161,25 +162,16 @@ def check_stream(engine, model, prompt, ref, order, scores, row, families):
     blocks = sum(w > 1 for w, *_ in rounds)
     if calls != expected_calls(families, blocks):
         raise RuntimeError(f"incomplete row controls {calls}")
-    if not families and output != row["ids"]:
-        raise RuntimeError("native stream changed since the source capture")
-    error = mismatch(ref, output)
-    first = error["index"] if error else None
-    # Include the first unequal decision. Later scores can be conditioned on different IDs.
-    n = min(len(observed), len(scores), first if first is not None else len(scores))
-    changed = [i + 1 for i in range(n) if observed[i] != scores[i]]
-    return dict(
+    if len(observed) + 1 != len(output):
+        raise RuntimeError("missing committed score rows")
+    metrics = dict(
         diagnostic=True,
         mode=row["mode"],
         controls=families,
         calls=calls,
         tokens=len(output),
         ids_hash=digest(output),
-        first_difference=first,
         scores_hash=digest(observed),
-        score_rows_compared=n,
-        unequal_rows=len(changed),
-        first_unequal_row=changed[0] if changed else None,
         rounds=len(rounds),
         widths=Counter(w for w, *_ in rounds),
         trees=sum(tree for _, tree, _, _ in rounds),
@@ -188,6 +180,27 @@ def check_stream(engine, model, prompt, ref, order, scores, row, families):
         **condition(
             dict(before=before, after=after, issues=host.issues(before, after))
         ),
+    )
+    return metrics, output, observed
+
+
+def check_stream(engine, model, prompt, ref, order, scores, row, families):
+    metrics, output, observed = observe(
+        engine, model, prompt, order, row, families, ref=ref
+    )
+    if not families and output != row["ids"]:
+        raise RuntimeError("native stream changed since the source capture")
+    error = mismatch(ref, output)
+    first = error["index"] if error else None
+    # Include the first unequal decision. Later scores can be conditioned on different IDs.
+    n = min(len(observed), len(scores), first if first is not None else len(scores))
+    changed = [i + 1 for i in range(n) if observed[i] != scores[i]]
+    return dict(
+        **metrics,
+        first_difference=first,
+        score_rows_compared=n,
+        unequal_rows=len(changed),
+        first_unequal_row=changed[0] if changed else None,
     )
 
 
