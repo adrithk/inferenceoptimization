@@ -21,8 +21,9 @@ from .study import REPLAY
 def expected_calls(families, blocks):
     """One intercepted call per block for the head, two stages per visit for dense."""
     per = {"head": 1, "invariant_head": 1, "invariant_dense": 96}
-    # QKV and expert inputs in every visit, plus the head unless a head control runs it.
-    per["rotation"] = 96 + (0 if {"head", "invariant_head"} & set(families) else 1)
+    # The QKV input in every visit, plus the head unless a head control runs it. Expert
+    # inputs are rotated inside the fused decode path, one sign set, never 64 rows.
+    per["rotation"] = 48 + (0 if {"head", "invariant_head"} & set(families) else 1)
     return Counter({k: blocks * per.get(k, 48) for k in families})
 
 

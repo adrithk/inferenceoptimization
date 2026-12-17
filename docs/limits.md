@@ -117,11 +117,29 @@ The [timing run](../evidence/m5/overhead.json) loaded the default drafter and in
 
 Upstream showed the same ordering. Its best exact set ran at 0.78 times interleaved serial and was exact on two of three prompts, the reasoning failure described above. Single corrections leave the stream inexact, so their timings include different continuations. The round-time ratio partly controls for that, since tokens per round stayed between 2.2 and 2.4.
 
-To beat serial, the verifier must cost less than about 2.2 serial token-times per round, the observed tokens per round. With one-dispatch corrections it currently costs about 2.7. The expert kernel is the clear first target.
+To beat serial, the verifier must cost less than about 2.2 serial token-times per round, the observed tokens per round. With the first one-dispatch corrections it cost about 2.7. The expert kernel was the clear first target. The grouped kernel below removes most of that cost.
 
 ```sh
 ./inkling overhead --out runs/overhead.jsonl
 ./inkling overhead --input runs/overhead.jsonl
+```
+
+### With the row-exact grouped expert kernel
+
+**The exact set now costs 1.06 times native per round, and exact linear 4 matched interleaved serial (1.01×).** A [focused rerun](../evidence/m5/overhead-grouped.json) timed native decoding, both one-dispatch expert kernels and both complete sets. Conditions matched the first run. All six serial requests were flagged, and serial ran at 16.3 tok/s with the machine warm and paging.
+
+| Three prompts | Linear 4 exact | Round time vs native | Over serial | Upstream exact | Round time vs native | Over serial |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Native | 0/3 | 1.00 | 1.08 | 1/3 | 1.00 | 1.13 |
+| Per-slot experts only | 1/3 | 1.29 | 0.83 | 0/3 | 1.27 | 0.93 |
+| Grouped experts only | 1/3 | **1.00** | 1.06 | 0/3 | **1.05** | 1.11 |
+| Full set, per-slot experts | **3/3** | 1.31 | 0.81 | 2/3 | 1.33 | 0.88 |
+| Full set, grouped experts | **3/3** | **1.06** | **1.01** | 2/3 | **1.05** | **1.11** |
+
+The expert correction no longer costs measurable time. The remaining 5–6% comes from one-row router products, message gates and attention. Exactness is now nearly free relative to native speculation. Native speculation on these 256-token responses averages only 2.2–2.3 tokens per round, though, and gains just 8–13% over serial. Upstream's 1.11× is not an exact result, because the reasoning stream still diverges. **The 25% target therefore depends on more tokens per round, not on cheaper corrections.** That is step 5, expert-aware scheduling.
+
+```sh
+./inkling overhead --grouped --out runs/overhead-grouped.jsonl
 ```
 
 ## Batch-invariant kernels

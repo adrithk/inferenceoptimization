@@ -89,6 +89,6 @@ class ControlSetTests(unittest.TestCase):
         self.assertEqual(ROTATED[-1], "rotation")
         self.assertIn(GROUPED, FOCUS)
         self.assertEqual(name(GROUPED), "one-dispatch projections, grouped experts")
-        self.assertEqual(expected_calls(("rotation",), 2)["rotation"], 194)
-        self.assertEqual(expected_calls(ROTATED, 2)["rotation"], 192)
+        self.assertEqual(expected_calls(("rotation",), 2)["rotation"], 98)
+        self.assertEqual(expected_calls(ROTATED, 2)["rotation"], 96)
         self.assertEqual(expected_calls(ROTATED, 2)["grouped_experts"], 96)
