@@ -1,0 +1,5321 @@
+{
+  "setup": {
+    "stage": "load",
+    "diagnostic": true,
+    "machine": {
+      "model": "Mac17,3",
+      "chip": "Apple M5",
+      "gpu_cores": 8,
+      "memory": "16 GB",
+      "os": "26.6.2",
+      "build": "25G83",
+      "python": "3.12.14",
+      "mlx": "0.32.5",
+      "mlx_lm": "0.32.2",
+      "runtime": "baf698cb094bc18e941d5726ae1f46e3ac9b898c",
+      "revisions": {
+        "weights": "05d55f3ca70d7a9556c9adfb2bf9492551d8f6fd",
+        "drafter": "066145afce01614b6b4b57b6eabc355a9e90b905"
+      }
+    },
+    "device_key": "ae5dc8fd2a344ff83b6da8dddd31e7d20bfb58cec30e2ca0ba6b419c188917b3",
+    "drafter": "default",
+    "chunk": 32,
+    "tokens": 256,
+    "modes": [
+      "linear4",
+      "upstream"
+    ],
+    "reps": 1
+  },
+  "serial": {
+    "trials": 6,
+    "decode_tps": 15.927314434142456,
+    "flagged": 6,
+    "ms_per_token": 62.785223719596964
+  },
+  "corrections": [
+    {
+      "mode": "upstream",
+      "controls": "six projections",
+      "trials": 3,
+      "exact": 1,
+      "flagged": 3,
+      "decode_tps": 12.265160464054247,
+      "over_serial": 0.7700708436924016,
+      "ms_per_round": 203.56008145726096,
+      "round_time_vs_native": 1.4973184891353435,
+      "tokens_per_round": 2.3981191222570533
+    },
+    {
+      "mode": "upstream",
+      "controls": "all seven, one-dispatch experts",
+      "trials": 3,
+      "exact": 2,
+      "flagged": 3,
+      "decode_tps": 11.741942832972224,
+      "over_serial": 0.7372205076708792,
+      "ms_per_round": 204.5752891640521,
+      "round_time_vs_native": 1.5194279336596352,
+      "tokens_per_round": 2.2972972972972974
+    },
+    {
+      "mode": "upstream",
+      "controls": "head",
+      "trials": 3,
+      "exact": 1,
+      "flagged": 3,
+      "decode_tps": 16.395957603679452,
+      "over_serial": 1.0294238662440414,
+      "ms_per_round": 136.98900865619717,
+      "round_time_vs_native": 1.0424295149269316,
+      "tokens_per_round": 2.1982758620689653
+    },
+    {
+      "mode": "upstream",
+      "controls": "messages",
+      "trials": 3,
+      "exact": 1,
+      "flagged": 2,
+      "decode_tps": 19.59634057354877,
+      "over_serial": 1.2303606269956746,
+      "ms_per_round": 122.08455190501373,
+      "round_time_vs_native": 0.9277133162437128,
+      "tokens_per_round": 2.332317073170732
+    },
+    {
+      "mode": "upstream",
+      "controls": "invariant_dense",
+      "trials": 3,
+      "exact": 0,
+      "flagged": 3,
+      "decode_tps": 18.579361053323854,
+      "over_serial": 1.1665093403001048,
+      "ms_per_round": 131.35837873829874,
+      "round_time_vs_native": 0.9924294323291084,
+      "tokens_per_round": 2.361111111111111
+    },
+    {
+      "mode": "linear4",
+      "controls": "head",
+      "trials": 3,
+      "exact": 0,
+      "flagged": 3,
+      "decode_tps": 15.015673860907992,
+      "over_serial": 0.9427624426576126,
+      "ms_per_round": 146.2853072189819,
+      "round_time_vs_native": 1.0505098082031201,
+      "tokens_per_round": 2.2303206997084546
+    },
+    {
+      "mode": "upstream",
+      "controls": "experts",
+      "trials": 3,
+      "exact": 0,
+      "flagged": 3,
+      "decode_tps": 9.795967283116143,
+      "over_serial": 0.6150419974202995,
+      "ms_per_round": 225.0475201376061,
+      "round_time_vs_native": 1.6684134615118071,
+      "tokens_per_round": 2.2972972972972974
+    },
+    {
+      "mode": "linear4",
+      "controls": "all seven",
+      "trials": 3,
+      "exact": 3,
+      "flagged": 3,
+      "decode_tps": 9.697348494724514,
+      "over_serial": 0.6088501947281755,
+      "ms_per_round": 226.3921681431709,
+      "round_time_vs_native": 1.625383337484564,
+      "tokens_per_round": 2.2303206997084546
+    },
+    {
+      "mode": "linear4",
+      "controls": "router",
+      "trials": 3,
+      "exact": 0,
+      "flagged": 2,
+      "decode_tps": 17.336548132698848,
+      "over_serial": 1.088479053037058,
+      "ms_per_round": 127.19983235697929,
+      "round_time_vs_native": 0.9146125070904787,
+      "tokens_per_round": 2.236842105263158
+    },
+    {
+      "mode": "upstream",
+      "controls": "attention",
+      "trials": 3,
+      "exact": 0,
+      "flagged": 2,
+      "decode_tps": 19.258594078481536,
+      "over_serial": 1.2091551377423686,
+      "ms_per_round": 123.83745915969118,
+      "round_time_vs_native": 0.9418163693134708,
+      "tokens_per_round": 2.3394495412844036
+    },
+    {
+      "mode": "upstream",
+      "controls": "native",
+      "trials": 3,
+      "exact": 1,
+      "flagged": 2,
+      "decode_tps": 16.523619594887787,
+      "over_serial": 1.0374391529225457,
+      "ms_per_round": 131.36712845391085,
+      "round_time_vs_native": 1.0,
+      "tokens_per_round": 2.1982758620689653
+    },
+    {
+      "mode": "upstream",
+      "controls": "all seven",
+      "trials": 3,
+      "exact": 2,
+      "flagged": 3,
+      "decode_tps": 11.534431888475261,
+      "over_serial": 0.7241918865963726,
+      "ms_per_round": 206.3277006765265,
+      "round_time_vs_native": 1.5487916190731355,
+      "tokens_per_round": 2.2972972972972974
+    },
+    {
+      "mode": "upstream",
+      "controls": "invariant_experts",
+      "trials": 3,
+      "exact": 0,
+      "flagged": 3,
+      "decode_tps": 15.933869069907114,
+      "over_serial": 1.0004115342728845,
+      "ms_per_round": 150.84726587233422,
+      "round_time_vs_native": 1.1345813179215944,
+      "tokens_per_round": 2.2972972972972974
+    },
+    {
+      "mode": "linear4",
+      "controls": "one-dispatch projections, row messages and attention",
+      "trials": 3,
+      "exact": 3,
+      "flagged": 3,
+      "decode_tps": 13.210606311192736,
+      "over_serial": 0.8294308727197555,
+      "ms_per_round": 167.11195928661914,
+      "round_time_vs_native": 1.2033922881868104,
+      "tokens_per_round": 2.2303206997084546
+    },
+    {
+      "mode": "linear4",
+      "controls": "native",
+      "trials": 3,
+      "exact": 0,
+      "flagged": 3,
+      "decode_tps": 15.238138832534004,
+      "over_serial": 0.9567299556709254,
+      "ms_per_round": 141.6426730582193,
+      "round_time_vs_native": 1.0,
+      "tokens_per_round": 2.2303206997084546
+    },
+    {
+      "mode": "upstream",
+      "controls": "qkv",
+      "trials": 3,
+      "exact": 1,
+      "flagged": 3,
+      "decode_tps": 15.438275163016852,
+      "over_serial": 0.9692955599547103,
+      "ms_per_round": 145.13222539246624,
+      "round_time_vs_native": 1.1052388154775288,
+      "tokens_per_round": 2.2046109510086453
+    },
+    {
+      "mode": "linear4",
+      "controls": "attention",
+      "trials": 3,
+      "exact": 0,
+      "flagged": 3,
+      "decode_tps": 16.640332931959065,
+      "over_serial": 1.0447670259016268,
+      "ms_per_round": 133.5952021802693,
+      "round_time_vs_native": 0.9628484231901994,
+      "tokens_per_round": 2.2303206997084546
+    },
+    {
+      "mode": "upstream",
+      "controls": "one-dispatch projections, row messages and attention",
+      "trials": 3,
+      "exact": 2,
+      "flagged": 2,
+      "decode_tps": 12.498574568406823,
+      "over_serial": 0.7847258004534875,
+      "ms_per_round": 191.7196837418297,
+      "round_time_vs_native": 1.4138574185661978,
+      "tokens_per_round": 2.2972972972972974
+    },
+    {
+      "mode": "linear4",
+      "controls": "experts",
+      "trials": 3,
+      "exact": 1,
+      "flagged": 2,
+      "decode_tps": 11.444755780732487,
+      "over_serial": 0.7185615521094398,
+      "ms_per_round": 191.74546079835227,
+      "round_time_vs_native": 1.3750736323627661,
+      "tokens_per_round": 2.2109826589595376
+    },
+    {
+      "mode": "upstream",
+      "controls": "out",
+      "trials": 3,
+      "exact": 0,
+      "flagged": 2,
+      "decode_tps": 15.00706066227192,
+      "over_serial": 0.9422216610543055,
+      "ms_per_round": 153.9024107983986,
+      "round_time_vs_native": 1.1517943977064227,
+      "tokens_per_round": 2.25
+    },
+    {
+      "mode": "upstream",
+      "controls": "invariant_head",
+      "trials": 3,
+      "exact": 1,
+      "flagged": 3,
+      "decode_tps": 16.598341407778133,
+      "over_serial": 1.0421305786616,
+      "ms_per_round": 135.3345001727888,
+      "round_time_vs_native": 1.0245279877267675,
+      "tokens_per_round": 2.1982758620689653
+    },
+    {
+      "mode": "linear4",
+      "controls": "invariant_experts",
+      "trials": 3,
+      "exact": 1,
+      "flagged": 3,
+      "decode_tps": 12.587277662149503,
+      "over_serial": 0.790295044038742,
+      "ms_per_round": 173.83315857017672,
+      "round_time_vs_native": 1.2483414816453142,
+      "tokens_per_round": 2.2109826589595376
+    },
+    {
+      "mode": "linear4",
+      "controls": "invariant_head",
+      "trials": 3,
+      "exact": 0,
+      "flagged": 2,
+      "decode_tps": 17.510537273388383,
+      "over_serial": 1.099403000160031,
+      "ms_per_round": 126.86226707806205,
+      "round_time_vs_native": 0.91492948243325,
+      "tokens_per_round": 2.2303206997084546
+    },
+    {
+      "mode": "linear4",
+      "controls": "all seven, one-dispatch experts",
+      "trials": 3,
+      "exact": 3,
+      "flagged": 2,
+      "decode_tps": 10.512256017707937,
+      "over_serial": 0.6600143458694723,
+      "ms_per_round": 211.38504082007847,
+      "round_time_vs_native": 1.5240315919407796,
+      "tokens_per_round": 2.2303206997084546
+    },
+    {
+      "mode": "linear4",
+      "controls": "qkv",
+      "trials": 3,
+      "exact": 0,
+      "flagged": 3,
+      "decode_tps": 13.443820941199135,
+      "over_serial": 0.8440733054393903,
+      "ms_per_round": 161.56821769233727,
+      "round_time_vs_native": 1.1501561133984457,
+      "tokens_per_round": 2.236842105263158
+    },
+    {
+      "mode": "linear4",
+      "controls": "out",
+      "trials": 3,
+      "exact": 1,
+      "flagged": 3,
+      "decode_tps": 16.081289622956753,
+      "over_serial": 1.0096673666769729,
+      "ms_per_round": 138.7357963249839,
+      "round_time_vs_native": 0.999663006509087,
+      "tokens_per_round": 2.2238372093023258
+    },
+    {
+      "mode": "linear4",
+      "controls": "messages",
+      "trials": 3,
+      "exact": 0,
+      "flagged": 3,
+      "decode_tps": 15.69318046138682,
+      "over_serial": 0.9852998461401794,
+      "ms_per_round": 138.14702570772175,
+      "round_time_vs_native": 0.9810508234142032,
+      "tokens_per_round": 2.2303206997084546
+    },
+    {
+      "mode": "linear4",
+      "controls": "six projections",
+      "trials": 3,
+      "exact": 3,
+      "flagged": 3,
+      "decode_tps": 9.938916948459784,
+      "over_serial": 0.6240171241395415,
+      "ms_per_round": 221.55215114616817,
+      "round_time_vs_native": 1.5934622468289168,
+      "tokens_per_round": 2.2303206997084546
+    },
+    {
+      "mode": "upstream",
+      "controls": "router",
+      "trials": 3,
+      "exact": 0,
+      "flagged": 3,
+      "decode_tps": 19.13541532666259,
+      "over_serial": 1.2014213322519152,
+      "ms_per_round": 126.64657610226654,
+      "round_time_vs_native": 0.9666615346252189,
+      "tokens_per_round": 2.4056603773584904
+    },
+    {
+      "mode": "linear4",
+      "controls": "invariant_dense",
+      "trials": 3,
+      "exact": 0,
+      "flagged": 2,
+      "decode_tps": 16.16216798222341,
+      "over_serial": 1.0147453325576037,
+      "ms_per_round": 138.47623996996037,
+      "round_time_vs_native": 0.9943622636195316,
+      "tokens_per_round": 2.2767857142857144
+    }
+  ],
+  "trials": [
+    {
+      "prompt_id": "code-0",
+      "category": "code",
+      "context": 41,
+      "mode": "upstream",
+      "controls": [
+        "qkv",
+        "out",
+        "experts",
+        "router",
+        "messages",
+        "head"
+      ],
+      "ids_hash": "0150c86c3d2fccf4b7eea5a7569d169fde03cbcaaee3e3fd243e25234596da79",
+      "first_difference": 144,
+      "ttft_s": 0.5634507499926258,
+      "decode_s": 17.47230487500201,
+      "decode_tokens": 255,
+      "rounds": 107,
+      "verifications": 107,
+      "positions": 363,
+      "calls": {
+        "qkv": 4752,
+        "out": 4752,
+        "router": 4752,
+        "experts": 4752,
+        "messages": 4752,
+        "head": 99
+      },
+      "tps": 14.594525554830136,
+      "issues": [
+        "pageouts",
+        "paging"
+      ],
+      "thermal": [
+        "fair",
+        "fair"
+      ],
+      "power": "Now drawing from 'AC Power'",
+      "vm_delta": {
+        "swap_mb": -24.0,
+        "swapouts": 0,
+        "swapins": 1896,
+        "pageouts": 21
+      },
+      "process": {
+        "pageins": 10,
+        "disk_read_bytes": 278528,
+        "footprint_bytes": [
+          9452871192,
+          9457507864
+        ],
+        "resident_bytes": [
+          1227440128,
+          1229488128
+        ]
+      },
+      "ms_per_round": 163.29256892525243
+    },
+    {
+      "prompt_id": "code-0",
+      "category": "code",
+      "context": 41,
+      "mode": "upstream",
+      "controls": [
+        "qkv",
+        "out",
+        "invariant_experts",
+        "router",
+        "messages",
+        "head",
+        "attention"
+      ],
+      "ids_hash": "ece084e3c2e52ea4a92408a1722bb339c893bb81d73ac47494a9d91261107a70",
+      "first_difference": null,
+      "ttft_s": 0.6353833340108395,
+      "decode_s": 19.609387375006918,
+      "decode_tokens": 255,
+      "rounds": 104,
+      "verifications": 104,
+      "positions": 371,
+      "calls": {
+        "qkv": 4656,
+        "attention": 4656,
+        "out": 4656,
+        "router": 4656,
+        "invariant_experts": 4656,
+        "messages": 4656,
+        "head": 97
+      },
+      "tps": 13.003975857247301,
+      "issues": [
+        "pageouts",
+        "paging"
+      ],
+      "thermal": [
+        "fair",
+        "fair"
+      ],
+      "power": "Now drawing from 'AC Power'",
+      "vm_delta": {
+        "swap_mb": -136.0,
+        "swapouts": 0,
+        "swapins": 8526,
+        "pageouts": 55
+      },
+      "process": {
+        "pageins": 1,
+        "disk_read_bytes": 98304,
+        "footprint_bytes": [
+          9417448984,
+          9456852504
+        ],
+        "resident_bytes": [
+          1227898880,
+          1229914112
+        ]
+      },
+      "ms_per_round": 188.55180168275882
+    },
+    {
+      "prompt_id": "code-0",
+      "category": "code",
+      "context": 41,
+      "mode": "upstream",
+      "controls": [
+        "head"
+      ],
+      "ids_hash": "01b5adc3af9587c4bf7e7d38826c6a6bfaf78ed6af763fd93ae24dab11d67dc6",
+      "first_difference": 131,
+      "ttft_s": 0.6377586250018794,
+      "decode_s": 14.353776792006101,
+      "decode_tokens": 255,
+      "rounds": 109,
+      "verifications": 109,
+      "positions": 378,
+      "calls": {
+        "head": 100
+      },
+      "tps": 17.765359159131865,
+      "issues": [
+        "pageouts",
+        "paging"
+      ],
+      "thermal": [
+        "fair",
+        "fair"
+      ],
+      "power": "Now drawing from 'AC Power'",
+      "vm_delta": {
+        "swap_mb": -16.0,
+        "swapouts": 0,
+        "swapins": 1264,
+        "pageouts": 25
+      },
+      "process": {
+        "pageins": 137,
+        "disk_read_bytes": 2260992,
+        "footprint_bytes": [
+          9388547608,
+          9471434264
+        ],
+        "resident_bytes": [
+          1228505088,
+          1236516864
+        ]
+      },
+      "ms_per_round": 131.6860256147349
+    },
+    {
+      "prompt_id": "code-0",
+      "category": "code",
+      "context": 41,
+      "mode": "upstream",
+      "controls": [
+        "messages"
+      ],
+      "ids_hash": "eeff6c68b6551180624af2c7665c6b4243b66eddd98b87c5f726bc5abd5ba191",
+      "first_difference": 84,
+      "ttft_s": 0.6635289999831002,
+      "decode_s": 12.178523541020695,
+      "decode_tokens": 255,
+      "rounds": 98,
+      "verifications": 98,
+      "positions": 352,
+      "calls": {
+        "messages": 4416
+      },
+      "tps": 20.938498754885043,
+      "issues": [],
+      "thermal": [
+        "fair",
+        "fair"
+      ],
+      "power": "Now drawing from 'AC Power'",
+      "vm_delta": {
+        "swap_mb": 0.0,
+        "swapouts": 0,
+        "swapins": 116,
+        "pageouts": 0
+      },
+      "process": {
+        "pageins": 0,
+        "disk_read_bytes": 0,
+        "footprint_bytes": [
+          9403768344,
+          9469812248
+        ],
+        "resident_bytes": [
+          1234845696,
+          1237401600
+        ]
+      },
+      "ms_per_round": 124.2706483777622
+    },
+    {
+      "prompt_id": "code-0",
+      "category": "code",
+      "context": 41,
+      "mode": "upstream",
+      "controls": [
+        "invariant_dense"
+      ],
+      "ids_hash": "bcae16338226a0bb46ae154869ea9710f34975aa63fd9103a50ac052a8e0f496",
+      "first_difference": 41,
+      "ttft_s": 0.6559462089790031,
+      "decode_s": 12.315365582995582,
+      "decode_tokens": 255,
+      "rounds": 101,
+      "verifications": 101,
+      "positions": 341,
+      "calls": {
+        "invariant_dense": 8832
+      },
+      "tps": 20.70584086858865,
+      "issues": [
+        "pageouts"
+      ],
+      "thermal": [
+        "fair",
+        "fair"
+      ],
+      "power": "Now drawing from 'AC Power'",
+      "vm_delta": {
+        "swap_mb": -16.0,
+        "swapouts": 0,
+        "swapins": 244,
+        "pageouts": 20
+      },
+      "process": {
+        "pageins": 232,
+        "disk_read_bytes": 4116480,
+        "footprint_bytes": [
+          9414123032,
+          9473777176
+        ],
+        "resident_bytes": [
+          1235091456,
+          1246216192
+        ]
+      },
+      "ms_per_round": 121.93431270292656
+    },
+    {
+      "prompt_id": "code-0",
+      "category": "code",
+      "context": 41,
+      "mode": "linear4",
+      "controls": [
+        "head"
+      ],
+      "ids_hash": "f08070de1913462e9265bfbf0713b824ba6ba01a73e8ab21c04a480151d5e82e",
+      "first_difference": 84,
+      "ttft_s": 0.6524842499929946,
+      "decode_s": 14.178536416991847,
+      "decode_tokens": 255,
+      "rounds": 105,
+      "verifications": 105,
+      "positions": 420,
+      "calls": {
+        "head": 105
+      },
+      "tps": 17.98493106061376,
+      "issues": [
+        "pageouts"
+      ],
+      "thermal": [
+        "fair",
+        "fair"
+      ],
+      "power": "Now drawing from 'AC Power'",
+      "vm_delta": {
+        "swap_mb": 0.0,
+        "swapouts": 0,
+        "swapins": 317,
+        "pageouts": 8
+      },
+      "process": {
+        "pageins": 0,
+        "disk_read_bytes": 0,
+        "footprint_bytes": [
+          9425690136,
+          9471712792
+        ],
+        "resident_bytes": [
+          1244774400,
+          1245036544
+        ]
+      },
+      "ms_per_round": 135.0336801618271
+    },
+    {
+      "prompt_id": "code-0",
+      "category": "code",
+      "context": 41,
+      "mode": "serial",
+      "controls": [],
+      "ids_hash": "ece084e3c2e52ea4a92408a1722bb339c893bb81d73ac47494a9d91261107a70",
+      "first_difference": null,
+      "ttft_s": 0.6423597089888062,
+      "decode_s": 14.870610582991503,
+      "decode_tokens": 255,
+      "rounds": 255,
+      "verifications": 255,
+      "positions": 255,
+      "calls": {},
+      "tps": 17.14791726788006,
+      "issues": [
+        "pageouts"
+      ],
+      "thermal": [
+        "fair",
+        "fair"
+      ],
+      "power": "Now drawing from 'AC Power'",
+      "vm_delta": {
+        "swap_mb": -16.0,
+        "swapouts": 0,
+        "swapins": 1021,
+        "pageouts": 11
+      },
+      "process": {
+        "pageins": 0,
+        "disk_read_bytes": 0,
+        "footprint_bytes": [
+          9428344344,
+          9473662488
+        ],
+        "resident_bytes": [
+          1244774400,
+          1246068736
+        ]
+      },
+      "ms_per_round": 58.316119933300016
+    },
+    {
+      "prompt_id": "code-0",
+      "category": "code",
+      "context": 41,
+      "mode": "upstream",
+      "controls": [
+        "experts"
+      ],
+      "ids_hash": "a0bc41df5c3fc51da617d22da280e0477fc2432d1d5dd4209dc5a58546261ea2",
+      "first_difference": 121,
+      "ttft_s": 0.660877124988474,
+      "decode_s": 15.952771167008905,
+      "decode_tokens": 255,
+      "rounds": 101,
+      "verifications": 101,
+      "positions": 369,
+      "calls": {
+        "experts": 4560
+      },
+      "tps": 15.984683622075154,
+      "issues": [
+        "pageouts"
+      ],
+      "thermal": [
+        "fair",
+        "fair"
+      ],
+      "power": "Now drawing from 'AC Power'",
+      "vm_delta": {
+        "swap_mb": 0.0,
+        "swapouts": 0,
+        "swapins": 524,
+        "pageouts": 15
+      },
+      "process": {
+        "pageins": 0,
+        "disk_read_bytes": 0,
+        "footprint_bytes": [
+          9405275672,
+          9476611608
+        ],
+        "resident_bytes": [
+          1244807168,
+          1246576640
+        ]
+      },
+      "ms_per_round": 157.9482293763258
+    },
+    {
+      "prompt_id": "code-0",
+      "category": "code",
+      "context": 41,
+      "mode": "linear4",
+      "controls": [
+        "qkv",
+        "out",
+        "experts",
+        "router",
+        "messages",
+        "head",
+        "attention"
+      ],
+      "ids_hash": "ece084e3c2e52ea4a92408a1722bb339c893bb81d73ac47494a9d91261107a70",
+      "first_difference": null,
+      "ttft_s": 0.638098917028401,
+      "decode_s": 22.486737832979998,
+      "decode_tokens": 255,
+      "rounds": 107,
+      "verifications": 107,
+      "positions": 428,
+      "calls": {
+        "qkv": 5136,
+        "attention": 5136,
+        "out": 5136,
+        "router": 5136,
+        "experts": 5136,
+        "messages": 5136,
+        "head": 107
+      },
+      "tps": 11.340017475812177,
+      "issues": [
+        "pageouts"
+      ],
+      "thermal": [
+        "fair",
+        "fair"
+      ],
+      "power": "Now drawing from 'AC Power'",
+      "vm_delta": {
+        "swap_mb": -8.0,
+        "swapouts": 0,
+        "swapins": 344,
+        "pageouts": 3
+      },
+      "process": {
+        "pageins": 0,
+        "disk_read_bytes": 0,
+        "footprint_bytes": [
+          9419644440,
+          9473154584
+        ],
+        "resident_bytes": [
+          1245380608,
+          1246298112
+        ]
+      },
+      "ms_per_round": 210.15642834560745
+    },
+    {
+      "prompt_id": "code-0",
+      "category": "code",
+      "context": 41,
+      "mode": "linear4",
+      "controls": [
+        "router"
+      ],
+      "ids_hash": "a762bbc6c6ef6c30e82fb17fd575bfa261f8fe6e09da0e6ea004dd970ee120ea",
+      "first_difference": 84,
+      "ttft_s": 0.6461377910163719,
+      "decode_s": 12.901225458976114,
+      "decode_tokens": 255,
+      "rounds": 106,
+      "verifications": 106,
+      "positions": 424,
+      "calls": {
+        "router": 5088
+      },
+      "tps": 19.765564194724,
+      "issues": [],
+      "thermal": [
+        "fair",
+        "fair"
+      ],
+      "power": "Now drawing from 'AC Power'",
+      "vm_delta": {
+        "swap_mb": -8.0,
+        "swapouts": 0,
+        "swapins": 473,
+        "pageouts": 0
+      },
+      "process": {
+        "pageins": 0,
+        "disk_read_bytes": 0,
+        "footprint_bytes": [
+          9431293464,
+          9472761368
+        ],
+        "resident_bytes": [
+          1245544448,
+          1246183424
+        ]
+      },
+      "ms_per_round": 121.7096741412841
+    },
+    {
+      "prompt_id": "code-0",
+      "category": "code",
+      "context": 41,
+      "mode": "upstream",
+      "controls": [
+        "attention"
+      ],
+      "ids_hash": "a0bc41df5c3fc51da617d22da280e0477fc2432d1d5dd4209dc5a58546261ea2",
+      "first_difference": 121,
+      "ttft_s": 0.6320661659992766,
+      "decode_s": 12.251026791986078,
+      "decode_tokens": 255,
+      "rounds": 102,
+      "verifications": 102,
+      "positions": 370,
+      "calls": {
+        "attention": 4560
+      },
+      "tps": 20.814581857482054,
+      "issues": [
+        "pageouts"
+      ],
+      "thermal": [
+        "fair",
+        "fair"
+      ],
+      "power": "Now drawing from 'AC Power'",
+      "vm_delta": {
+        "swap_mb": 0.0,
+        "swapouts": 0,
+        "swapins": 52,
+        "pageouts": 29
+      },
+      "process": {
+        "pageins": 0,
+        "disk_read_bytes": 0,
+        "footprint_bytes": [
+          9413123608,
+          9475169816
+        ],
+        "resident_bytes": [
+          1245396992,
+          1246298112
+        ]
+      },
+      "ms_per_round": 120.10810580378508
+    },
+    {
+      "prompt_id": "code-0",
+      "category": "code",
+      "context": 41,
+      "mode": "upstream",
+      "controls": [],
+      "ids_hash": "01b5adc3af9587c4bf7e7d38826c6a6bfaf78ed6af763fd93ae24dab11d67dc6",
+      "first_difference": 131,
+      "ttft_s": 0.639432708005188,
+      "decode_s": 12.705483416997595,
+      "decode_tokens": 255,
+      "rounds": 109,
+      "verifications": 109,
+      "positions": 378,
+      "calls": {},
+      "tps": 20.070074599354246,
+      "issues": [
+        "pageouts"
+      ],
+      "thermal": [
+        "fair",
+        "fair"
+      ],
+      "power": "Now drawing from 'AC Power'",
+      "vm_delta": {
+        "swap_mb": 0.0,
+        "swapouts": 0,
+        "swapins": 436,
+        "pageouts": 7
+      },
+      "process": {
+        "pageins": 0,
+        "disk_read_bytes": 0,
+        "footprint_bytes": [
+          9406389784,
+          9476693528
+        ],
+        "resident_bytes": [
+          1245528064,
+          1247117312
+        ]
+      },
+      "ms_per_round": 116.5640680458495
+    },
+    {
+      "prompt_id": "code-0",
+      "category": "code",
+      "context": 41,
+      "mode": "upstream",
+      "controls": [
+        "qkv",
+        "out",
+        "experts",
+        "router",
+        "messages",
+        "head",
+        "attention"
+      ],
+      "ids_hash": "ece084e3c2e52ea4a92408a1722bb339c893bb81d73ac47494a9d91261107a70",
+      "first_difference": null,
+      "ttft_s": 0.6456313749949913,
+      "decode_s": 20.182065583008807,
+      "decode_tokens": 255,
+      "rounds": 104,
+      "verifications": 104,
+      "positions": 371,
+      "calls": {
+        "qkv": 4656,
+        "attention": 4656,
+        "out": 4656,
+        "router": 4656,
+        "experts": 4656,
+        "messages": 4656,
+        "head": 97
+      },
+      "tps": 12.634980247744481,
+      "issues": [
+        "pageouts"
+      ],
+      "thermal": [
+        "fair",
+        "fair"
+      ],
+      "power": "Now drawing from 'AC Power'",
+      "vm_delta": {
+        "swap_mb": -8.0,
+        "swapouts": 0,
+        "swapins": 148,
+        "pageouts": 11
+      },
+      "process": {
+        "pageins": 0,
+        "disk_read_bytes": 0,
+        "footprint_bytes": [
+          9422577176,
+          9477463576
+        ],
+        "resident_bytes": [
+          1245528064,
+          1248002048
+        ]
+      },
+      "ms_per_round": 194.05832291354622
+    },
+    {
+      "prompt_id": "code-0",
+      "category": "code",
+      "context": 41,
+      "mode": "upstream",
+      "controls": [
+        "invariant_experts"
+      ],
+      "ids_hash": "a0bc41df5c3fc51da617d22da280e0477fc2432d1d5dd4209dc5a58546261ea2",
+      "first_difference": 121,
+      "ttft_s": 0.6459430839749984,
+      "decode_s": 15.298317916021915,
+      "decode_tokens": 255,
+      "rounds": 101,
+      "verifications": 101,
+      "positions": 369,
+      "calls": {
+        "invariant_experts": 4560
+      },
+      "tps": 16.668499203624126,
+      "issues": [
+        "pageouts"
+      ],
+      "thermal": [
+        "fair",
+        "fair"
+      ],
+      "power": "Now drawing from 'AC Power'",
+      "vm_delta": {
+        "swap_mb": -8.0,
+        "swapouts": 0,
+        "swapins": 209,
+        "pageouts": 5
+      },
+      "process": {
+        "pageins": 0,
+        "disk_read_bytes": 0,
+        "footprint_bytes": [
+          9439682072,
+          9477840408
+        ],
+        "resident_bytes": [
+          1246314496,
+          1247019008
+        ]
+      },
+      "ms_per_round": 151.46849421803876
+    },
+    {
+      "prompt_id": "code-0",
+      "category": "code",
+      "context": 41,
+      "mode": "linear4",
+      "controls": [
+        "invariant_dense",
+        "invariant_experts",
+        "router",
+        "messages",
+        "invariant_head",
+        "attention"
+      ],
+      "ids_hash": "ece084e3c2e52ea4a92408a1722bb339c893bb81d73ac47494a9d91261107a70",
+      "first_difference": null,
+      "ttft_s": 0.6218757500173524,
+      "decode_s": 17.08436704199994,
+      "decode_tokens": 255,
+      "rounds": 107,
+      "verifications": 107,
+      "positions": 428,
+      "calls": {
+        "invariant_dense": 10272,
+        "attention": 5136,
+        "router": 5136,
+        "invariant_experts": 5136,
+        "messages": 5136,
+        "invariant_head": 107
+      },
+      "tps": 14.925926103853424,
+      "issues": [
+        "pageouts"
+      ],
+      "thermal": [
+        "fair",
+        "fair"
+      ],
+      "power": "Now drawing from 'AC Power'",
+      "vm_delta": {
+        "swap_mb": 0.0,
+        "swapouts": 0,
+        "swapins": 100,
+        "pageouts": 30
+      },
+      "process": {
+        "pageins": 0,
+        "disk_read_bytes": 0,
+        "footprint_bytes": [
+          9426247192,
+          9475268120
+        ],
+        "resident_bytes": [
+          1246347264,
+          1247920128
+        ]
+      },
+      "ms_per_round": 159.66698170093403
+    },
+    {
+      "prompt_id": "code-0",
+      "category": "code",
+      "context": 41,
+      "mode": "linear4",
+      "controls": [],
+      "ids_hash": "f08070de1913462e9265bfbf0713b824ba6ba01a73e8ab21c04a480151d5e82e",
+      "first_difference": 84,
+      "ttft_s": 0.6243470830086153,
+      "decode_s": 12.730696792015806,
+      "decode_tokens": 255,
+      "rounds": 105,
+      "verifications": 105,
+      "positions": 420,
+      "calls": {},
+      "tps": 20.030325453978765,
+      "issues": [
+        "pageouts"
+      ],
+      "thermal": [
+        "fair",
+        "fair"
+      ],
+      "power": "Now drawing from 'AC Power'",
+      "vm_delta": {
+        "swap_mb": 0.0,
+        "swapouts": 0,
+        "swapins": 152,
+        "pageouts": 4
+      },
+      "process": {
+        "pageins": 0,
+        "disk_read_bytes": 0,
+        "footprint_bytes": [
+          9411796504,
+          9474678296
+        ],
+        "resident_bytes": [
+          1246363648,
+          1246756864
+        ]
+      },
+      "ms_per_round": 121.24473135253149
+    },
+    {
+      "prompt_id": "code-0",
+      "category": "code",
+      "context": 41,
+      "mode": "upstream",
+      "controls": [
+        "qkv"
+      ],
+      "ids_hash": "01b5adc3af9587c4bf7e7d38826c6a6bfaf78ed6af763fd93ae24dab11d67dc6",
+      "first_difference": 131,
+      "ttft_s": 0.6327442909823731,
+      "decode_s": 15.005107292003231,
+      "decode_tokens": 255,
+      "rounds": 110,
+      "verifications": 110,
+      "positions": 385,
+      "calls": {
+        "qkv": 4848
+      },
+      "tps": 16.994213705882583,
+      "issues": [
+        "pageouts"
+      ],
+      "thermal": [
+        "fair",
+        "fair"
+      ],
+      "power": "Now drawing from 'AC Power'",
+      "vm_delta": {
+        "swap_mb": 0.0,
+        "swapouts": 0,
+        "swapins": 100,
+        "pageouts": 36
+      },
+      "process": {
+        "pageins": 0,
+        "disk_read_bytes": 0,
+        "footprint_bytes": [
+          9406733848,
+          9477135896
+        ],
+        "resident_bytes": [
+          1246363648,
+          1247952896
+        ]
+      },
+      "ms_per_round": 136.41006629093846
+    },
+    {
+      "prompt_id": "code-0",
+      "category": "code",
+      "context": 41,
+      "mode": "linear4",
+      "controls": [
+        "attention"
+      ],
+      "ids_hash": "f08070de1913462e9265bfbf0713b824ba6ba01a73e8ab21c04a480151d5e82e",
+      "first_difference": 84,
+      "ttft_s": 0.6391762499988545,
+      "decode_s": 13.020349750004243,
+      "decode_tokens": 255,
+      "rounds": 105,
+      "verifications": 105,
+      "positions": 420,
+      "calls": {
+        "attention": 5040
+      },
+      "tps": 19.58472736110003,
+      "issues": [
+        "pageouts",
+        "paging"
+      ],
+      "thermal": [
+        "fair",
+        "fair"
+      ],
+      "power": "Now drawing from 'AC Power'",
+      "vm_delta": {
+        "swap_mb": -104.0,
+        "swapouts": 0,
+        "swapins": 6167,
+        "pageouts": 28
+      },
+      "process": {
+        "pageins": 0,
+        "disk_read_bytes": 0,
+        "footprint_bytes": [
+          9413336600,
+          9475513880
+        ],
+        "resident_bytes": [
+          1246380032,
+          1247035392
+        ]
+      },
+      "ms_per_round": 124.00333095242136
+    },
+    {
+      "prompt_id": "code-0",
+      "category": "code",
+      "context": 41,
+      "mode": "upstream",
+      "controls": [
+        "invariant_dense",
+        "invariant_experts",
+        "router",
+        "messages",
+        "invariant_head",
+        "attention"
+      ],
+      "ids_hash": "ece084e3c2e52ea4a92408a1722bb339c893bb81d73ac47494a9d91261107a70",
+      "first_difference": null,
+      "ttft_s": 0.6510859580012038,
+      "decode_s": 16.07748841700959,
+      "decode_tokens": 255,
+      "rounds": 104,
+      "verifications": 104,
+      "positions": 371,
+      "calls": {
+        "invariant_dense": 9312,
+        "attention": 4656,
+        "router": 4656,
+        "invariant_experts": 4656,
+        "messages": 4656,
+        "invariant_head": 97
+      },
+      "tps": 15.860686282953015,
+      "issues": [],
+      "thermal": [
+        "fair",
+        "fair"
+      ],
+      "power": "Now drawing from 'AC Power'",
+      "vm_delta": {
+        "swap_mb": 0.0,
+        "swapouts": 0,
+        "swapins": 188,
+        "pageouts": 0
+      },
+      "process": {
+        "pageins": 18,
+        "disk_read_bytes": 393216,
+        "footprint_bytes": [
+          9406586392,
+          9477905944
+        ],
+        "resident_bytes": [
+          1246380032,
+          1248411648
+        ]
+      },
+      "ms_per_round": 154.59123477893837
+    },
+    {
+      "prompt_id": "code-0",
+      "category": "code",
+      "context": 41,
+      "mode": "linear4",
+      "controls": [
+        "experts"
+      ],
+      "ids_hash": "01b5adc3af9587c4bf7e7d38826c6a6bfaf78ed6af763fd93ae24dab11d67dc6",
+      "first_difference": 131,
+      "ttft_s": 0.6333675000059884,
+      "decode_s": 18.328132624999853,
+      "decode_tokens": 255,
+      "rounds": 112,
+      "verifications": 112,
+      "positions": 448,
+      "calls": {
+        "experts": 5376
+      },
+      "tps": 13.913037690057747,
+      "issues": [],
+      "thermal": [
+        "fair",
+        "fair"
+      ],
+      "power": "Now drawing from 'AC Power'",
+      "vm_delta": {
+        "swap_mb": 0.0,
+        "swapouts": 0,
+        "swapins": 112,
+        "pageouts": 0
+      },
+      "process": {
+        "pageins": 0,
+        "disk_read_bytes": 0,
+        "footprint_bytes": [
+          9415777816,
+          9474399768
+        ],
+        "resident_bytes": [
+          1247100928,
+          1248378880
+        ]
+      },
+      "ms_per_round": 163.64404129464154
+    },
+    {
+      "prompt_id": "code-0",
+      "category": "code",
+      "context": 41,
+      "mode": "upstream",
+      "controls": [
+        "out"
+      ],
+      "ids_hash": "0350811f5ccad658d9e446580e2392774ab9958b13b770338c250176e9833a38",
+      "first_difference": 41,
+      "ttft_s": 0.633494416018948,
+      "decode_s": 12.183539958990877,
+      "decode_tokens": 255,
+      "rounds": 99,
+      "verifications": 99,
+      "positions": 344,
+      "calls": {
+        "out": 4512
+      },
+      "tps": 20.92987759373022,
+      "issues": [],
+      "thermal": [
+        "fair",
+        "fair"
+      ],
+      "power": "Now drawing from 'AC Power'",
+      "vm_delta": {
+        "swap_mb": 0.0,
+        "swapouts": 0,
+        "swapins": 288,
+        "pageouts": 0
+      },
+      "process": {
+        "pageins": 0,
+        "disk_read_bytes": 0,
+        "footprint_bytes": [
+          9439043096,
+          9477561880
+        ],
+        "resident_bytes": [
+          1247461376,
+          1249181696
+        ]
+      },
+      "ms_per_round": 123.06606019182705
+    },
+    {
+      "prompt_id": "code-0",
+      "category": "code",
+      "context": 41,
+      "mode": "upstream",
+      "controls": [
+        "invariant_head"
+      ],
+      "ids_hash": "01b5adc3af9587c4bf7e7d38826c6a6bfaf78ed6af763fd93ae24dab11d67dc6",
+      "first_difference": 131,
+      "ttft_s": 0.6382175409817137,
+      "decode_s": 12.746737084002234,
+      "decode_tokens": 255,
+      "rounds": 109,
+      "verifications": 109,
+      "positions": 378,
+      "calls": {
+        "invariant_head": 100
+      },
+      "tps": 20.005119609789176,
+      "issues": [
+        "pageouts"
+      ],
+      "thermal": [
+        "fair",
+        "fair"
+      ],
+      "power": "Now drawing from 'AC Power'",
+      "vm_delta": {
+        "swap_mb": 0.0,
+        "swapouts": 0,
+        "swapins": 155,
+        "pageouts": 6
+      },
+      "process": {
+        "pageins": 0,
+        "disk_read_bytes": 0,
+        "footprint_bytes": [
+          9425624600,
+          9477692952
+        ],
+        "resident_bytes": [
+          1247477760,
+          1248690176
+        ]
+      },
+      "ms_per_round": 116.94254205506637
+    },
+    {
+      "prompt_id": "code-0",
+      "category": "code",
+      "context": 41,
+      "mode": "linear4",
+      "controls": [
+        "invariant_experts"
+      ],
+      "ids_hash": "01b5adc3af9587c4bf7e7d38826c6a6bfaf78ed6af763fd93ae24dab11d67dc6",
+      "first_difference": 131,
+      "ttft_s": 0.6444292920059524,
+      "decode_s": 17.323523083003238,
+      "decode_tokens": 255,
+      "rounds": 112,
+      "verifications": 112,
+      "positions": 448,
+      "calls": {
+        "invariant_experts": 5376
+      },
+      "tps": 14.719869554143413,
+      "issues": [
+        "pageouts"
+      ],
+      "thermal": [
+        "fair",
+        "fair"
+      ],
+      "power": "Now drawing from 'AC Power'",
+      "vm_delta": {
+        "swap_mb": -8.0,
+        "swapouts": 0,
+        "swapins": 231,
+        "pageouts": 34
+      },
+      "process": {
+        "pageins": 0,
+        "disk_read_bytes": 0,
+        "footprint_bytes": [
+          9407782424,
+          9474940440
+        ],
+        "resident_bytes": [
+          1247526912,
+          1247920128
+        ]
+      },
+      "ms_per_round": 154.67431324110035
+    },
+    {
+      "prompt_id": "code-0",
+      "category": "code",
+      "context": 41,
+      "mode": "linear4",
+      "controls": [
+        "invariant_head"
+      ],
+      "ids_hash": "f08070de1913462e9265bfbf0713b824ba6ba01a73e8ab21c04a480151d5e82e",
+      "first_difference": 84,
+      "ttft_s": 0.6205450000124983,
+      "decode_s": 12.695669291977538,
+      "decode_tokens": 255,
+      "rounds": 105,
+      "verifications": 105,
+      "positions": 420,
+      "calls": {
+        "invariant_head": 105
+      },
+      "tps": 20.085589356138623,
+      "issues": [],
+      "thermal": [
+        "fair",
+        "fair"
+      ],
+      "power": "Now drawing from 'AC Power'",
+      "vm_delta": {
+        "swap_mb": 0.0,
+        "swapouts": 0,
+        "swapins": 112,
+        "pageouts": 0
+      },
+      "process": {
+        "pageins": 0,
+        "disk_read_bytes": 0,
+        "footprint_bytes": [
+          9407487512,
+          9476218392
+        ],
+        "resident_bytes": [
+          1247526912,
+          1247920128
+        ]
+      },
+      "ms_per_round": 120.9111361140718
+    },
+    {
+      "prompt_id": "code-0",
+      "category": "code",
+      "context": 41,
+      "mode": "linear4",
+      "controls": [
+        "qkv",
+        "out",
+        "invariant_experts",
+        "router",
+        "messages",
+        "head",
+        "attention"
+      ],
+      "ids_hash": "ece084e3c2e52ea4a92408a1722bb339c893bb81d73ac47494a9d91261107a70",
+      "first_difference": null,
+      "ttft_s": 0.6587818750122096,
+      "decode_s": 21.269843457994284,
+      "decode_tokens": 255,
+      "rounds": 107,
+      "verifications": 107,
+      "positions": 428,
+      "calls": {
+        "qkv": 5136,
+        "attention": 5136,
+        "out": 5136,
+        "router": 5136,
+        "invariant_experts": 5136,
+        "messages": 5136,
+        "head": 107
+      },
+      "tps": 11.988804736790767,
+      "issues": [],
+      "thermal": [
+        "fair",
+        "fair"
+      ],
+      "power": "Now drawing from 'AC Power'",
+      "vm_delta": {
+        "swap_mb": -8.0,
+        "swapouts": 0,
+        "swapins": 92,
+        "pageouts": 0
+      },
+      "process": {
+        "pageins": 0,
+        "disk_read_bytes": 0,
+        "footprint_bytes": [
+          9440042520,
+          9473613336
+        ],
+        "resident_bytes": [
+          1247526912,
+          1249263616
+        ]
+      },
+      "ms_per_round": 198.78358371957276
+    },
+    {
+      "prompt_id": "code-0",
+      "category": "code",
+      "context": 41,
+      "mode": "linear4",
+      "controls": [
+        "qkv"
+      ],
+      "ids_hash": "857d5cc0017a3d37cd95a88de633b91fd223ca4f05c7f6122f70e8012ece9983",
+      "first_difference": 84,
+      "ttft_s": 0.6268565000209492,
+      "decode_s": 14.90865266698529,
+      "decode_tokens": 255,
+      "rounds": 104,
+      "verifications": 104,
+      "positions": 416,
+      "calls": {
+        "qkv": 4992
+      },
+      "tps": 17.104161301221332,
+      "issues": [
+        "pageouts"
+      ],
+      "thermal": [
+        "fair",
+        "fair"
+      ],
+      "power": "Now drawing from 'AC Power'",
+      "vm_delta": {
+        "swap_mb": 0.0,
+        "swapouts": 0,
+        "swapins": 420,
+        "pageouts": 76
+      },
+      "process": {
+        "pageins": 0,
+        "disk_read_bytes": 0,
+        "footprint_bytes": [
+          9436257816,
+          9473908248
+        ],
+        "resident_bytes": [
+          1247526912,
+          1247920128
+        ]
+      },
+      "ms_per_round": 143.35242949024317
+    },
+    {
+      "prompt_id": "code-0",
+      "category": "code",
+      "context": 41,
+      "mode": "linear4",
+      "controls": [
+        "out"
+      ],
+      "ids_hash": "d13f38519d7e8939ec0905c55cb23df17b2fd940b4e085c0a839e9019a22001b",
+      "first_difference": 84,
+      "ttft_s": 0.6348177499894518,
+      "decode_s": 14.49806758298655,
+      "decode_tokens": 255,
+      "rounds": 112,
+      "verifications": 112,
+      "positions": 448,
+      "calls": {
+        "out": 5376
+      },
+      "tps": 17.588550925175845,
+      "issues": [
+        "pageouts",
+        "paging"
+      ],
+      "thermal": [
+        "fair",
+        "fair"
+      ],
+      "power": "Now drawing from 'AC Power'",
+      "vm_delta": {
+        "swap_mb": -176.18,
+        "swapouts": 0,
+        "swapins": 10978,
+        "pageouts": 19
+      },
+      "process": {
+        "pageins": 0,
+        "disk_read_bytes": 0,
+        "footprint_bytes": [
+          9425215000,
+          9476120088
+        ],
+        "resident_bytes": [
+          1247526912,
+          1248296960
+        ]
+      },
+      "ms_per_round": 129.44703199095133
+    },
+    {
+      "prompt_id": "code-0",
+      "category": "code",
+      "context": 41,
+      "mode": "linear4",
+      "controls": [
+        "messages"
+      ],
+      "ids_hash": "8528595c47c33c9bdffde6daeab2a6973b2ea3c172e3cbbc1e145adfe062d927",
+      "first_difference": 106,
+      "ttft_s": 0.6271291670273058,
+      "decode_s": 13.199661290971562,
+      "decode_tokens": 255,
+      "rounds": 108,
+      "verifications": 108,
+      "positions": 432,
+      "calls": {
+        "messages": 5184
+      },
+      "tps": 19.318677531098277,
+      "issues": [
+        "pageouts"
+      ],
+      "thermal": [
+        "fair",
+        "fair"
+      ],
+      "power": "Now drawing from 'AC Power'",
+      "vm_delta": {
+        "swap_mb": -8.0,
+        "swapouts": 0,
+        "swapins": 436,
+        "pageouts": 3
+      },
+      "process": {
+        "pageins": 0,
+        "disk_read_bytes": 0,
+        "footprint_bytes": [
+          9407438360,
+          9475841560
+        ],
+        "resident_bytes": [
+          1247641600,
+          1238712320
+        ]
+      },
+      "ms_per_round": 122.21908602751446
+    },
+    {
+      "prompt_id": "code-0",
+      "category": "code",
+      "context": 41,
+      "mode": "serial",
+      "controls": [],
+      "ids_hash": "ece084e3c2e52ea4a92408a1722bb339c893bb81d73ac47494a9d91261107a70",
+      "first_difference": null,
+      "ttft_s": 0.6360320419771597,
+      "decode_s": 14.843925333028892,
+      "decode_tokens": 255,
+      "rounds": 255,
+      "verifications": 255,
+      "positions": 255,
+      "calls": {},
+      "tps": 17.17874445464941,
+      "issues": [
+        "pageouts"
+      ],
+      "thermal": [
+        "fair",
+        "fair"
+      ],
+      "power": "Now drawing from 'AC Power'",
+      "vm_delta": {
+        "swap_mb": -8.0,
+        "swapouts": 0,
+        "swapins": 128,
+        "pageouts": 456
+      },
+      "process": {
+        "pageins": 0,
+        "disk_read_bytes": 0,
+        "footprint_bytes": [
+          9426361880,
+          9476169240
+        ],
+        "resident_bytes": [
+          1237532672,
+          1203765248
+        ]
+      },
+      "ms_per_round": 58.21147189423095
+    },
+    {
+      "prompt_id": "code-0",
+      "category": "code",
+      "context": 41,
+      "mode": "linear4",
+      "controls": [
+        "qkv",
+        "out",
+        "experts",
+        "router",
+        "messages",
+        "head"
+      ],
+      "ids_hash": "ece084e3c2e52ea4a92408a1722bb339c893bb81d73ac47494a9d91261107a70",
+      "first_difference": null,
+      "ttft_s": 0.6586947909963783,
+      "decode_s": 22.354002625012072,
+      "decode_tokens": 255,
+      "rounds": 107,
+      "verifications": 107,
+      "positions": 428,
+      "calls": {
+        "qkv": 5136,
+        "out": 5136,
+        "router": 5136,
+        "experts": 5136,
+        "messages": 5136,
+        "head": 107
+      },
+      "tps": 11.407353048920127,
+      "issues": [
+        "pageouts"
+      ],
+      "thermal": [
+        "fair",
+        "fair"
+      ],
+      "power": "Now drawing from 'AC Power'",
+      "vm_delta": {
+        "swap_mb": 0.0,
+        "swapouts": 0,
+        "swapins": 564,
+        "pageouts": 636
+      },
+      "process": {
+        "pageins": 0,
+        "disk_read_bytes": 0,
+        "footprint_bytes": [
+          9425853976,
+          9475726872
+        ],
+        "resident_bytes": [
+          1202667520,
+          1176174592
+        ]
+      },
+      "ms_per_round": 208.9159123832904
+    },
+    {
+      "prompt_id": "code-0",
+      "category": "code",
+      "context": 41,
+      "mode": "upstream",
+      "controls": [
+        "router"
+      ],
+      "ids_hash": "21aeef826e9736627f683a48b99482d7d2bdcd27b00494b617111542b1e63dd7",
+      "first_difference": 84,
+      "ttft_s": 0.6495469580113422,
+      "decode_s": 12.689875958982157,
+      "decode_tokens": 255,
+      "rounds": 103,
+      "verifications": 103,
+      "positions": 386,
+      "calls": {
+        "router": 4704
+      },
+      "tps": 20.094759068114115,
+      "issues": [
+        "pageouts"
+      ],
+      "thermal": [
+        "fair",
+        "fair"
+      ],
+      "power": "Now drawing from 'AC Power'",
+      "vm_delta": {
+        "swap_mb": 0.0,
+        "swapouts": 0,
+        "swapins": 28,
+        "pageouts": 4
+      },
+      "process": {
+        "pageins": 0,
+        "disk_read_bytes": 0,
+        "footprint_bytes": [
+          9414352408,
+          9480478232
+        ],
+        "resident_bytes": [
+          1175257088,
+          1176682496
+        ]
+      },
+      "ms_per_round": 123.20267921341899
+    },
+    {
+      "prompt_id": "code-0",
+      "category": "code",
+      "context": 41,
+      "mode": "linear4",
+      "controls": [
+        "invariant_dense"
+      ],
+      "ids_hash": "0350811f5ccad658d9e446580e2392774ab9958b13b770338c250176e9833a38",
+      "first_difference": 41,
+      "ttft_s": 0.6477900830213912,
+      "decode_s": 12.522139207983855,
+      "decode_tokens": 255,
+      "rounds": 100,
+      "verifications": 100,
+      "positions": 400,
+      "calls": {
+        "invariant_dense": 9600
+      },
+      "tps": 20.363932692699766,
+      "issues": [],
+      "thermal": [
+        "fair",
+        "fair"
+      ],
+      "power": "Now drawing from 'AC Power'",
+      "vm_delta": {
+        "swap_mb": 0.0,
+        "swapouts": 0,
+        "swapins": 48,
+        "pageouts": 0
+      },
+      "process": {
+        "pageins": 0,
+        "disk_read_bytes": 0,
+        "footprint_bytes": [
+          9409109528,
+          9476808216
+        ],
+        "resident_bytes": [
+          1175126016,
+          1175896064
+        ]
+      },
+      "ms_per_round": 125.22139207983855
+    },
+    {
+      "prompt_id": "reasoning-0",
+      "category": "reasoning",
+      "context": 61,
+      "mode": "linear4",
+      "controls": [],
+      "ids_hash": "dc316b4c57e75e61ec352e51ddef9a994dc6075bd155af9d155c1dfa12d04ed1",
+      "first_difference": 93,
+      "ttft_s": 0.8759706249984447,
+      "decode_s": 11.730738750018645,
+      "decode_tokens": 255,
+      "rounds": 99,
+      "verifications": 99,
+      "positions": 396,
+      "calls": {},
+      "tps": 21.737761400542205,
+      "issues": [
+        "pageouts"
+      ],
+      "thermal": [
+        "fair",
+        "fair"
+      ],
+      "power": "Now drawing from 'AC Power'",
+      "vm_delta": {
+        "swap_mb": 0.0,
+        "swapouts": 0,
+        "swapins": 8,
+        "pageouts": 15
+      },
+      "process": {
+        "pageins": 3,
+        "disk_read_bytes": 135168,
+        "footprint_bytes": [
+          9432079896,
+          9476595224
+        ],
+        "resident_bytes": [
+          1176600576,
+          1168326656
+        ]
+      },
+      "ms_per_round": 118.49231060624894
+    },
+    {
+      "prompt_id": "reasoning-0",
+      "category": "reasoning",
+      "context": 61,
+      "mode": "upstream",
+      "controls": [
+        "head"
+      ],
+      "ids_hash": "cf67e877f6b96d0a9a3d00a2730935290078f5d4d510174151ed1b1560fba02a",
+      "first_difference": null,
+      "ttft_s": 0.9103223329875618,
+      "decode_s": 12.995734416996129,
+      "decode_tokens": 255,
+      "rounds": 84,
+      "verifications": 84,
+      "positions": 419,
+      "calls": {
+        "head": 82
+      },
+      "tps": 19.6218229626565,
+      "issues": [
+        "pageouts"
+      ],
+      "thermal": [
+        "fair",
+        "fair"
+      ],
+      "power": "Now drawing from 'AC Power'",
+      "vm_delta": {
+        "swap_mb": -8.0,
+        "swapouts": 0,
+        "swapins": 243,
+        "pageouts": 2
+      },
+      "process": {
+        "pageins": 1,
+        "disk_read_bytes": 32768,
+        "footprint_bytes": [
+          9431637528,
+          9479331352
+        ],
+        "resident_bytes": [
+          1167835136,
+          1158152192
+        ]
+      },
+      "ms_per_round": 154.7111240118587
+    },
+    {
+      "prompt_id": "reasoning-0",
+      "category": "reasoning",
+      "context": 61,
+      "mode": "upstream",
+      "controls": [
+        "attention"
+      ],
+      "ids_hash": "f64f670db7dfcbe93051237638df968582b45f1fe525dc9876f0daa9c848b3ff",
+      "first_difference": 237,
+      "ttft_s": 0.8759606250096112,
+      "decode_s": 11.938789417006774,
+      "decode_tokens": 255,
+      "rounds": 85,
+      "verifications": 85,
+      "positions": 423,
+      "calls": {
+        "attention": 3984
+      },
+      "tps": 21.35894947914511,
+      "issues": [],
+      "thermal": [
+        "fair",
+        "fair"
+      ],
+      "power": "Now drawing from 'AC Power'",
+      "vm_delta": {
+        "swap_mb": 0.0,
+        "swapouts": 0,
+        "swapins": 52,
+        "pageouts": 0
+      },
+      "process": {
+        "pageins": 6,
+        "disk_read_bytes": 118784,
+        "footprint_bytes": [
+          9421938200,
+          9480396312
+        ],
+        "resident_bytes": [
+          1157644288,
+          1159741440
+        ]
+      },
+      "ms_per_round": 140.45634608243265
+    },
+    {
+      "prompt_id": "reasoning-0",
+      "category": "reasoning",
+      "context": 61,
+      "mode": "linear4",
+      "controls": [
+        "qkv"
+      ],
+      "ids_hash": "28ce9a3906a90200345af008326ca9e0228e88ce6a09f3d5facc54696e62967a",
+      "first_difference": 93,
+      "ttft_s": 0.8784968330000993,
+      "decode_s": 13.517641042009927,
+      "decode_tokens": 255,
+      "rounds": 96,
+      "verifications": 96,
+      "positions": 384,
+      "calls": {
+        "qkv": 4608
+      },
+      "tps": 18.864238161637427,
+      "issues": [
+        "pageouts"
+      ],
+      "thermal": [
+        "fair",
+        "fair"
+      ],
+      "power": "Now drawing from 'AC Power'",
+      "vm_delta": {
+        "swap_mb": -16.0,
+        "swapouts": 0,
+        "swapins": 1000,
+        "pageouts": 64
+      },
+      "process": {
+        "pageins": 0,
+        "disk_read_bytes": 0,
+        "footprint_bytes": [
+          9435422232,
+          9478430232
+        ],
+        "resident_bytes": [
+          1158709248,
+          1159299072
+        ]
+      },
+      "ms_per_round": 140.80876085427008
+    },
+    {
+      "prompt_id": "reasoning-0",
+      "category": "reasoning",
+      "context": 61,
+      "mode": "upstream",
+      "controls": [
+        "experts"
+      ],
+      "ids_hash": "e3adb1d6320881afb1d21adfeb7df156656ee2b83d6cdd8033c6dcd0b78b819e",
+      "first_difference": 93,
+      "ttft_s": 0.8808860830031335,
+      "decode_s": 18.617087999999058,
+      "decode_tokens": 255,
+      "rounds": 82,
+      "verifications": 82,
+      "positions": 407,
+      "calls": {
+        "experts": 3696
+      },
+      "tps": 13.69709376675949,
+      "issues": [
+        "swapouts",
+        "pageouts",
+        "paging"
+      ],
+      "thermal": [
+        "fair",
+        "fair"
+      ],
+      "power": "Now drawing from 'AC Power'",
+      "vm_delta": {
+        "swap_mb": -612.82,
+        "swapouts": 2050,
+        "swapins": 23260,
+        "pageouts": 138
+      },
+      "process": {
+        "pageins": 0,
+        "disk_read_bytes": 0,
+        "footprint_bytes": [
+          9446530584,
+          9496747592
+        ],
+        "resident_bytes": [
+          1158709248,
+          1036451840
+        ]
+      },
+      "ms_per_round": 227.03765853657387
+    },
+    {
+      "prompt_id": "reasoning-0",
+      "category": "reasoning",
+      "context": 61,
+      "mode": "upstream",
+      "controls": [
+        "invariant_head"
+      ],
+      "ids_hash": "cf67e877f6b96d0a9a3d00a2730935290078f5d4d510174151ed1b1560fba02a",
+      "first_difference": null,
+      "ttft_s": 1.2650289580051322,
+      "decode_s": 13.560963916999754,
+      "decode_tokens": 255,
+      "rounds": 84,
+      "verifications": 84,
+      "positions": 419,
+      "calls": {
+        "invariant_head": 82
+      },
+      "tps": 18.803973047987917,
+      "issues": [
+        "pageouts",
+        "paging"
+      ],
+      "thermal": [
+        "fair",
+        "fair"
+      ],
+      "power": "Now drawing from 'AC Power'",
+      "vm_delta": {
+        "swap_mb": -152.0,
+        "swapouts": 0,
+        "swapins": 9915,
+        "pageouts": 149
+      },
+      "process": {
+        "pageins": 38,
+        "disk_read_bytes": 1155072,
+        "footprint_bytes": [
+          9456574024,
+          9559629384
+        ],
+        "resident_bytes": [
+          1035730944,
+          1029046272
+        ]
+      },
+      "ms_per_round": 161.44004663094944
+    },
+    {
+      "prompt_id": "reasoning-0",
+      "category": "reasoning",
+      "context": 61,
+      "mode": "linear4",
+      "controls": [
+        "invariant_head"
+      ],
+      "ids_hash": "dc316b4c57e75e61ec352e51ddef9a994dc6075bd155af9d155c1dfa12d04ed1",
+      "first_difference": 93,
+      "ttft_s": 1.1332657499879133,
+      "decode_s": 12.628951999999117,
+      "decode_tokens": 255,
+      "rounds": 99,
+      "verifications": 99,
+      "positions": 396,
+      "calls": {
+        "invariant_head": 99
+      },
+      "tps": 20.19169920037845,
+      "issues": [
+        "pageouts",
+        "paging"
+      ],
+      "thermal": [
+        "fair",
+        "fair"
+      ],
+      "power": "Now drawing from 'AC Power'",
+      "vm_delta": {
+        "swap_mb": -24.0,
+        "swapouts": 0,
+        "swapins": 1458,
+        "pageouts": 137
+      },
+      "process": {
+        "pageins": 0,
+        "disk_read_bytes": 0,
+        "footprint_bytes": [
+          9503006280,
+          9559137864
+        ],
+        "resident_bytes": [
+          1029636096,
+          1028063232
+        ]
+      },
+      "ms_per_round": 127.5651717171628
+    },
+    {
+      "prompt_id": "reasoning-0",
+      "category": "reasoning",
+      "context": 61,
+      "mode": "upstream",
+      "controls": [
+        "invariant_dense",
+        "invariant_experts",
+        "router",
+        "messages",
+        "invariant_head",
+        "attention"
+      ],
+      "ids_hash": "9fd380644bf9932fe9c09dad2797feb351dcc07397f0b696c18bcdebf3ae5899",
+      "first_difference": 161,
+      "ttft_s": 0.9086468750028871,
+      "decode_s": 23.52849495798,
+      "decode_tokens": 255,
+      "rounds": 88,
+      "verifications": 88,
+      "positions": 434,
+      "calls": {
+        "invariant_dense": 8256,
+        "attention": 4128,
+        "router": 4128,
+        "invariant_experts": 4128,
+        "messages": 4128,
+        "invariant_head": 86
+      },
+      "tps": 10.837922291902201,
+      "issues": [
+        "swapouts",
+        "pageouts",
+        "paging"
+      ],
+      "thermal": [
+        "fair",
+        "fair"
+      ],
+      "power": "Now drawing from 'AC Power'",
+      "vm_delta": {
+        "swap_mb": -89.37,
+        "swapouts": 1448,
+        "swapins": 7122,
+        "pageouts": 685
+      },
+      "process": {
+        "pageins": 362,
+        "disk_read_bytes": 6479872,
+        "footprint_bytes": [
+          9521421896,
+          9565544008
+        ],
+        "resident_bytes": [
+          1027571712,
+          1027850240
+        ]
+      },
+      "ms_per_round": 267.3692608861364
+    },
+    {
+      "prompt_id": "reasoning-0",
+      "category": "reasoning",
+      "context": 61,
+      "mode": "linear4",
+      "controls": [
+        "attention"
+      ],
+      "ids_hash": "dc316b4c57e75e61ec352e51ddef9a994dc6075bd155af9d155c1dfa12d04ed1",
+      "first_difference": 93,
+      "ttft_s": 0.8801998749841005,
+      "decode_s": 13.663109249988338,
+      "decode_tokens": 255,
+      "rounds": 99,
+      "verifications": 99,
+      "positions": 396,
+      "calls": {
+        "attention": 4752
+      },
+      "tps": 18.66339464424744,
+      "issues": [
+        "swap_mb",
+        "swapouts",
+        "pageouts"
+      ],
+      "thermal": [
+        "fair",
+        "fair"
+      ],
+      "power": "Now drawing from 'AC Power'",
+      "vm_delta": {
+        "swap_mb": 18.44,
+        "swapouts": 2204,
+        "swapins": 761,
+        "pageouts": 88
+      },
+      "process": {
+        "pageins": 51,
+        "disk_read_bytes": 1179648,
+        "footprint_bytes": [
+          9518374472,
+          9563610696
+        ],
+        "resident_bytes": [
+          1027424256,
+          1019822080
+        ]
+      },
+      "ms_per_round": 138.01120454533674
+    },
+    {
+      "prompt_id": "reasoning-0",
+      "category": "reasoning",
+      "context": 61,
+      "mode": "upstream",
+      "controls": [
+        "out"
+      ],
+      "ids_hash": "f64f670db7dfcbe93051237638df968582b45f1fe525dc9876f0daa9c848b3ff",
+      "first_difference": 237,
+      "ttft_s": 1.0286978750082199,
+      "decode_s": 17.07151924999198,
+      "decode_tokens": 255,
+      "rounds": 86,
+      "verifications": 86,
+      "positions": 423,
+      "calls": {
+        "out": 4032
+      },
+      "tps": 14.937159151791356,
+      "issues": [
+        "swap_mb",
+        "swapouts",
+        "pageouts",
+        "paging"
+      ],
+      "thermal": [
+        "fair",
+        "fair"
+      ],
+      "power": "Now drawing from 'AC Power'",
+      "vm_delta": {
+        "swap_mb": 1231.93,
+        "swapouts": 100347,
+        "swapins": 20968,
+        "pageouts": 1467
+      },
+      "process": {
+        "pageins": 152,
+        "disk_read_bytes": 5816320,
+        "footprint_bytes": [
+          9494863432,
+          9548373576
+        ],
+        "resident_bytes": [
+          1020182528,
+          1024540672
+        ]
+      },
+      "ms_per_round": 198.5060377906044
+    },
+    {
+      "prompt_id": "reasoning-0",
+      "category": "reasoning",
+      "context": 61,
+      "mode": "linear4",
+      "controls": [
+        "qkv",
+        "out",
+        "invariant_experts",
+        "router",
+        "messages",
+        "head",
+        "attention"
+      ],
+      "ids_hash": "cf67e877f6b96d0a9a3d00a2730935290078f5d4d510174151ed1b1560fba02a",
+      "first_difference": null,
+      "ttft_s": 0.8875057919940446,
+      "decode_s": 20.81871066702297,
+      "decode_tokens": 255,
+      "rounds": 97,
+      "verifications": 97,
+      "positions": 388,
+      "calls": {
+        "qkv": 4656,
+        "attention": 4656,
+        "out": 4656,
+        "router": 4656,
+        "invariant_experts": 4656,
+        "messages": 4656,
+        "head": 97
+      },
+      "tps": 12.248597143142124,
+      "issues": [
+        "swapouts",
+        "pageouts",
+        "paging"
+      ],
+      "thermal": [
+        "fair",
+        "fair"
+      ],
+      "power": "Now drawing from 'AC Power'",
+      "vm_delta": {
+        "swap_mb": -108.37,
+        "swapouts": 28400,
+        "swapins": 36394,
+        "pageouts": 291
+      },
+      "process": {
+        "pageins": 55,
+        "disk_read_bytes": 2752512,
+        "footprint_bytes": [
+          9479708232,
+          9486966344
+        ],
+        "resident_bytes": [
+          1024851968,
+          1017970688
+        ]
+      },
+      "ms_per_round": 214.62588316518526
+    },
+    {
+      "prompt_id": "reasoning-0",
+      "category": "reasoning",
+      "context": 61,
+      "mode": "linear4",
+      "controls": [
+        "invariant_dense",
+        "invariant_experts",
+        "router",
+        "messages",
+        "invariant_head",
+        "attention"
+      ],
+      "ids_hash": "cf67e877f6b96d0a9a3d00a2730935290078f5d4d510174151ed1b1560fba02a",
+      "first_difference": null,
+      "ttft_s": 0.8646599579951726,
+      "decode_s": 15.400661666993983,
+      "decode_tokens": 255,
+      "rounds": 97,
+      "verifications": 97,
+      "positions": 388,
+      "calls": {
+        "invariant_dense": 9312,
+        "attention": 4656,
+        "router": 4656,
+        "invariant_experts": 4656,
+        "messages": 4656,
+        "invariant_head": 97
+      },
+      "tps": 16.557730149121106,
+      "issues": [
+        "pageouts",
+        "paging"
+      ],
+      "thermal": [
+        "fair",
+        "fair"
+      ],
+      "power": "Now drawing from 'AC Power'",
+      "vm_delta": {
+        "swap_mb": -48.0,
+        "swapouts": 0,
+        "swapins": 2755,
+        "pageouts": 67
+      },
+      "process": {
+        "pageins": 18,
+        "disk_read_bytes": 1556480,
+        "footprint_bytes": [
+          9453411912,
+          9483427400
+        ],
+        "resident_bytes": [
+          1017626624,
+          1028046848
+        ]
+      },
+      "ms_per_round": 158.76970790715447
+    },
+    {
+      "prompt_id": "reasoning-0",
+      "category": "reasoning",
+      "context": 61,
+      "mode": "linear4",
+      "controls": [
+        "messages"
+      ],
+      "ids_hash": "e3adb1d6320881afb1d21adfeb7df156656ee2b83d6cdd8033c6dcd0b78b819e",
+      "first_difference": 93,
+      "ttft_s": 0.8614472080080304,
+      "decode_s": 11.321814166993136,
+      "decode_tokens": 255,
+      "rounds": 96,
+      "verifications": 96,
+      "positions": 384,
+      "calls": {
+        "messages": 4608
+      },
+      "tps": 22.522892200740234,
+      "issues": [
+        "pageouts",
+        "paging"
+      ],
+      "thermal": [
+        "fair",
+        "fair"
+      ],
+      "power": "Now drawing from 'AC Power'",
+      "vm_delta": {
+        "swap_mb": -136.0,
+        "swapouts": 0,
+        "swapins": 8761,
+        "pageouts": 37
+      },
+      "process": {
+        "pageins": 0,
+        "disk_read_bytes": 262144,
+        "footprint_bytes": [
+          9430195784,
+          9483394632
+        ],
+        "resident_bytes": [
+          1026293760,
+          1025130496
+        ]
+      },
+      "ms_per_round": 117.93556423951183
+    },
+    {
+      "prompt_id": "reasoning-0",
+      "category": "reasoning",
+      "context": 61,
+      "mode": "upstream",
+      "controls": [
+        "router"
+      ],
+      "ids_hash": "107d2980f3f5328e7eaa86243c4f322089e87f7b2d0fe0dd0201f3d8dfe67fc0",
+      "first_difference": 124,
+      "ttft_s": 1.0555436249997001,
+      "decode_s": 11.661454250017414,
+      "decode_tokens": 255,
+      "rounds": 86,
+      "verifications": 86,
+      "positions": 420,
+      "calls": {
+        "router": 3936
+      },
+      "tps": 21.866912525049713,
+      "issues": [
+        "pageouts",
+        "paging"
+      ],
+      "thermal": [
+        "fair",
+        "fair"
+      ],
+      "power": "Now drawing from 'AC Power'",
+      "vm_delta": {
+        "swap_mb": -56.0,
+        "swapouts": 0,
+        "swapins": 3123,
+        "pageouts": 67
+      },
+      "process": {
+        "pageins": 11,
+        "disk_read_bytes": 1998848,
+        "footprint_bytes": [
+          9432227400,
+          9486933576
+        ],
+        "resident_bytes": [
+          1023819776,
+          1032945664
+        ]
+      },
+      "ms_per_round": 135.59830523276062
+    },
+    {
+      "prompt_id": "reasoning-0",
+      "category": "reasoning",
+      "context": 61,
+      "mode": "serial",
+      "controls": [],
+      "ids_hash": "cf67e877f6b96d0a9a3d00a2730935290078f5d4d510174151ed1b1560fba02a",
+      "first_difference": null,
+      "ttft_s": 0.8730621249997057,
+      "decode_s": 14.41956629199558,
+      "decode_tokens": 255,
+      "rounds": 255,
+      "verifications": 255,
+      "positions": 255,
+      "calls": {},
+      "tps": 17.684304426101402,
+      "issues": [
+        "pageouts",
+        "paging"
+      ],
+      "thermal": [
+        "fair",
+        "fair"
+      ],
+      "power": "Now drawing from 'AC Power'",
+      "vm_delta": {
+        "swap_mb": -16.0,
+        "swapouts": 0,
+        "swapins": 1537,
+        "pageouts": 34
+      },
+      "process": {
+        "pageins": 0,
+        "disk_read_bytes": 131072,
+        "footprint_bytes": [
+          9441402440,
+          9485229640
+        ],
+        "resident_bytes": [
+          1032241152,
+          1029521408
+        ]
+      },
+      "ms_per_round": 56.54731879213953
+    },
+    {
+      "prompt_id": "reasoning-0",
+      "category": "reasoning",
+      "context": 61,
+      "mode": "upstream",
+      "controls": [
+        "qkv"
+      ],
+      "ids_hash": "cf67e877f6b96d0a9a3d00a2730935290078f5d4d510174151ed1b1560fba02a",
+      "first_difference": null,
+      "ttft_s": 0.8846404170035385,
+      "decode_s": 13.82696812498034,
+      "decode_tokens": 255,
+      "rounds": 85,
+      "verifications": 85,
+      "positions": 415,
+      "calls": {
+        "qkv": 3984
+      },
+      "tps": 18.442220861079953,
+      "issues": [
+        "pageouts"
+      ],
+      "thermal": [
+        "fair",
+        "fair"
+      ],
+      "power": "Now drawing from 'AC Power'",
+      "vm_delta": {
+        "swap_mb": -24.0,
+        "swapouts": 0,
+        "swapins": 533,
+        "pageouts": 35
+      },
+      "process": {
+        "pageins": 0,
+        "disk_read_bytes": 1654784,
+        "footprint_bytes": [
+          9432817224,
+          9486229064
+        ],
+        "resident_bytes": [
+          1028374528,
+          1037254656
+        ]
+      },
+      "ms_per_round": 162.67021323506282
+    },
+    {
+      "prompt_id": "reasoning-0",
+      "category": "reasoning",
+      "context": 61,
+      "mode": "upstream",
+      "controls": [],
+      "ids_hash": "cf67e877f6b96d0a9a3d00a2730935290078f5d4d510174151ed1b1560fba02a",
+      "first_difference": null,
+      "ttft_s": 0.8569865000026766,
+      "decode_s": 11.152367041999241,
+      "decode_tokens": 255,
+      "rounds": 84,
+      "verifications": 84,
+      "positions": 419,
+      "calls": {},
+      "tps": 22.865101107207384,
+      "issues": [],
+      "thermal": [
+        "fair",
+        "fair"
+      ],
+      "power": "Now drawing from 'AC Power'",
+      "vm_delta": {
+        "swap_mb": 0.0,
+        "swapouts": 0,
+        "swapins": 297,
+        "pageouts": 0
+      },
+      "process": {
+        "pageins": 0,
+        "disk_read_bytes": 229376,
+        "footprint_bytes": [
+          9436061256,
+          9486114376
+        ],
+        "resident_bytes": [
+          1036582912,
+          1041235968
+        ]
+      },
+      "ms_per_round": 132.76627430951478
+    },
+    {
+      "prompt_id": "reasoning-0",
+      "category": "reasoning",
+      "context": 61,
+      "mode": "upstream",
+      "controls": [
+        "qkv",
+        "out",
+        "experts",
+        "router",
+        "messages",
+        "head",
+        "attention"
+      ],
+      "ids_hash": "9fd380644bf9932fe9c09dad2797feb351dcc07397f0b696c18bcdebf3ae5899",
+      "first_difference": 161,
+      "ttft_s": 0.8563628330011852,
+      "decode_s": 22.868870457983576,
+      "decode_tokens": 255,
+      "rounds": 88,
+      "verifications": 88,
+      "positions": 434,
+      "calls": {
+        "qkv": 4128,
+        "attention": 4128,
+        "out": 4128,
+        "router": 4128,
+        "experts": 4128,
+        "messages": 4128,
+        "head": 86
+      },
+      "tps": 11.150528858366895,
+      "issues": [
+        "pageouts",
+        "paging"
+      ],
+      "thermal": [
+        "fair",
+        "fair"
+      ],
+      "power": "Now drawing from 'AC Power'",
+      "vm_delta": {
+        "swap_mb": -16.0,
+        "swapouts": 0,
+        "swapins": 1418,
+        "pageouts": 10
+      },
+      "process": {
+        "pageins": 0,
+        "disk_read_bytes": 4784128,
+        "footprint_bytes": [
+          9421495880,
+          9505267272
+        ],
+        "resident_bytes": [
+          1040351232,
+          1065287680
+        ]
+      },
+      "ms_per_round": 259.87352793163154
+    },
+    {
+      "prompt_id": "reasoning-0",
+      "category": "reasoning",
+      "context": 61,
+      "mode": "upstream",
+      "controls": [
+        "qkv",
+        "out",
+        "experts",
+        "router",
+        "messages",
+        "head"
+      ],
+      "ids_hash": "cf67e877f6b96d0a9a3d00a2730935290078f5d4d510174151ed1b1560fba02a",
+      "first_difference": null,
+      "ttft_s": 0.8597779999836348,
+      "decode_s": 24.663430500018876,
+      "decode_tokens": 255,
+      "rounds": 86,
+      "verifications": 86,
+      "positions": 428,
+      "calls": {
+        "qkv": 4032,
+        "out": 4032,
+        "router": 4032,
+        "experts": 4032,
+        "messages": 4032,
+        "head": 84
+      },
+      "tps": 10.339194298206198,
+      "issues": [
+        "swap_mb",
+        "swapouts",
+        "pageouts",
+        "paging"
+      ],
+      "thermal": [
+        "fair",
+        "fair"
+      ],
+      "power": "Now drawing from 'AC Power'",
+      "vm_delta": {
+        "swap_mb": 191.63,
+        "swapouts": 30188,
+        "swapins": 17363,
+        "pageouts": 193
+      },
+      "process": {
+        "pageins": 53,
+        "disk_read_bytes": 1503232,
+        "footprint_bytes": [
+          9466175048,
+          9481363016
+        ],
+        "resident_bytes": [
+          1063895040,
+          1023016960
+        ]
+      },
+      "ms_per_round": 286.78407558161484
+    },
+    {
+      "prompt_id": "reasoning-0",
+      "category": "reasoning",
+      "context": 61,
+      "mode": "linear4",
+      "controls": [
+        "invariant_experts"
+      ],
+      "ids_hash": "cf67e877f6b96d0a9a3d00a2730935290078f5d4d510174151ed1b1560fba02a",
+      "first_difference": null,
+      "ttft_s": 1.007000915997196,
+      "decode_s": 16.49707829201361,
+      "decode_tokens": 255,
+      "rounds": 97,
+      "verifications": 97,
+      "positions": 388,
+      "calls": {
+        "invariant_experts": 4656
+      },
+      "tps": 15.457282525200105,
+      "issues": [
+        "swapouts",
+        "pageouts",
+        "paging"
+      ],
+      "thermal": [
+        "fair",
+        "fair"
+      ],
+      "power": "Now drawing from 'AC Power'",
+      "vm_delta": {
+        "swap_mb": -99.76,
+        "swapouts": 6416,
+        "swapins": 12773,
+        "pageouts": 336
+      },
+      "process": {
+        "pageins": 62,
+        "disk_read_bytes": 1785856,
+        "footprint_bytes": [
+          9433505352,
+          9482722888
+        ],
+        "resident_bytes": [
+          1022885888,
+          1015300096
+        ]
+      },
+      "ms_per_round": 170.07297208261454
+    },
+    {
+      "prompt_id": "reasoning-0",
+      "category": "reasoning",
+      "context": 61,
+      "mode": "linear4",
+      "controls": [
+        "invariant_dense"
+      ],
+      "ids_hash": "28ce9a3906a90200345af008326ca9e0228e88ce6a09f3d5facc54696e62967a",
+      "first_difference": 93,
+      "ttft_s": 0.8466292079829145,
+      "decode_s": 12.694704500027001,
+      "decode_tokens": 255,
+      "rounds": 96,
+      "verifications": 96,
+      "positions": 384,
+      "calls": {
+        "invariant_dense": 9216
+      },
+      "tps": 20.08711585208286,
+      "issues": [
+        "swap_mb",
+        "swapouts",
+        "pageouts",
+        "paging"
+      ],
+      "thermal": [
+        "fair",
+        "fair"
+      ],
+      "power": "Now drawing from 'AC Power'",
+      "vm_delta": {
+        "swap_mb": 82.07,
+        "swapouts": 6788,
+        "swapins": 1660,
+        "pageouts": 88
+      },
+      "process": {
+        "pageins": 69,
+        "disk_read_bytes": 1982464,
+        "footprint_bytes": [
+          9445154376,
+          9483853384
+        ],
+        "resident_bytes": [
+          1016135680,
+          1019199488
+        ]
+      },
+      "ms_per_round": 132.2365052086146
+    },
+    {
+      "prompt_id": "reasoning-0",
+      "category": "reasoning",
+      "context": 61,
+      "mode": "linear4",
+      "controls": [
+        "experts"
+      ],
+      "ids_hash": "cf67e877f6b96d0a9a3d00a2730935290078f5d4d510174151ed1b1560fba02a",
+      "first_difference": null,
+      "ttft_s": 0.8902888329757843,
+      "decode_s": 19.093095792020904,
+      "decode_tokens": 255,
+      "rounds": 97,
+      "verifications": 97,
+      "positions": 388,
+      "calls": {
+        "experts": 4656
+      },
+      "tps": 13.35561308536281,
+      "issues": [
+        "swap_mb",
+        "swapouts",
+        "pageouts",
+        "paging"
+      ],
+      "thermal": [
+        "fair",
+        "fair"
+      ],
+      "power": "Now drawing from 'AC Power'",
+      "vm_delta": {
+        "swap_mb": 145.69,
+        "swapouts": 11372,
+        "swapins": 1923,
+        "pageouts": 575
+      },
+      "process": {
+        "pageins": 73,
+        "disk_read_bytes": 1916928,
+        "footprint_bytes": [
+          9419234888,
+          9482985032
+        ],
+        "resident_bytes": [
+          1019985920,
+          1016102912
+        ]
+      },
+      "ms_per_round": 196.83603909299902
+    },
+    {
+      "prompt_id": "reasoning-0",
+      "category": "reasoning",
+      "context": 61,
+      "mode": "linear4",
+      "controls": [
+        "qkv",
+        "out",
+        "experts",
+        "router",
+        "messages",
+        "head"
+      ],
+      "ids_hash": "cf67e877f6b96d0a9a3d00a2730935290078f5d4d510174151ed1b1560fba02a",
+      "first_difference": null,
+      "ttft_s": 0.8846428339893464,
+      "decode_s": 20.16625524999108,
+      "decode_tokens": 255,
+      "rounds": 97,
+      "verifications": 97,
+      "positions": 388,
+      "calls": {
+        "qkv": 4656,
+        "out": 4656,
+        "router": 4656,
+        "experts": 4656,
+        "messages": 4656,
+        "head": 97
+      },
+      "tps": 12.644886065305197,
+      "issues": [
+        "pageouts"
+      ],
+      "thermal": [
+        "fair",
+        "fair"
+      ],
+      "power": "Now drawing from 'AC Power'",
+      "vm_delta": {
+        "swap_mb": -8.0,
+        "swapouts": 0,
+        "swapins": 645,
+        "pageouts": 54
+      },
+      "process": {
+        "pageins": 18,
+        "disk_read_bytes": 622592,
+        "footprint_bytes": [
+          9423691336,
+          9482935880
+        ],
+        "resident_bytes": [
+          1016643584,
+          1019772928
+        ]
+      },
+      "ms_per_round": 207.89953865970188
+    },
+    {
+      "prompt_id": "reasoning-0",
+      "category": "reasoning",
+      "context": 61,
+      "mode": "upstream",
+      "controls": [
+        "messages"
+      ],
+      "ids_hash": "cf67e877f6b96d0a9a3d00a2730935290078f5d4d510174151ed1b1560fba02a",
+      "first_difference": null,
+      "ttft_s": 0.8745543750119396,
+      "decode_s": 11.475675958994543,
+      "decode_tokens": 255,
+      "rounds": 84,
+      "verifications": 84,
+      "positions": 415,
+      "calls": {
+        "messages": 3936
+      },
+      "tps": 22.220913252620473,
+      "issues": [
+        "pageouts"
+      ],
+      "thermal": [
+        "fair",
+        "fair"
+      ],
+      "power": "Now drawing from 'AC Power'",
+      "vm_delta": {
+        "swap_mb": 0.0,
+        "swapouts": 0,
+        "swapins": 444,
+        "pageouts": 79
+      },
+      "process": {
+        "pageins": 10,
+        "disk_read_bytes": 1228800,
+        "footprint_bytes": [
+          9445432904,
+          9486458440
+        ],
+        "resident_bytes": [
+          1019609088,
+          1038090240
+        ]
+      },
+      "ms_per_round": 136.61518998803027
+    },
+    {
+      "prompt_id": "reasoning-0",
+      "category": "reasoning",
+      "context": 61,
+      "mode": "linear4",
+      "controls": [
+        "qkv",
+        "out",
+        "experts",
+        "router",
+        "messages",
+        "head",
+        "attention"
+      ],
+      "ids_hash": "cf67e877f6b96d0a9a3d00a2730935290078f5d4d510174151ed1b1560fba02a",
+      "first_difference": null,
+      "ttft_s": 0.8679792920011096,
+      "decode_s": 20.307608292001532,
+      "decode_tokens": 255,
+      "rounds": 97,
+      "verifications": 97,
+      "positions": 388,
+      "calls": {
+        "qkv": 4656,
+        "attention": 4656,
+        "out": 4656,
+        "router": 4656,
+        "experts": 4656,
+        "messages": 4656,
+        "head": 97
+      },
+      "tps": 12.556870131301269,
+      "issues": [
+        "pageouts"
+      ],
+      "thermal": [
+        "fair",
+        "fair"
+      ],
+      "power": "Now drawing from 'AC Power'",
+      "vm_delta": {
+        "swap_mb": -24.0,
+        "swapouts": 0,
+        "swapins": 919,
+        "pageouts": 78
+      },
+      "process": {
+        "pageins": 0,
+        "disk_read_bytes": 65536,
+        "footprint_bytes": [
+          9430179400,
+          9483476552
+        ],
+        "resident_bytes": [
+          1036959744,
+          1020706816
+        ]
+      },
+      "ms_per_round": 209.3567865154797
+    },
+    {
+      "prompt_id": "reasoning-0",
+      "category": "reasoning",
+      "context": 61,
+      "mode": "upstream",
+      "controls": [
+        "invariant_experts"
+      ],
+      "ids_hash": "e3adb1d6320881afb1d21adfeb7df156656ee2b83d6cdd8033c6dcd0b78b819e",
+      "first_difference": 93,
+      "ttft_s": 0.8695435410190839,
+      "decode_s": 15.011276250006631,
+      "decode_tokens": 255,
+      "rounds": 82,
+      "verifications": 82,
+      "positions": 407,
+      "calls": {
+        "invariant_experts": 3696
+      },
+      "tps": 16.98722984995279,
+      "issues": [
+        "pageouts"
+      ],
+      "thermal": [
+        "fair",
+        "fair"
+      ],
+      "power": "Now drawing from 'AC Power'",
+      "vm_delta": {
+        "swap_mb": 0.0,
+        "swapouts": 0,
+        "swapins": 260,
+        "pageouts": 8
+      },
+      "process": {
+        "pageins": 0,
+        "disk_read_bytes": 262144,
+        "footprint_bytes": [
+          9429655112,
+          9484885576
+        ],
+        "resident_bytes": [
+          1020444672,
+          1034043392
+        ]
+      },
+      "ms_per_round": 183.064344512276
+    },
+    {
+      "prompt_id": "reasoning-0",
+      "category": "reasoning",
+      "context": 61,
+      "mode": "linear4",
+      "controls": [
+        "router"
+      ],
+      "ids_hash": "e3adb1d6320881afb1d21adfeb7df156656ee2b83d6cdd8033c6dcd0b78b819e",
+      "first_difference": 93,
+      "ttft_s": 0.8279993339965586,
+      "decode_s": 11.256805915996665,
+      "decode_tokens": 255,
+      "rounds": 96,
+      "verifications": 96,
+      "positions": 384,
+      "calls": {
+        "router": 4608
+      },
+      "tps": 22.652962297024963,
+      "issues": [
+        "pageouts"
+      ],
+      "thermal": [
+        "fair",
+        "fair"
+      ],
+      "power": "Now drawing from 'AC Power'",
+      "vm_delta": {
+        "swap_mb": -16.0,
+        "swapouts": 0,
+        "swapins": 248,
+        "pageouts": 22
+      },
+      "process": {
+        "pageins": 0,
+        "disk_read_bytes": 65536,
+        "footprint_bytes": [
+          9429081672,
+          9483689544
+        ],
+        "resident_bytes": [
+          1033830400,
+          1021083648
+        ]
+      },
+      "ms_per_round": 117.2583949582986
+    },
+    {
+      "prompt_id": "reasoning-0",
+      "category": "reasoning",
+      "context": 61,
+      "mode": "linear4",
+      "controls": [
+        "head"
+      ],
+      "ids_hash": "dc316b4c57e75e61ec352e51ddef9a994dc6075bd155af9d155c1dfa12d04ed1",
+      "first_difference": 93,
+      "ttft_s": 0.8435467499948572,
+      "decode_s": 13.521082124992972,
+      "decode_tokens": 255,
+      "rounds": 99,
+      "verifications": 99,
+      "positions": 396,
+      "calls": {
+        "head": 99
+      },
+      "tps": 18.859437258253656,
+      "issues": [
+        "swap_mb",
+        "swapouts",
+        "pageouts"
+      ],
+      "thermal": [
+        "fair",
+        "fair"
+      ],
+      "power": "Now drawing from 'AC Power'",
+      "vm_delta": {
+        "swap_mb": 84.5,
+        "swapouts": 5408,
+        "swapins": 588,
+        "pageouts": 97
+      },
+      "process": {
+        "pageins": 0,
+        "disk_read_bytes": 0,
+        "footprint_bytes": [
+          9446448712,
+          9485409864
+        ],
+        "resident_bytes": [
+          1021214720,
+          1019133952
+        ]
+      },
+      "ms_per_round": 136.57658712114113
+    },
+    {
+      "prompt_id": "reasoning-0",
+      "category": "reasoning",
+      "context": 61,
+      "mode": "upstream",
+      "controls": [
+        "qkv",
+        "out",
+        "invariant_experts",
+        "router",
+        "messages",
+        "head",
+        "attention"
+      ],
+      "ids_hash": "9fd380644bf9932fe9c09dad2797feb351dcc07397f0b696c18bcdebf3ae5899",
+      "first_difference": 161,
+      "ttft_s": 0.8650297919812147,
+      "decode_s": 23.922505333001027,
+      "decode_tokens": 255,
+      "rounds": 88,
+      "verifications": 88,
+      "positions": 434,
+      "calls": {
+        "qkv": 4128,
+        "attention": 4128,
+        "out": 4128,
+        "router": 4128,
+        "invariant_experts": 4128,
+        "messages": 4128,
+        "head": 86
+      },
+      "tps": 10.659418670845826,
+      "issues": [
+        "swap_mb",
+        "swapouts",
+        "pageouts",
+        "paging"
+      ],
+      "thermal": [
+        "fair",
+        "fair"
+      ],
+      "power": "Now drawing from 'AC Power'",
+      "vm_delta": {
+        "swap_mb": 389.5,
+        "swapouts": 26976,
+        "swapins": 2127,
+        "pageouts": 283
+      },
+      "process": {
+        "pageins": 54,
+        "disk_read_bytes": 1662976,
+        "footprint_bytes": [
+          9441336904,
+          9490079304
+        ],
+        "resident_bytes": [
+          1019854848,
+          1019445248
+        ]
+      },
+      "ms_per_round": 271.8466515113753
+    },
+    {
+      "prompt_id": "reasoning-0",
+      "category": "reasoning",
+      "context": 61,
+      "mode": "upstream",
+      "controls": [
+        "invariant_dense"
+      ],
+      "ids_hash": "659762ccc822fd117827c5d150e76e2500b8ccaba9883d7b1f0227d7b4902159",
+      "first_difference": 148,
+      "ttft_s": 0.9143422909837682,
+      "decode_s": 12.770517791999737,
+      "decode_tokens": 255,
+      "rounds": 80,
+      "verifications": 80,
+      "positions": 420,
+      "calls": {
+        "invariant_dense": 7680
+      },
+      "tps": 19.967866937999037,
+      "issues": [
+        "pageouts",
+        "paging"
+      ],
+      "thermal": [
+        "fair",
+        "fair"
+      ],
+      "power": "Now drawing from 'AC Power'",
+      "vm_delta": {
+        "swap_mb": -16.0,
+        "swapouts": 0,
+        "swapins": 1095,
+        "pageouts": 19
+      },
+      "process": {
+        "pageins": 12,
+        "disk_read_bytes": 4984832,
+        "footprint_bytes": [
+          9451658824,
+          9557139016
+        ],
+        "resident_bytes": [
+          1019592704,
+          1037041664
+        ]
+      },
+      "ms_per_round": 159.6314723999967
+    },
+    {
+      "prompt_id": "reasoning-0",
+      "category": "reasoning",
+      "context": 61,
+      "mode": "serial",
+      "controls": [],
+      "ids_hash": "cf67e877f6b96d0a9a3d00a2730935290078f5d4d510174151ed1b1560fba02a",
+      "first_difference": null,
+      "ttft_s": 0.8619834590062965,
+      "decode_s": 15.394465665973257,
+      "decode_tokens": 255,
+      "rounds": 255,
+      "verifications": 255,
+      "positions": 255,
+      "calls": {},
+      "tps": 16.56439434358754,
+      "issues": [
+        "pageouts",
+        "paging"
+      ],
+      "thermal": [
+        "fair",
+        "fair"
+      ],
+      "power": "Now drawing from 'AC Power'",
+      "vm_delta": {
+        "swap_mb": -24.0,
+        "swapouts": 0,
+        "swapins": 1246,
+        "pageouts": 82
+      },
+      "process": {
+        "pageins": 0,
+        "disk_read_bytes": 393216,
+        "footprint_bytes": [
+          9504644680,
+          9556680264
+        ],
+        "resident_bytes": [
+          1036746752,
+          1026277376
+        ]
+      },
+      "ms_per_round": 60.37045359205199
+    },
+    {
+      "prompt_id": "reasoning-0",
+      "category": "reasoning",
+      "context": 61,
+      "mode": "linear4",
+      "controls": [
+        "out"
+      ],
+      "ids_hash": "cf67e877f6b96d0a9a3d00a2730935290078f5d4d510174151ed1b1560fba02a",
+      "first_difference": null,
+      "ttft_s": 0.9472619589942042,
+      "decode_s": 14.396597332990495,
+      "decode_tokens": 255,
+      "rounds": 97,
+      "verifications": 97,
+      "positions": 388,
+      "calls": {
+        "out": 4656
+      },
+      "tps": 17.71251873633051,
+      "issues": [
+        "pageouts",
+        "paging"
+      ],
+      "thermal": [
+        "fair",
+        "fair"
+      ],
+      "power": "Now drawing from 'AC Power'",
+      "vm_delta": {
+        "swap_mb": -88.0,
+        "swapouts": 0,
+        "swapins": 5552,
+        "pageouts": 163
+      },
+      "process": {
+        "pageins": 55,
+        "disk_read_bytes": 1781760,
+        "footprint_bytes": [
+          9492536904,
+          9555074632
+        ],
+        "resident_bytes": [
+          1025261568,
+          1015234560
+        ]
+      },
+      "ms_per_round": 148.41852920608758
+    },
+    {
+      "prompt_id": "prose-0",
+      "category": "prose",
+      "context": 39,
+      "mode": "upstream",
+      "controls": [
+        "router"
+      ],
+      "ids_hash": "8e7c5cda4074181d361a5952366c21bdb0f9542470f8743d77890088787cc0f8",
+      "first_difference": 170,
+      "ttft_s": 0.6836807919899002,
+      "decode_s": 15.626897958019981,
+      "decode_tokens": 255,
+      "rounds": 129,
+      "verifications": 129,
+      "positions": 325,
+      "calls": {
+        "router": 4944
+      },
+      "tps": 16.318017861576283,
+      "issues": [
+        "swapouts",
+        "pageouts",
+        "paging"
+      ],
+      "thermal": [
+        "fair",
+        "fair"
+      ],
+      "power": "Now drawing from 'AC Power'",
+      "vm_delta": {
+        "swap_mb": -48.57,
+        "swapouts": 2012,
+        "swapins": 4777,
+        "pageouts": 428
+      },
+      "process": {
+        "pageins": 70,
+        "disk_read_bytes": 2113536,
+        "footprint_bytes": [
+          9512361544,
+          9557352008
+        ],
+        "resident_bytes": [
+          1023492096,
+          1023262720
+        ]
+      },
+      "ms_per_round": 121.13874386062001
+    },
+    {
+      "prompt_id": "prose-0",
+      "category": "prose",
+      "context": 39,
+      "mode": "serial",
+      "controls": [],
+      "ids_hash": "d2c6b77929b7a93ad666e074d41bdde86ef66a9428ad5b36af3fcf24869db86f",
+      "first_difference": null,
+      "ttft_s": 0.6161177500034682,
+      "decode_s": 16.860670249996474,
+      "decode_tokens": 255,
+      "rounds": 255,
+      "verifications": 255,
+      "positions": 255,
+      "calls": {},
+      "tps": 15.123953924669948,
+      "issues": [
+        "pageouts",
+        "paging"
+      ],
+      "thermal": [
+        "fair",
+        "fair"
+      ],
+      "power": "Now drawing from 'AC Power'",
+      "vm_delta": {
+        "swap_mb": -200.06,
+        "swapouts": 0,
+        "swapins": 11957,
+        "pageouts": 174
+      },
+      "process": {
+        "pageins": 81,
+        "disk_read_bytes": 2273280,
+        "footprint_bytes": [
+          9414352456,
+          9484197448
+        ],
+        "resident_bytes": [
+          1010761728,
+          1010040832
+        ]
+      },
+      "ms_per_round": 66.12027549018225
+    },
+    {
+      "prompt_id": "prose-0",
+      "category": "prose",
+      "context": 39,
+      "mode": "linear4",
+      "controls": [
+        "router"
+      ],
+      "ids_hash": "ddf19317b5660a97ed4bc02f84ce6c68f51791be0520f6795e2e57d2de4e5ae9",
+      "first_difference": 119,
+      "ttft_s": 0.7026440420013387,
+      "decode_s": 19.96839991598972,
+      "decode_tokens": 255,
+      "rounds": 140,
+      "verifications": 140,
+      "positions": 560,
+      "calls": {
+        "router": 6720
+      },
+      "tps": 12.770176933195755,
+      "issues": [
+        "pageouts",
+        "paging",
+        "power"
+      ],
+      "thermal": [
+        "fair",
+        "fair"
+      ],
+      "power": "Now drawing from 'AC Power'",
+      "vm_delta": {
+        "swap_mb": -304.07,
+        "swapouts": 0,
+        "swapins": 19073,
+        "pageouts": 471
+      },
+      "process": {
+        "pageins": 109,
+        "disk_read_bytes": 2920448,
+        "footprint_bytes": [
+          9418251848,
+          9484197448
+        ],
+        "resident_bytes": [
+          1010647040,
+          1015676928
+        ]
+      },
+      "ms_per_round": 142.63142797135515
+    },
+    {
+      "prompt_id": "prose-0",
+      "category": "prose",
+      "context": 39,
+      "mode": "linear4",
+      "controls": [
+        "invariant_head"
+      ],
+      "ids_hash": "ddf19317b5660a97ed4bc02f84ce6c68f51791be0520f6795e2e57d2de4e5ae9",
+      "first_difference": 119,
+      "ttft_s": 0.7711626249947585,
+      "decode_s": 18.363358583010267,
+      "decode_tokens": 255,
+      "rounds": 139,
+      "verifications": 139,
+      "positions": 556,
+      "calls": {
+        "invariant_head": 139
+      },
+      "tps": 13.886348668044056,
+      "issues": [
+        "swapouts",
+        "pageouts",
+        "paging"
+      ],
+      "thermal": [
+        "fair",
+        "fair"
+      ],
+      "power": "Now drawing from 'Battery Power'",
+      "vm_delta": {
+        "swap_mb": -26.18,
+        "swapouts": 1396,
+        "swapins": 3130,
+        "pageouts": 42
+      },
+      "process": {
+        "pageins": 17,
+        "disk_read_bytes": 475136,
+        "footprint_bytes": [
+          9444400712,
+          9484361288
+        ],
+        "resident_bytes": [
+          1016627200,
+          1017020416
+        ]
+      },
+      "ms_per_round": 132.11049340295156
+    },
+    {
+      "prompt_id": "prose-0",
+      "category": "prose",
+      "context": 39,
+      "mode": "upstream",
+      "controls": [
+        "qkv",
+        "out",
+        "invariant_experts",
+        "router",
+        "messages",
+        "head",
+        "attention"
+      ],
+      "ids_hash": "d2c6b77929b7a93ad666e074d41bdde86ef66a9428ad5b36af3fcf24869db86f",
+      "first_difference": null,
+      "ttft_s": 0.6238579589989968,
+      "decode_s": 21.619165416021133,
+      "decode_tokens": 255,
+      "rounds": 141,
+      "verifications": 141,
+      "positions": 349,
+      "calls": {
+        "qkv": 5232,
+        "attention": 5232,
+        "out": 5232,
+        "router": 5232,
+        "invariant_experts": 5232,
+        "messages": 5232,
+        "head": 109
+      },
+      "tps": 11.795089916423382,
+      "issues": [
+        "swap_mb",
+        "swapouts",
+        "pageouts",
+        "paging"
+      ],
+      "thermal": [
+        "fair",
+        "fair"
+      ],
+      "power": "Now drawing from 'Battery Power'",
+      "vm_delta": {
+        "swap_mb": 242.37,
+        "swapouts": 21144,
+        "swapins": 5804,
+        "pageouts": 169
+      },
+      "process": {
+        "pageins": 55,
+        "disk_read_bytes": 3211264,
+        "footprint_bytes": [
+          9424756296,
+          9487146568
+        ],
+        "resident_bytes": [
+          1017413632,
+          1019969536
+        ]
+      },
+      "ms_per_round": 153.3274142980222
+    },
+    {
+      "prompt_id": "prose-0",
+      "category": "prose",
+      "context": 39,
+      "mode": "upstream",
+      "controls": [
+        "messages"
+      ],
+      "ids_hash": "e41e32f7f10e14a5d8c9ecaeca27f5962858c83a85fd0292b4ab54153b37d302",
+      "first_difference": 119,
+      "ttft_s": 0.6312602919933852,
+      "decode_s": 15.383701332990313,
+      "decode_tokens": 255,
+      "rounds": 146,
+      "verifications": 146,
+      "positions": 344,
+      "calls": {
+        "messages": 4848
+      },
+      "tps": 16.575984834881908,
+      "issues": [
+        "swapouts",
+        "pageouts",
+        "paging"
+      ],
+      "thermal": [
+        "fair",
+        "fair"
+      ],
+      "power": "Now drawing from 'Battery Power'",
+      "vm_delta": {
+        "swap_mb": -8.0,
+        "swapouts": 2048,
+        "swapins": 2659,
+        "pageouts": 201
+      },
+      "process": {
+        "pageins": 11,
+        "disk_read_bytes": 2539520,
+        "footprint_bytes": [
+          9444351560,
+          9486458440
+        ],
+        "resident_bytes": [
+          1018511360,
+          1028751360
+        ]
+      },
+      "ms_per_round": 105.36781734924872
+    },
+    {
+      "prompt_id": "prose-0",
+      "category": "prose",
+      "context": 39,
+      "mode": "upstream",
+      "controls": [
+        "head"
+      ],
+      "ids_hash": "1ffb87994ae9db50989a6f348a8e4efca1f1cb58283a93acac4e91d6259cf63a",
+      "first_difference": 64,
+      "ttft_s": 0.6474249999737367,
+      "decode_s": 19.308330833009677,
+      "decode_tokens": 255,
+      "rounds": 155,
+      "verifications": 155,
+      "positions": 344,
+      "calls": {
+        "head": 106
+      },
+      "tps": 13.206734554395036,
+      "issues": [
+        "swapouts",
+        "pageouts",
+        "paging"
+      ],
+      "thermal": [
+        "fair",
+        "fair"
+      ],
+      "power": "Now drawing from 'Battery Power'",
+      "vm_delta": {
+        "swap_mb": -97.81,
+        "swapouts": 11660,
+        "swapins": 17338,
+        "pageouts": 575
+      },
+      "process": {
+        "pageins": 53,
+        "disk_read_bytes": 1720320,
+        "footprint_bytes": [
+          9427541576,
+          9487425096
+        ],
+        "resident_bytes": [
+          1026260992,
+          1024950272
+        ]
+      },
+      "ms_per_round": 124.56987634199791
+    },
+    {
+      "prompt_id": "prose-0",
+      "category": "prose",
+      "context": 39,
+      "mode": "upstream",
+      "controls": [
+        "experts"
+      ],
+      "ids_hash": "972f02bc412fbdd36bc0cdbb2768cd79ee006ea223cabbd89462ec9d3cdaabbc",
+      "first_difference": 36,
+      "ttft_s": 0.7041013330162968,
+      "decode_s": 43.5235008749878,
+      "decode_tokens": 255,
+      "rounds": 150,
+      "verifications": 150,
+      "positions": 356,
+      "calls": {
+        "experts": 5424
+      },
+      "tps": 5.858903692798849,
+      "issues": [
+        "swap_mb",
+        "swapouts",
+        "pageouts",
+        "paging"
+      ],
+      "thermal": [
+        "fair",
+        "fair"
+      ],
+      "power": "Now drawing from 'Battery Power'",
+      "vm_delta": {
+        "swap_mb": 1736.06,
+        "swapouts": 395354,
+        "swapins": 283656,
+        "pageouts": 2350
+      },
+      "process": {
+        "pageins": 260,
+        "disk_read_bytes": 31162368,
+        "footprint_bytes": [
+          9429327432,
+          9481543240
+        ],
+        "resident_bytes": [
+          1023279104,
+          1018888192
+        ]
+      },
+      "ms_per_round": 290.15667249991867
+    },
+    {
+      "prompt_id": "prose-0",
+      "category": "prose",
+      "context": 39,
+      "mode": "upstream",
+      "controls": [],
+      "ids_hash": "1ffb87994ae9db50989a6f348a8e4efca1f1cb58283a93acac4e91d6259cf63a",
+      "first_difference": 64,
+      "ttft_s": 0.873692333989311,
+      "decode_s": 22.439511665987084,
+      "decode_tokens": 255,
+      "rounds": 155,
+      "verifications": 155,
+      "positions": 344,
+      "calls": {},
+      "tps": 11.363883661805298,
+      "issues": [
+        "swap_mb",
+        "swapouts",
+        "pageouts",
+        "paging"
+      ],
+      "thermal": [
+        "fair",
+        "fair"
+      ],
+      "power": "Now drawing from 'Battery Power'",
+      "vm_delta": {
+        "swap_mb": 64.88,
+        "swapouts": 161379,
+        "swapins": 157130,
+        "pageouts": 581
+      },
+      "process": {
+        "pageins": 66,
+        "disk_read_bytes": 20004864,
+        "footprint_bytes": [
+          9430130248,
+          9485196872
+        ],
+        "resident_bytes": [
+          1017266176,
+          1023721472
+        ]
+      },
+      "ms_per_round": 144.77104300636827
+    },
+    {
+      "prompt_id": "prose-0",
+      "category": "prose",
+      "context": 39,
+      "mode": "linear4",
+      "controls": [
+        "invariant_dense"
+      ],
+      "ids_hash": "589296df61f76cad1b43e1d53c8f01b57a2bccb087e47dfb2515be2f7af25411",
+      "first_difference": 36,
+      "ttft_s": 0.665038375009317,
+      "decode_s": 22.115915166999912,
+      "decode_tokens": 255,
+      "rounds": 140,
+      "verifications": 140,
+      "positions": 560,
+      "calls": {
+        "invariant_dense": 13440
+      },
+      "tps": 11.530158172269363,
+      "issues": [
+        "swap_mb",
+        "swapouts",
+        "pageouts",
+        "paging"
+      ],
+      "thermal": [
+        "fair",
+        "fair"
+      ],
+      "power": "Now drawing from 'Battery Power'",
+      "vm_delta": {
+        "swap_mb": 90.94,
+        "swapouts": 65216,
+        "swapins": 58703,
+        "pageouts": 226
+      },
+      "process": {
+        "pageins": 65,
+        "disk_read_bytes": 7340032,
+        "footprint_bytes": [
+          9418808904,
+          9482362440
+        ],
+        "resident_bytes": [
+          1021952000,
+          1015808000
+        ]
+      },
+      "ms_per_round": 157.97082262142794
+    },
+    {
+      "prompt_id": "prose-0",
+      "category": "prose",
+      "context": 39,
+      "mode": "upstream",
+      "controls": [
+        "qkv",
+        "out",
+        "experts",
+        "router",
+        "messages",
+        "head",
+        "attention"
+      ],
+      "ids_hash": "d2c6b77929b7a93ad666e074d41bdde86ef66a9428ad5b36af3fcf24869db86f",
+      "first_difference": null,
+      "ttft_s": 0.7043002910213545,
+      "decode_s": 23.27222641700064,
+      "decode_tokens": 255,
+      "rounds": 141,
+      "verifications": 141,
+      "positions": 349,
+      "calls": {
+        "qkv": 5232,
+        "attention": 5232,
+        "out": 5232,
+        "router": 5232,
+        "experts": 5232,
+        "messages": 5232,
+        "head": 109
+      },
+      "tps": 10.957267062927828,
+      "issues": [
+        "swapouts",
+        "pageouts",
+        "paging"
+      ],
+      "thermal": [
+        "fair",
+        "fair"
+      ],
+      "power": "Now drawing from 'Battery Power'",
+      "vm_delta": {
+        "swap_mb": -179.38,
+        "swapouts": 35120,
+        "swapins": 46055,
+        "pageouts": 340
+      },
+      "process": {
+        "pageins": 64,
+        "disk_read_bytes": 12926976,
+        "footprint_bytes": [
+          9415302728,
+          9487375944
+        ],
+        "resident_bytes": [
+          1016283136,
+          1017757696
+        ]
+      },
+      "ms_per_round": 165.05125118440168
+    },
+    {
+      "prompt_id": "prose-0",
+      "category": "prose",
+      "context": 39,
+      "mode": "linear4",
+      "controls": [
+        "qkv",
+        "out",
+        "experts",
+        "router",
+        "messages",
+        "head",
+        "attention"
+      ],
+      "ids_hash": "d2c6b77929b7a93ad666e074d41bdde86ef66a9428ad5b36af3fcf24869db86f",
+      "first_difference": null,
+      "ttft_s": 0.6941927500010934,
+      "decode_s": 36.093197250011144,
+      "decode_tokens": 255,
+      "rounds": 139,
+      "verifications": 139,
+      "positions": 556,
+      "calls": {
+        "qkv": 6672,
+        "attention": 6672,
+        "out": 6672,
+        "router": 6672,
+        "experts": 6672,
+        "messages": 6672,
+        "head": 139
+      },
+      "tps": 7.065043261023967,
+      "issues": [
+        "swap_mb",
+        "swapouts",
+        "pageouts",
+        "paging"
+      ],
+      "thermal": [
+        "fair",
+        "fair"
+      ],
+      "power": "Now drawing from 'Battery Power'",
+      "vm_delta": {
+        "swap_mb": 327.31,
+        "swapouts": 126432,
+        "swapins": 105119,
+        "pageouts": 432
+      },
+      "process": {
+        "pageins": 26,
+        "disk_read_bytes": 5033984,
+        "footprint_bytes": [
+          9451019848,
+          9486147144
+        ],
+        "resident_bytes": [
+          1016741888,
+          1014759424
+        ]
+      },
+      "ms_per_round": 259.6632895684255
+    },
+    {
+      "prompt_id": "prose-0",
+      "category": "prose",
+      "context": 39,
+      "mode": "linear4",
+      "controls": [
+        "invariant_dense",
+        "invariant_experts",
+        "router",
+        "messages",
+        "invariant_head",
+        "attention"
+      ],
+      "ids_hash": "d2c6b77929b7a93ad666e074d41bdde86ef66a9428ad5b36af3fcf24869db86f",
+      "first_difference": null,
+      "ttft_s": 0.7309128329798114,
+      "decode_s": 25.42298716699588,
+      "decode_tokens": 255,
+      "rounds": 139,
+      "verifications": 139,
+      "positions": 556,
+      "calls": {
+        "invariant_dense": 13344,
+        "attention": 6672,
+        "router": 6672,
+        "invariant_experts": 6672,
+        "messages": 6672,
+        "invariant_head": 139
+      },
+      "tps": 10.0302925979934,
+      "issues": [
+        "swapouts",
+        "pageouts",
+        "paging"
+      ],
+      "thermal": [
+        "fair",
+        "fair"
+      ],
+      "power": "Now drawing from 'Battery Power'",
+      "vm_delta": {
+        "swap_mb": -132.12,
+        "swapouts": 6904,
+        "swapins": 15994,
+        "pageouts": 82
+      },
+      "process": {
+        "pageins": 29,
+        "disk_read_bytes": 3686400,
+        "footprint_bytes": [
+          9443647048,
+          9484623432
+        ],
+        "resident_bytes": [
+          1015103488,
+          1013825536
+        ]
+      },
+      "ms_per_round": 182.89918825176892
+    },
+    {
+      "prompt_id": "prose-0",
+      "category": "prose",
+      "context": 39,
+      "mode": "linear4",
+      "controls": [
+        "qkv",
+        "out",
+        "experts",
+        "router",
+        "messages",
+        "head"
+      ],
+      "ids_hash": "d2c6b77929b7a93ad666e074d41bdde86ef66a9428ad5b36af3fcf24869db86f",
+      "first_difference": null,
+      "ttft_s": 0.6989554169995245,
+      "decode_s": 34.4498993329762,
+      "decode_tokens": 255,
+      "rounds": 139,
+      "verifications": 139,
+      "positions": 556,
+      "calls": {
+        "qkv": 6672,
+        "out": 6672,
+        "router": 6672,
+        "experts": 6672,
+        "messages": 6672,
+        "head": 139
+      },
+      "tps": 7.402053560020374,
+      "issues": [
+        "swap_mb",
+        "swapouts",
+        "pageouts",
+        "paging"
+      ],
+      "thermal": [
+        "fair",
+        "fair"
+      ],
+      "power": "Now drawing from 'Battery Power'",
+      "vm_delta": {
+        "swap_mb": 468.25,
+        "swapouts": 77076,
+        "swapins": 46060,
+        "pageouts": 522
+      },
+      "process": {
+        "pageins": 92,
+        "disk_read_bytes": 3874816,
+        "footprint_bytes": [
+          9430539848,
+          9479773768
+        ],
+        "resident_bytes": [
+          1013743616,
+          1011466240
+        ]
+      },
+      "ms_per_round": 247.84100239551225
+    },
+    {
+      "prompt_id": "prose-0",
+      "category": "prose",
+      "context": 39,
+      "mode": "upstream",
+      "controls": [
+        "qkv",
+        "out",
+        "experts",
+        "router",
+        "messages",
+        "head"
+      ],
+      "ids_hash": "3cfc9631ef3265a7ce025782f361bb38b5274a20bbabafde86cbb58a1d66bb58",
+      "first_difference": 76,
+      "ttft_s": 0.7461789580120239,
+      "decode_s": 20.236053582979366,
+      "decode_tokens": 255,
+      "rounds": 126,
+      "verifications": 126,
+      "positions": 329,
+      "calls": {
+        "qkv": 4704,
+        "out": 4704,
+        "router": 4704,
+        "experts": 4704,
+        "messages": 4704,
+        "head": 98
+      },
+      "tps": 12.601271238700496,
+      "issues": [
+        "pageouts",
+        "paging"
+      ],
+      "thermal": [
+        "fair",
+        "fair"
+      ],
+      "power": "Now drawing from 'Battery Power'",
+      "vm_delta": {
+        "swap_mb": -304.06,
+        "swapouts": 0,
+        "swapins": 18878,
+        "pageouts": 80
+      },
+      "process": {
+        "pageins": 64,
+        "disk_read_bytes": 6479872,
+        "footprint_bytes": [
+          9438387784,
+          9483951688
+        ],
+        "resident_bytes": [
+          1012072448,
+          1019625472
+        ]
+      },
+      "ms_per_round": 160.6035998649156
+    },
+    {
+      "prompt_id": "prose-0",
+      "category": "prose",
+      "context": 39,
+      "mode": "linear4",
+      "controls": [
+        "invariant_experts"
+      ],
+      "ids_hash": "8b1a85020cfcdb19b1e399cce9c8622fc35f5746a4563365370dc400cceccd09",
+      "first_difference": 64,
+      "ttft_s": 0.7010021670139395,
+      "decode_s": 26.955050082993694,
+      "decode_tokens": 255,
+      "rounds": 137,
+      "verifications": 137,
+      "positions": 548,
+      "calls": {
+        "invariant_experts": 6576
+      },
+      "tps": 9.460193886298248,
+      "issues": [
+        "swap_mb",
+        "swapouts",
+        "pageouts",
+        "paging"
+      ],
+      "thermal": [
+        "fair",
+        "fair"
+      ],
+      "power": "Now drawing from 'Battery Power'",
+      "vm_delta": {
+        "swap_mb": 249.06,
+        "swapouts": 49736,
+        "swapins": 33866,
+        "pageouts": 652
+      },
+      "process": {
+        "pageins": 65,
+        "disk_read_bytes": 4800512,
+        "footprint_bytes": [
+          9445465672,
+          9486229064
+        ],
+        "resident_bytes": [
+          1018773504,
+          1011138560
+        ]
+      },
+      "ms_per_round": 196.75219038681527
+    },
+    {
+      "prompt_id": "prose-0",
+      "category": "prose",
+      "context": 39,
+      "mode": "linear4",
+      "controls": [
+        "qkv"
+      ],
+      "ids_hash": "cdba0bbacb9aabacf6cbc77c321096b0604a96dec716a17145973cd2153ee5e0",
+      "first_difference": 83,
+      "ttft_s": 0.6841291669989005,
+      "decode_s": 28.477171708014794,
+      "decode_tokens": 255,
+      "rounds": 142,
+      "verifications": 142,
+      "positions": 568,
+      "calls": {
+        "qkv": 6816
+      },
+      "tps": 8.95454094299088,
+      "issues": [
+        "swapouts",
+        "pageouts",
+        "paging"
+      ],
+      "thermal": [
+        "fair",
+        "fair"
+      ],
+      "power": "Now drawing from 'Battery Power'",
+      "vm_delta": {
+        "swap_mb": -1004.32,
+        "swapouts": 98060,
+        "swapins": 74579,
+        "pageouts": 832
+      },
+      "process": {
+        "pageins": 78,
+        "disk_read_bytes": 2523136,
+        "footprint_bytes": [
+          9444105800,
+          9485426248
+        ],
+        "resident_bytes": [
+          1012088832,
+          1014808576
+        ]
+      },
+      "ms_per_round": 200.54346273249854
+    },
+    {
+      "prompt_id": "prose-0",
+      "category": "prose",
+      "context": 39,
+      "mode": "upstream",
+      "controls": [
+        "invariant_head"
+      ],
+      "ids_hash": "1ffb87994ae9db50989a6f348a8e4efca1f1cb58283a93acac4e91d6259cf63a",
+      "first_difference": 64,
+      "ttft_s": 0.8662126660055947,
+      "decode_s": 19.78124133401434,
+      "decode_tokens": 255,
+      "rounds": 155,
+      "verifications": 155,
+      "positions": 344,
+      "calls": {
+        "invariant_head": 106
+      },
+      "tps": 12.891000908093726,
+      "issues": [
+        "swap_mb",
+        "swapouts",
+        "pageouts",
+        "paging"
+      ],
+      "thermal": [
+        "fair",
+        "fair"
+      ],
+      "power": "Now drawing from 'Battery Power'",
+      "vm_delta": {
+        "swap_mb": 133.94,
+        "swapouts": 57732,
+        "swapins": 48416,
+        "pageouts": 448
+      },
+      "process": {
+        "pageins": 119,
+        "disk_read_bytes": 23314432,
+        "footprint_bytes": [
+          9416613448,
+          9486081608
+        ],
+        "resident_bytes": [
+          1015660544,
+          1024622592
+        ]
+      },
+      "ms_per_round": 127.62091183235057
+    },
+    {
+      "prompt_id": "prose-0",
+      "category": "prose",
+      "context": 39,
+      "mode": "serial",
+      "controls": [],
+      "ids_hash": "d2c6b77929b7a93ad666e074d41bdde86ef66a9428ad5b36af3fcf24869db86f",
+      "first_difference": null,
+      "ttft_s": 0.7325211669958662,
+      "decode_s": 19.672154166997643,
+      "decode_tokens": 255,
+      "rounds": 255,
+      "verifications": 255,
+      "positions": 255,
+      "calls": {},
+      "tps": 12.962484831874313,
+      "issues": [
+        "swapouts",
+        "pageouts",
+        "paging"
+      ],
+      "thermal": [
+        "fair",
+        "fair"
+      ],
+      "power": "Now drawing from 'Battery Power'",
+      "vm_delta": {
+        "swap_mb": -289.62,
+        "swapouts": 20380,
+        "swapins": 39016,
+        "pageouts": 440
+      },
+      "process": {
+        "pageins": 285,
+        "disk_read_bytes": 6930432,
+        "footprint_bytes": [
+          9420545608,
+          9484754504
+        ],
+        "resident_bytes": [
+          1022525440,
+          1008386048
+        ]
+      },
+      "ms_per_round": 77.14570261567704
+    },
+    {
+      "prompt_id": "prose-0",
+      "category": "prose",
+      "context": 39,
+      "mode": "upstream",
+      "controls": [
+        "out"
+      ],
+      "ids_hash": "1ffb87994ae9db50989a6f348a8e4efca1f1cb58283a93acac4e91d6259cf63a",
+      "first_difference": 64,
+      "ttft_s": 0.765144250006415,
+      "decode_s": 21.720945833978476,
+      "decode_tokens": 255,
+      "rounds": 155,
+      "verifications": 155,
+      "positions": 346,
+      "calls": {
+        "out": 5136
+      },
+      "tps": 11.739820261468486,
+      "issues": [
+        "swapouts",
+        "pageouts",
+        "paging"
+      ],
+      "thermal": [
+        "fair",
+        "fair"
+      ],
+      "power": "Now drawing from 'Battery Power'",
+      "vm_delta": {
+        "swap_mb": -39.63,
+        "swapouts": 24612,
+        "swapins": 25959,
+        "pageouts": 612
+      },
+      "process": {
+        "pageins": 119,
+        "disk_read_bytes": 7086080,
+        "footprint_bytes": [
+          9422118472,
+          9487801928
+        ],
+        "resident_bytes": [
+          1009434624,
+          1023606784
+        ]
+      },
+      "ms_per_round": 140.13513441276436
+    },
+    {
+      "prompt_id": "prose-0",
+      "category": "prose",
+      "context": 39,
+      "mode": "linear4",
+      "controls": [],
+      "ids_hash": "ddf19317b5660a97ed4bc02f84ce6c68f51791be0520f6795e2e57d2de4e5ae9",
+      "first_difference": 119,
+      "ttft_s": 0.8123223329894245,
+      "decode_s": 25.741545833006967,
+      "decode_tokens": 255,
+      "rounds": 139,
+      "verifications": 139,
+      "positions": 556,
+      "calls": {},
+      "tps": 9.90616498536104,
+      "issues": [
+        "swap_mb",
+        "swapouts",
+        "pageouts",
+        "paging"
+      ],
+      "thermal": [
+        "fair",
+        "fair"
+      ],
+      "power": "Now drawing from 'Battery Power'",
+      "vm_delta": {
+        "swap_mb": 416.75,
+        "swapouts": 77360,
+        "swapins": 49879,
+        "pageouts": 1951
+      },
+      "process": {
+        "pageins": 90,
+        "disk_read_bytes": 4046848,
+        "footprint_bytes": [
+          9436913224,
+          9485704776
+        ],
+        "resident_bytes": [
+          1021607936,
+          1014398976
+        ]
+      },
+      "ms_per_round": 185.19097721587747
+    },
+    {
+      "prompt_id": "prose-0",
+      "category": "prose",
+      "context": 39,
+      "mode": "linear4",
+      "controls": [
+        "messages"
+      ],
+      "ids_hash": "ddf19317b5660a97ed4bc02f84ce6c68f51791be0520f6795e2e57d2de4e5ae9",
+      "first_difference": 119,
+      "ttft_s": 0.753697625012137,
+      "decode_s": 24.225813333003316,
+      "decode_tokens": 255,
+      "rounds": 139,
+      "verifications": 139,
+      "positions": 556,
+      "calls": {
+        "messages": 6672
+      },
+      "tps": 10.525962389572628,
+      "issues": [
+        "swapouts",
+        "pageouts",
+        "paging"
+      ],
+      "thermal": [
+        "fair",
+        "fair"
+      ],
+      "power": "Now drawing from 'Battery Power'",
+      "vm_delta": {
+        "swap_mb": -231.87,
+        "swapouts": 8712,
+        "swapins": 24251,
+        "pageouts": 494
+      },
+      "process": {
+        "pageins": 174,
+        "disk_read_bytes": 4145152,
+        "footprint_bytes": [
+          9430572616,
+          9484246600
+        ],
+        "resident_bytes": [
+          1015496704,
+          1015447552
+        ]
+      },
+      "ms_per_round": 174.28642685613897
+    },
+    {
+      "prompt_id": "prose-0",
+      "category": "prose",
+      "context": 39,
+      "mode": "linear4",
+      "controls": [
+        "qkv",
+        "out",
+        "invariant_experts",
+        "router",
+        "messages",
+        "head",
+        "attention"
+      ],
+      "ids_hash": "d2c6b77929b7a93ad666e074d41bdde86ef66a9428ad5b36af3fcf24869db86f",
+      "first_difference": null,
+      "ttft_s": 0.8617178749991581,
+      "decode_s": 30.683646124991355,
+      "decode_tokens": 255,
+      "rounds": 139,
+      "verifications": 139,
+      "positions": 556,
+      "calls": {
+        "qkv": 6672,
+        "attention": 6672,
+        "out": 6672,
+        "router": 6672,
+        "invariant_experts": 6672,
+        "messages": 6672,
+        "head": 139
+      },
+      "tps": 8.31061598615904,
+      "issues": [
+        "swapouts",
+        "pageouts",
+        "paging"
+      ],
+      "thermal": [
+        "fair",
+        "fair"
+      ],
+      "power": "Now drawing from 'Battery Power'",
+      "vm_delta": {
+        "swap_mb": -119.94,
+        "swapouts": 2060,
+        "swapins": 8918,
+        "pageouts": 117
+      },
+      "process": {
+        "pageins": 16,
+        "disk_read_bytes": 3358720,
+        "footprint_bytes": [
+          9416498760,
+          9485164104
+        ],
+        "resident_bytes": [
+          1015791616,
+          1014972416
+        ]
+      },
+      "ms_per_round": 220.74565557547737
+    },
+    {
+      "prompt_id": "prose-0",
+      "category": "prose",
+      "context": 39,
+      "mode": "linear4",
+      "controls": [
+        "out"
+      ],
+      "ids_hash": "356ba7e72c166412017559be6f99d5967ecb75c653e62eeec8b572d45d9bbc6a",
+      "first_difference": 64,
+      "ttft_s": 0.6449932499963325,
+      "decode_s": 18.676146750018233,
+      "decode_tokens": 255,
+      "rounds": 135,
+      "verifications": 135,
+      "positions": 540,
+      "calls": {
+        "out": 6480
+      },
+      "tps": 13.653780055018633,
+      "issues": [
+        "pageouts",
+        "paging"
+      ],
+      "thermal": [
+        "fair",
+        "fair"
+      ],
+      "power": "Now drawing from 'Battery Power'",
+      "vm_delta": {
+        "swap_mb": -24.0,
+        "swapouts": 0,
+        "swapins": 2051,
+        "pageouts": 43
+      },
+      "process": {
+        "pageins": 0,
+        "disk_read_bytes": 262144,
+        "footprint_bytes": [
+          9436208712,
+          9483902536
+        ],
+        "resident_bytes": [
+          1014448128,
+          1016004608
+        ]
+      },
+      "ms_per_round": 138.34182777791284
+    },
+    {
+      "prompt_id": "prose-0",
+      "category": "prose",
+      "context": 39,
+      "mode": "upstream",
+      "controls": [
+        "invariant_experts"
+      ],
+      "ids_hash": "972f02bc412fbdd36bc0cdbb2768cd79ee006ea223cabbd89462ec9d3cdaabbc",
+      "first_difference": 36,
+      "ttft_s": 0.6467181670013815,
+      "decode_s": 17.701343833003193,
+      "decode_tokens": 255,
+      "rounds": 150,
+      "verifications": 150,
+      "positions": 356,
+      "calls": {
+        "invariant_experts": 5424
+      },
+      "tps": 14.405685941457527,
+      "issues": [
+        "pageouts",
+        "paging"
+      ],
+      "thermal": [
+        "fair",
+        "fair"
+      ],
+      "power": "Now drawing from 'Battery Power'",
+      "vm_delta": {
+        "swap_mb": -56.0,
+        "swapouts": 0,
+        "swapins": 2730,
+        "pageouts": 1
+      },
+      "process": {
+        "pageins": 11,
+        "disk_read_bytes": 6930432,
+        "footprint_bytes": [
+          9433423432,
+          9486818888
+        ],
+        "resident_bytes": [
+          1016217600,
+          1032126464
+        ]
+      },
+      "ms_per_round": 118.00895888668795
+    },
+    {
+      "prompt_id": "prose-0",
+      "category": "prose",
+      "context": 39,
+      "mode": "upstream",
+      "controls": [
+        "attention"
+      ],
+      "ids_hash": "e78c9c5bad642fcb6b1d4d92612dd7c812fb5a733c649d0efca0b4534bd47fc2",
+      "first_difference": 211,
+      "ttft_s": 0.6340880000207108,
+      "decode_s": 15.532709582999814,
+      "decode_tokens": 255,
+      "rounds": 140,
+      "verifications": 140,
+      "positions": 341,
+      "calls": {
+        "attention": 5184
+      },
+      "tps": 16.416968246099927,
+      "issues": [
+        "swap_mb",
+        "swapouts",
+        "pageouts",
+        "paging"
+      ],
+      "thermal": [
+        "fair",
+        "fair"
+      ],
+      "power": "Now drawing from 'Battery Power'",
+      "vm_delta": {
+        "swap_mb": 63.19,
+        "swapouts": 7628,
+        "swapins": 3706,
+        "pageouts": 147
+      },
+      "process": {
+        "pageins": 75,
+        "disk_read_bytes": 3653632,
+        "footprint_bytes": [
+          9429442120,
+          9487474248
+        ],
+        "resident_bytes": [
+          1029668864,
+          1027227648
+        ]
+      },
+      "ms_per_round": 110.94792559285581
+    },
+    {
+      "prompt_id": "prose-0",
+      "category": "prose",
+      "context": 39,
+      "mode": "linear4",
+      "controls": [
+        "head"
+      ],
+      "ids_hash": "ddf19317b5660a97ed4bc02f84ce6c68f51791be0520f6795e2e57d2de4e5ae9",
+      "first_difference": 119,
+      "ttft_s": 0.6788025420100894,
+      "decode_s": 23.247145957982866,
+      "decode_tokens": 255,
+      "rounds": 139,
+      "verifications": 139,
+      "positions": 556,
+      "calls": {
+        "head": 139
+      },
+      "tps": 10.969088440399938,
+      "issues": [
+        "swap_mb",
+        "swapouts",
+        "pageouts",
+        "paging"
+      ],
+      "thermal": [
+        "fair",
+        "fair"
+      ],
+      "power": "Now drawing from 'Battery Power'",
+      "vm_delta": {
+        "swap_mb": 262.87,
+        "swapouts": 27064,
+        "swapins": 9875,
+        "pageouts": 294
+      },
+      "process": {
+        "pageins": 56,
+        "disk_read_bytes": 1490944,
+        "footprint_bytes": [
+          9425362504,
+          9482477128
+        ],
+        "resident_bytes": [
+          1024491520,
+          1014104064
+        ]
+      },
+      "ms_per_round": 167.24565437397746
+    },
+    {
+      "prompt_id": "prose-0",
+      "category": "prose",
+      "context": 39,
+      "mode": "upstream",
+      "controls": [
+        "invariant_dense"
+      ],
+      "ids_hash": "8d504ed3a884c0a4b8f914adb6e51d240b868dcc394c74902a5b50f146bc8a51",
+      "first_difference": 36,
+      "ttft_s": 0.6074337500031106,
+      "decode_s": 16.088837209012127,
+      "decode_tokens": 255,
+      "rounds": 143,
+      "verifications": 143,
+      "positions": 346,
+      "calls": {
+        "invariant_dense": 10656
+      },
+      "tps": 15.849498424731546,
+      "issues": [
+        "swapouts",
+        "pageouts",
+        "paging"
+      ],
+      "thermal": [
+        "fair",
+        "fair"
+      ],
+      "power": "Now drawing from 'Battery Power'",
+      "vm_delta": {
+        "swap_mb": -24.5,
+        "swapouts": 992,
+        "swapins": 2973,
+        "pageouts": 73
+      },
+      "process": {
+        "pageins": 27,
+        "disk_read_bytes": 7471104,
+        "footprint_bytes": [
+          9415253576,
+          9488391752
+        ],
+        "resident_bytes": [
+          1014874112,
+          1025327104
+        ]
+      },
+      "ms_per_round": 112.50935111197292
+    },
+    {
+      "prompt_id": "prose-0",
+      "category": "prose",
+      "context": 39,
+      "mode": "linear4",
+      "controls": [
+        "attention"
+      ],
+      "ids_hash": "ddf19317b5660a97ed4bc02f84ce6c68f51791be0520f6795e2e57d2de4e5ae9",
+      "first_difference": 119,
+      "ttft_s": 0.6412543749902397,
+      "decode_s": 19.289178874983918,
+      "decode_tokens": 255,
+      "rounds": 139,
+      "verifications": 139,
+      "positions": 556,
+      "calls": {
+        "attention": 6672
+      },
+      "tps": 13.219847337861996,
+      "issues": [
+        "swap_mb",
+        "swapouts",
+        "pageouts",
+        "paging"
+      ],
+      "thermal": [
+        "fair",
+        "fair"
+      ],
+      "power": "Now drawing from 'Battery Power'",
+      "vm_delta": {
+        "swap_mb": 53.69,
+        "swapouts": 9068,
+        "swapins": 5796,
+        "pageouts": 270
+      },
+      "process": {
+        "pageins": 45,
+        "disk_read_bytes": 1540096,
+        "footprint_bytes": [
+          9424838216,
+          9484983880
+        ],
+        "resident_bytes": [
+          1023623168,
+          1015857152
+        ]
+      },
+      "ms_per_round": 138.77107104304977
+    },
+    {
+      "prompt_id": "prose-0",
+      "category": "prose",
+      "context": 39,
+      "mode": "upstream",
+      "controls": [
+        "qkv"
+      ],
+      "ids_hash": "96c569883c55a2e7f57fe1b5bc0de723d15a7c26d24808faa3157b8e5946cb3c",
+      "first_difference": 64,
+      "ttft_s": 0.6736711669946089,
+      "decode_s": 20.720092291012406,
+      "decode_tokens": 255,
+      "rounds": 152,
+      "verifications": 152,
+      "positions": 338,
+      "calls": {
+        "qkv": 5088
+      },
+      "tps": 12.30689498958503,
+      "issues": [
+        "swap_mb",
+        "swapouts",
+        "pageouts",
+        "paging"
+      ],
+      "thermal": [
+        "fair",
+        "fair"
+      ],
+      "power": "Now drawing from 'Battery Power'",
+      "vm_delta": {
+        "swap_mb": 107.81,
+        "swapouts": 25844,
+        "swapins": 18833,
+        "pageouts": 588
+      },
+      "process": {
+        "pageins": 96,
+        "disk_read_bytes": 3575808,
+        "footprint_bytes": [
+          9446923848,
+          9487031880
+        ],
+        "resident_bytes": [
+          1016332288,
+          1021673472
+        ]
+      },
+      "ms_per_round": 136.3163966513974
+    },
+    {
+      "prompt_id": "prose-0",
+      "category": "prose",
+      "context": 39,
+      "mode": "upstream",
+      "controls": [
+        "invariant_dense",
+        "invariant_experts",
+        "router",
+        "messages",
+        "invariant_head",
+        "attention"
+      ],
+      "ids_hash": "d2c6b77929b7a93ad666e074d41bdde86ef66a9428ad5b36af3fcf24869db86f",
+      "first_difference": null,
+      "ttft_s": 1.4801641250087414,
+      "decode_s": 21.60099633401842,
+      "decode_tokens": 255,
+      "rounds": 141,
+      "verifications": 141,
+      "positions": 349,
+      "calls": {
+        "invariant_dense": 10464,
+        "attention": 5232,
+        "router": 5232,
+        "invariant_experts": 5232,
+        "messages": 5232,
+        "invariant_head": 109
+      },
+      "tps": 11.80501103082973,
+      "issues": [
+        "swap_mb",
+        "swapouts",
+        "pageouts",
+        "paging"
+      ],
+      "thermal": [
+        "fair",
+        "fair"
+      ],
+      "power": "Now drawing from 'Battery Power'",
+      "vm_delta": {
+        "swap_mb": 62.31,
+        "swapouts": 38292,
+        "swapins": 34113,
+        "pageouts": 812
+      },
+      "process": {
+        "pageins": 205,
+        "disk_read_bytes": 10584064,
+        "footprint_bytes": [
+          9421610568,
+          9483198024
+        ],
+        "resident_bytes": [
+          1019887616,
+          1021378560
+        ]
+      },
+      "ms_per_round": 153.19855556041432
+    },
+    {
+      "prompt_id": "prose-0",
+      "category": "prose",
+      "context": 39,
+      "mode": "linear4",
+      "controls": [
+        "experts"
+      ],
+      "ids_hash": "8b1a85020cfcdb19b1e399cce9c8622fc35f5746a4563365370dc400cceccd09",
+      "first_difference": 64,
+      "ttft_s": 0.6958089169929735,
+      "decode_s": 29.421613375016022,
+      "decode_tokens": 255,
+      "rounds": 137,
+      "verifications": 137,
+      "positions": 548,
+      "calls": {
+        "experts": 6576
+      },
+      "tps": 8.66709778113455,
+      "issues": [
+        "swapouts",
+        "pageouts",
+        "paging"
+      ],
+      "thermal": [
+        "fair",
+        "fair"
+      ],
+      "power": "Now drawing from 'Battery Power'",
+      "vm_delta": {
+        "swap_mb": -92.5,
+        "swapouts": 40672,
+        "swapins": 46924,
+        "pageouts": 742
+      },
+      "process": {
+        "pageins": 210,
+        "disk_read_bytes": 6291456,
+        "footprint_bytes": [
+          9427508808,
+          9483837000
+        ],
+        "resident_bytes": [
+          1020051456,
+          1011892224
+        ]
+      },
+      "ms_per_round": 214.75630200741622
+    }
+  ]
+}
