@@ -76,6 +76,36 @@ def process_memory():
     )
 
 
+AC = "Now drawing from 'AC Power'"
+
+
+class PowerError(RuntimeError):
+    """AC was requested but the host cannot confirm external power."""
+
+
+def power_source():
+    """Some restricted sessions return a stale AC header above a discharging battery."""
+    lines = capture("/usr/bin/pmset", "-g", "batt").splitlines()
+    if not lines:
+        return "Unknown power source"
+    header = lines[0].strip()
+    if header == AC and any("discharging" in line.lower() for line in lines[1:]):
+        return "Unconfirmed AC (battery discharging)"
+    return header
+
+
+def check_ac(required, *samples):
+    """Check outside timed regions and keep the raw power readings in trial records."""
+    if not required:
+        return
+    sources = [r["power"] for r in samples] if samples else [power_source()]
+    for source in sources:
+        if source != AC:
+            raise PowerError(
+                f"AC power required. {source}. Stopped before the next request."
+            )
+
+
 def sample():
     stats = capture("/usr/bin/vm_stat")
     counts = {k: int(v) for k, v in re.findall(r"^([^:\n]+):\s+(\d+)\.", stats, re.M)}
@@ -90,7 +120,7 @@ def sample():
         swapins=counts["Swapins"],
         pageouts=counts["Pageouts"],
         compressed_pages=counts["Pages occupied by compressor"],
-        power=capture("/usr/bin/pmset", "-g", "batt").splitlines()[0],
+        power=power_source(),
         process=process_memory(),
     )
 
@@ -146,7 +176,15 @@ def identity():
     )
 
 
-def recover(seconds=600):
-    time.sleep(seconds)
+def recover(seconds=600, *, require_ac=False):
+    if require_ac:
+        check_ac(True)
+        deadline = time.monotonic() + seconds
+        while (left := deadline - time.monotonic()) > 0:
+            time.sleep(min(15, left))
+            check_ac(True)
+    else:
+        time.sleep(seconds)
     while thermal() != "nominal":
         time.sleep(15)
+        check_ac(require_ac)

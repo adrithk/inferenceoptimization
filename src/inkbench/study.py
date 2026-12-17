@@ -40,6 +40,8 @@ def collect(
     contexts=(),
     long_modes=("linear4", "serial"),
     idle_seconds=0,
+    *,
+    require_ac=False,
 ):
     if (
         (tokens < 2 or min(chunk, reps) < 1 or any(ctx < 1 for ctx in contexts))
@@ -59,6 +61,7 @@ def collect(
         raise ValueError("use distinct long replay modes")
     path = Path(path)
     path.parent.mkdir(parents=True, exist_ok=True)
+    host.check_ac(require_ac)
     with path.open("x") as f:
 
         def idle(stage):
@@ -75,14 +78,17 @@ def collect(
 
         unloaded = idle("unloaded") if idle_seconds else None
         before = host.sample()
+        host.check_ac(require_ac, before)
         t = time.perf_counter()
         eng = Engine(drafter, chunk, stock_head=stock)
+        eng.require_ac = require_ac
         load = time.perf_counter() - t
         after = host.sample()
         write(
             f,
             dict(
                 stage="load",
+                require_ac=require_ac,
                 seconds=load,
                 before=before,
                 after=after,
@@ -108,6 +114,7 @@ def collect(
         )
         if unloaded:
             write(f, unloaded)
+        host.check_ac(require_ac, after)
         print("loaded", drafter, round(load, 2), host.issues(before, after), flush=True)
         refs = {}
         heavy = 0
@@ -134,6 +141,7 @@ def collect(
                 stage in ("screen", "repeat", "aa") and key in refs and diff is None
             )
             write(f, r)
+            host.check_ac(require_ac, r["after"])
             print(
                 stage,
                 rep,

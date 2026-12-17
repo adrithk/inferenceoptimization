@@ -61,6 +61,8 @@ def cool():
 
 def load(f, kind, drafter, chunk, **settings):
     before = host.sample()
+    require_ac = settings.get("require_ac", False)
+    host.check_ac(require_ac, before)
     t = time.perf_counter()
     eng = Engine(drafter, chunk)
     seconds = time.perf_counter() - t
@@ -86,6 +88,8 @@ def load(f, kind, drafter, chunk, **settings):
         ),
     )
     print("loaded", drafter, round(seconds, 2), host.issues(before, after), flush=True)
+    eng.require_ac = require_ac
+    host.check_ac(require_ac, after)
     return eng
 
 
@@ -155,11 +159,14 @@ def soak(
     cooldown=600,
     chunk=32,
     profile=None,
+    *,
+    require_ac=False,
 ):
     """Repeat the terminal question after a cooldown. Stop only on a mismatch,
     critical thermals or sustained heavy swapping; flagged rows stay in the file."""
     if tokens < 2 or seconds < 1 or cooldown < 0 or ctx < 0:
         raise ValueError("invalid soak dimensions")
+    host.check_ac(require_ac)
     text = REPLAY[2]
     with Path(path).open("x") as f:
         eng = load(
@@ -173,16 +180,22 @@ def soak(
             duration_s=seconds,
             cooldown_s=cooldown,
             profile_hash=digest(profile) if profile else None,
+            require_ac=require_ac,
         )
         ref = eng.run(text, "serial", ctx, tokens)
         ref.update(stage="reference")
         write(f, ref)
+        host.check_ac(require_ac, ref["after"])
         if mode != "serial":
             warm = eng.run(text, mode, ctx, tokens, profile)
             warm.update(stage="warmup")
             write(f, warm)
+            host.check_ac(require_ac, warm["after"])
+            if warm["ids"] != ref["ids"]:
+                raise RuntimeError("warmup diverged from serial, skipping cooldown")
         a = host.sample()
-        host.recover(cooldown)
+        host.check_ac(require_ac, a)
+        host.recover(cooldown, require_ac=require_ac)
         b = host.sample()
         write(
             f,
@@ -194,6 +207,7 @@ def soak(
                 issues=host.issues(a, b),
             ),
         )
+        host.check_ac(require_ac, b)
         start = time.perf_counter()
         heavy = 0
         index = 0
@@ -210,6 +224,7 @@ def soak(
                 valid=r["valid"] and exact,
             )
             write(f, r)
+            host.check_ac(require_ac, r["after"])
             print(
                 index,
                 round(r["start_s"]),
@@ -354,9 +369,14 @@ def soak_report(path):
     from .results import condition
 
     header["load"] = dict(seconds=meta["seconds"], **condition(meta))
+    header["require_ac"] = meta.get("require_ac", False)
+    if header["require_ac"]:
+        host.check_ac(True, meta["before"], meta["after"])
     ref = None
     runs = []
     for r in rows:
+        if header["require_ac"]:
+            host.check_ac(True, r["before"], r["after"])
         if r["stage"] == "cooldown":
             header["cooldown"] = idle_record(r)
         elif r["stage"] == "reference":
@@ -412,6 +432,7 @@ def soak_report(path):
             clean=len(clean),
             pressure=dict(Counter(r["pressure"] for r in runs if r["pressure"])),
             elapsed_s=span,
+            completed_window=span >= meta["duration_s"],
             inference_duty=busy / span,
             decode_tps_all=rate(runs),
             decode_tps_clean=rate(clean),

@@ -168,6 +168,9 @@ class LimitTests(unittest.TestCase):
             (summary["runs"], summary["exact"], summary["clean"]), (4, 4, 3)
         )
         self.assertEqual(summary["first_non_nominal_s"], 300)
+        self.assertFalse(summary["completed_window"])
+        meta["duration_s"] = 450
+        self.assertTrue(soak_report(write(rows))["summary"]["completed_window"])
         self.assertEqual([w["runs"] for w in result["windows"]], [2, 2])
         self.assertAlmostEqual(
             result["windows"][0]["decode_tps_all"], 2 / (1 / 20 + 1 / 19)

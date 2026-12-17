@@ -43,10 +43,10 @@ PYTHONPATH=src .venv/bin/python -m inkbench.limits ladder runs/ladder.jsonl
 
 ## Sustained throughput
 
-`./inkling soak` records every request instead of stopping at the first flagged timing. It loads one model, builds a serial reference, idles for ten minutes, waits for nominal thermals and then repeats the 256-token terminal question for 20 minutes. It stops only on a token mismatch, critical thermals or two consecutive requests with more than 16,384 swapouts. The export groups requests into five-minute windows.
+`./inkling soak` records every request, including flagged timings. It loads one model, builds a serial reference, idles for ten minutes, waits for nominal thermals and then repeats the 256-token terminal question for a requested 20 minutes. A token mismatch, critical thermals or two consecutive requests with more than 16,384 swapouts stop the run. Use `--require-ac` to stop if AC power cannot be confirmed. The export groups requests into five-minute windows and reports `completed_window` separately from exactness and timing eligibility.
 
 ```sh
-./inkling soak --drafter none --mode serial --context 0 --out runs/soak-serial.jsonl
+./inkling soak --require-ac --drafter none --mode serial --context 0 --out runs/soak-serial.jsonl
 PYTHONPATH=src .venv/bin/python -m inkbench.limits soak runs/soak-serial.jsonl
 ```
 

@@ -91,6 +91,8 @@ def routing(log, *, exact=False):
 
 
 class Engine:
+    require_ac = False
+
     def __init__(self, drafter="default", prefill_chunk=256, stock_head=False):
         check_assets()
         if (
@@ -276,6 +278,7 @@ class Engine:
         mx.synchronize()
         mx.reset_peak_memory()
         before = host.sample()
+        host.check_ac(self.require_ac, before)
         if before["thermal"] == "critical":
             raise RuntimeError("critical thermal state")
         out = []

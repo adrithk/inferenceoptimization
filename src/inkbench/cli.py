@@ -3,7 +3,7 @@ import json
 import sys
 from pathlib import Path
 
-from . import LOCAL, ROOT, analysis, bench, policy
+from . import LOCAL, ROOT, analysis, bench, host, policy
 from .engine import Engine, write
 from .prompts import suite
 
@@ -13,6 +13,13 @@ def dump(x):
 
 
 def main():
+    try:
+        return _main()
+    except host.PowerError as error:
+        raise SystemExit(str(error)) from None
+
+
+def _main():
     parser = argparse.ArgumentParser(
         description="Inkling on the M5 Air. Use generate for text and benchmark for timings."
     )
@@ -87,6 +94,11 @@ def main():
     )
     parser.add_argument("--routes", action="store_true")
     parser.add_argument("--cold", action="store_true")
+    parser.add_argument(
+        "--require-ac",
+        action="store_true",
+        help="Run a soak, study, overhead capture or benchmark only while on AC.",
+    )
     parser.add_argument("--seconds", type=int, default=1200)
     parser.add_argument("--base", default="serial")
     parser.add_argument("--candidate", default="upstream")
@@ -94,6 +106,12 @@ def main():
     parser.add_argument("--port", type=int, default=8787)
     a = parser.parse_args()
     cmd = a.command
+    if a.require_ac and (
+        cmd not in ("soak", "overhead", "benchmark", "study") or a.input
+    ):
+        parser.error(
+            "--require-ac applies to soak, overhead, benchmark and study captures"
+        )
     if a.idle_seconds < 0 or (a.idle_seconds and cmd not in ("study", "limits")):
         parser.error(
             "--idle-seconds requires study or limits and a nonnegative integer"
@@ -227,6 +245,7 @@ def main():
             a.reps or 1,
             a.chunk,
             overhead.FOCUS if a.grouped else overhead.CONDITIONS,
+            require_ac=a.require_ac,
         )
     if cmd in ("divergence", "projections", "parity"):
         if cmd == "divergence":
@@ -269,6 +288,7 @@ def main():
             a.cooldown,
             a.chunk,
             json.loads(a.profile.read_text()) if a.profile else None,
+            require_ac=a.require_ac,
         )
     if cmd in ("study", "timeline", "traffic"):
         from . import study
@@ -300,6 +320,7 @@ def main():
                 a.contexts or (),
                 a.long_modes or (["serial"] if serial_only else ["linear4", "serial"]),
                 a.idle_seconds,
+                require_ac=a.require_ac,
             )
         if cmd == "traffic":
             from .profile import traffic
@@ -428,7 +449,9 @@ def main():
     profile = json.loads(a.profile.read_text()) if a.profile else None
     if cmd in ("generate", "chat") and sys.stderr.isatty():
         print("Loading Inkling…", file=sys.stderr)
+    host.check_ac(a.require_ac)
     engine = Engine(a.drafter, a.chunk, stock_head=a.stock_head)
+    engine.require_ac = a.require_ac
     if cmd == "chat":
         from .chat import chat
 

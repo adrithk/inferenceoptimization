@@ -63,6 +63,8 @@ def bench(engine, args, profile):
         from . import exact
 
         revision.append(exact.revision())
+    if engine.require_ac:
+        revision.append("require-ac")
     key = digest(
         [
             tasks,
@@ -92,7 +94,7 @@ def bench(engine, args, profile):
     startup(engine, args)
     rng = random.Random(1954)
     if args.cold:
-        host.recover()
+        host.recover(require_ac=engine.require_ac)
     warmed = set()
     refs = {}
     with path.open("a") as f:
@@ -111,7 +113,7 @@ def bench(engine, args, profile):
                     if (rep, ctx, pid, label) in done:
                         continue
                     if host.thermal() in ("serious", "critical"):
-                        host.recover()
+                        host.recover(require_ac=engine.require_ac)
                     if (ctx, pid) not in refs:
                         ref = engine.run(text, ctx=ctx, n=args.tokens)
                         if not ref["valid"]:

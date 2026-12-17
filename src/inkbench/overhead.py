@@ -40,7 +40,14 @@ CONDITIONS = (
 )
 
 # The grouped-expert follow-up: native, both one-dispatch expert kernels, both full sets.
-FOCUS = ((), ("invariant_experts",), ("grouped_experts",), ALL_INVARIANT, GROUPED, ROTATED)
+FOCUS = (
+    (),
+    ("invariant_experts",),
+    ("grouped_experts",),
+    ALL_INVARIANT,
+    GROUPED,
+    ROTATED,
+)
 
 
 def name(families):
@@ -65,9 +72,10 @@ def name(families):
 def timed(engine, model, prompt, mode, tokens, families):
     mx = engine.mx
     if host.thermal() in ("serious", "critical"):
-        host.recover(60)
+        host.recover(60, require_ac=engine.require_ac)
     mx.synchronize()
     before = host.sample()
+    host.check_ac(engine.require_ac, before)
     stream = engine.stream(prompt, tokens, mode)
     try:
         t0 = time.perf_counter()
@@ -110,6 +118,8 @@ def collect(
     reps=1,
     chunk=32,
     conditions=CONDITIONS,
+    *,
+    require_ac=False,
 ):
     path = Path(target)
     if path.exists():
@@ -117,7 +127,9 @@ def collect(
     if tokens < 2 or reps < 1 or not modes or set(modes) - {"linear4", "upstream"}:
         raise ValueError("invalid overhead dimensions")
     path.parent.mkdir(parents=True, exist_ok=True)
+    host.check_ac(require_ac)
     engine = Engine("default", chunk)
+    engine.require_ac = require_ac
     from runtime_mlx.inkling.generate import _unwrap_model
 
     model = _unwrap_model(engine.rt.model)
@@ -127,6 +139,7 @@ def collect(
             out,
             dict(
                 stage="load",
+                require_ac=require_ac,
                 diagnostic=True,
                 machine=engine.machine,
                 device_key=engine.token,
@@ -141,7 +154,8 @@ def collect(
         warm = prompt_ids(engine.rt, suite("dev")[0][2], 0)
         for mode in modes:
             for families in conditions:
-                timed(engine, model, warm, mode, 16, families)
+                row = timed(engine, model, warm, mode, 16, families)
+                host.check_ac(require_ac, row["after"])
         for pid, category, text in suite("dev")[:3]:
             prompt = prompt_ids(engine.rt, text, 0)
             jobs = [("serial", ())] * 2 + [
@@ -151,6 +165,9 @@ def collect(
             ref = None
             for i, (mode, families) in enumerate(jobs):
                 r = timed(engine, model, prompt, mode, tokens, families)
+                if require_ac and r["after"]["power"] != host.AC:
+                    write(out, dict(stage="interrupted", mode=mode, **condition(r)))
+                    host.check_ac(True, r["after"])
                 if mode == "serial" and ref is None:
                     ref = r["output"]
                 elif ref is None:
@@ -190,6 +207,11 @@ def report(path):
     meta, *rows = read(path)
     if meta.get("stage") != "load" or not meta.get("diagnostic"):
         raise ValueError("expected overhead file")
+    if meta.get("require_ac"):
+        if not rows or any(r.get("stage") == "interrupted" for r in rows):
+            raise ValueError("AC capture was interrupted")
+        for r in rows:
+            host.check_ac(True, r["before"], r["after"])
     trials = []
     refs = {}
     for r in rows:
