@@ -10,6 +10,7 @@ dispatch per kernel rather than one per token. Nothing here changes normal decod
 The probe checks bits against one-row calls on real packed layers before timing.
 """
 
+import math
 import random
 import statistics
 import time
@@ -109,6 +110,104 @@ def direct_side(side, x, eids, x_div, x_raw=None):
     )[0]
 
 
+def _pp7_exact(n, lpr, rps, c_val):
+    """NVFP4 work unit for `c_val` slots with the single-token FP32 dot products.
+
+    Upstream's grouped NVFP4 helper multiplies in half4 before converting. The
+    one-token helper widens to float4 and uses `dot`. This keeps one accumulator per
+    slot with the one-token expression, lane mapping and shuffle order."""
+    inner = (rps // 2) if (c_val >= 3 and rps >= 4) else rps
+    passes = rps // inner
+    iters, wpr, spr = n // (lpr * 16), n // 8, n // 16
+    out = [
+        f"inline void umoe_pp7_c{c_val}("
+        "const device half* x_raw, const device uint* ecodes, const device uchar* env_scales, float eouter, "
+        "const threadgroup half2* tg_e2m1p, const threadgroup half* tg_e4m3, "
+        "device float* y, uint r0, uint m_rows, uint y_stride, uint x_div, uint packed, uint hl) {"
+    ]
+    a = out.append
+    for b in range(c_val):
+        a(f"    const uint s{b} = (packed >> {b * 8}u) & 0xFFu;")
+        a(f"    const device half* xp{b} = x_raw + (ulong)((x_div == 1u) ? s{b} : (s{b} / x_div)) * {n}u;")
+    a(f"    for (uint pp = 0; pp < {passes}u; pp++) {{ const uint rb0 = r0 + pp * {inner}u;")
+    for b in range(c_val):
+        a(f"        float acc{b}[{inner}]; for (uint r = 0; r < {inner}u; r++) acc{b}[r] = 0.0f;")
+    a(f"        for (uint it = 0; it < {iters}u; it++) {{")
+    a(f"            const uint c = hl + {lpr}u * it, col0 = c * 16u;")
+    for b in range(c_val):
+        a(f"            float4 x{b}[4];")
+        for q in range(4):
+            a(f"            x{b}[{q}] = float4(*(const device half4*)(xp{b} + col0 + {q * 4}u));")
+    a(f"            #pragma unroll\n            for (uint r = 0; r < {inner}u; r++) {{")
+    a("                const uint row = min(rb0 + r, m_rows - 1u);")
+    a(f"                const uint2 ab = *(const device uint2*)(ecodes + (ulong)row * {wpr}u + 2u * c);")
+    a(f"                const float bsc = (float)tg_e4m3[env_scales[(ulong)row * {spr}u + c]];")
+    a("                const float4 wv0 = float4(float2(tg_e2m1p[ab.x & 255u]), float2(tg_e2m1p[(ab.x >> 8u) & 255u]));")
+    a("                const float4 wv1 = float4(float2(tg_e2m1p[(ab.x >> 16u) & 255u]), float2(tg_e2m1p[ab.x >> 24u]));")
+    a("                const float4 wv2 = float4(float2(tg_e2m1p[ab.y & 255u]), float2(tg_e2m1p[(ab.y >> 8u) & 255u]));")
+    a("                const float4 wv3 = float4(float2(tg_e2m1p[(ab.y >> 16u) & 255u]), float2(tg_e2m1p[ab.y >> 24u]));")
+    for b in range(c_val):
+        a(
+            f"                acc{b}[r] += (dot(wv0, x{b}[0]) + dot(wv1, x{b}[1]) + dot(wv2, x{b}[2]) + dot(wv3, x{b}[3])) * bsc;"
+        )
+    a("            }")
+    a("        }")
+    a(f"        #pragma unroll\n        for (uint r = 0; r < {inner}u; r++) {{")
+    for b in range(c_val):
+        a(f"            float sv{b} = acc{b}[r];")
+        st = lpr // 2
+        while st >= 1:
+            a(f"            sv{b} += simd_shuffle_xor(sv{b}, {st}u);")
+            st //= 2
+        a(f"            if (hl == 0u && rb0 + r < m_rows) y[(ulong)s{b} * y_stride + rb0 + r] = sv{b} * eouter;")
+    a("        }")
+    a("    }")
+    a("}")
+    return "\n".join(out)
+
+
+_GROUPED = {}
+
+
+def grouped_kernel(n, fids, rps, sg, lpr):
+    """Upstream's grouped periodic MoE kernel with the NVFP4 helper made row-exact.
+
+    The other formats already share their decode helper with the one-token kernel.
+    The upstream source is captured, the NVFP4 helpers are replaced, and the kernel
+    is renamed so it never collides with the cached original."""
+    key = (n, fids, rps, sg, lpr)
+    if key in _GROUPED:
+        return _GROUPED[key]
+    import mlx.core as mx
+    from runtime_mlx.inkling import fast_kernels as fk
+
+    seen = {}
+    real = mx.fast.metal_kernel
+    mx.fast.metal_kernel = lambda **kw: seen.update(kw) or kw
+    try:
+        fk._make_unified_moe_kernel.__wrapped__(
+            n, fids, "grouped", rps=rps, sg=sg, lpr=lpr, n_rg=1, stage_rtr=False, per_expert=True
+        )
+    finally:
+        mx.fast.metal_kernel = real
+    header = seen["header"]
+    if 7 in fids:
+        for c_val in (1, 2, 3, 4):
+            start = header.index(f"inline void umoe_pp7_c{c_val}(")
+            end = header.find("inline void ", start + 1)
+            end = len(header) if end < 0 else end
+            body = _pp7_exact(n, math.gcd(n // 16, lpr), rps, c_val)
+            header = header[:start] + body + ("\n" if end < len(header) else "") + header[end:]
+    _GROUPED[key] = real(
+        name=seen["name"] + "_rowexact",
+        input_names=seen["input_names"],
+        output_names=seen["output_names"],
+        header=header,
+        source=seen["source"],
+    )
+    return _GROUPED[key]
+
+
 def grouped_side(side, x, eids, x_div, x_raw=None):
     """The grouped periodic kernel with the single-token lanes and rows per thread.
 
@@ -130,17 +229,7 @@ def grouped_side(side, x, eids, x_div, x_raw=None):
         output_dtypes=[mx.uint32],
     )[0]
     ntg = fk._moe_row_blocks(side.m_rows, side.n_cols, sg, rps, lpr)
-    kernel = fk._make_unified_moe_kernel(
-        side.n_cols,
-        side.fids,
-        "grouped",
-        rps=rps,
-        sg=sg,
-        lpr=lpr,
-        n_rg=1,
-        stage_rtr=False,
-        per_expert=True,
-    )
+    kernel = grouped_kernel(side.n_cols, tuple(side.fids), rps, sg, lpr)
     tail = (
         [(x if x_raw is None else x_raw).reshape(-1), *side._nv_args]
         if side.has_nvfp4

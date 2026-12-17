@@ -315,13 +315,18 @@ def row_control(mx, model, families, *, router_pairs=None, message_pairs=None):
             )
         if dynamic or eids.size % 8 or eids.size > 256:
             raise ValueError("expected a fixed top-eight block with at most 32 rows")
-        from .invariant import project
+        from .invariant import grouped_side, project
 
+        if "grouped_experts" in families:
+            counts["grouped_experts"] += 1
+            return project(layer, raw, rotated, eids, side_fn=grouped_side)
         counts["invariant_experts"] += 1
         return project(layer, raw, rotated, eids)
 
     for pair in (
         ("experts", "invariant_experts"),
+        ("experts", "grouped_experts"),
+        ("invariant_experts", "grouped_experts"),
         ("head", "invariant_head"),
         ("router", "invariant_router"),
         ("qkv", "invariant_dense"),
@@ -346,7 +351,7 @@ def row_control(mx, model, families, *, router_pairs=None, message_pairs=None):
             )
         if "experts" in families:
             stack.enter_context(patch.object(m.PackedMoE, "_project_fast", experts))
-        if "invariant_experts" in families:
+        if {"invariant_experts", "grouped_experts"} & set(families):
             stack.enter_context(
                 patch.object(m.PackedMoE, "_project_fast", invariant_experts)
             )

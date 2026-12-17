@@ -1,0 +1,638 @@
+{
+  "machine": {
+    "model": "Mac17,3",
+    "chip": "Apple M5",
+    "gpu_cores": 8,
+    "memory": "16 GB",
+    "os": "26.6.2",
+    "build": "25G83",
+    "python": "3.12.14",
+    "mlx": "0.32.5",
+    "mlx_lm": "0.32.2",
+    "runtime": "baf698cb094bc18e941d5726ae1f46e3ac9b898c",
+    "revisions": {
+      "weights": "05d55f3ca70d7a9556c9adfb2bf9492551d8f6fd",
+      "drafter": "066145afce01614b6b4b57b6eabc355a9e90b905"
+    }
+  },
+  "reps": 11,
+  "batch": 8,
+  "description": "Gate/up, SwiGLU and down for one block on a real packed layer. Synthetic FP16 activations and routes. Bits compared with one-row calls before timing.",
+  "all_invariant": true,
+  "all_grouped": true,
+  "native_differs": 40,
+  "thermal": [
+    "nominal",
+    "nominal"
+  ],
+  "issues": [
+    "pageouts",
+    "paging"
+  ],
+  "layers": [
+    {
+      "layer": 0,
+      "single_token": [
+        "periodic",
+        "periodic"
+      ],
+      "gu_rotation": true,
+      "dn_nvfp4": false,
+      "cases": [
+        {
+          "width": 2,
+          "shared": 0,
+          "unique": 16,
+          "invariant_equals_per_row": true,
+          "native_equals_per_row": false,
+          "grouped_equals_per_row": true,
+          "median_ms": {
+            "native": 1.016609375,
+            "per_row": 1.017484375,
+            "invariant": 1.012,
+            "grouped": 1.02781775
+          }
+        },
+        {
+          "width": 2,
+          "shared": 4,
+          "unique": 12,
+          "invariant_equals_per_row": true,
+          "native_equals_per_row": false,
+          "grouped_equals_per_row": true,
+          "median_ms": {
+            "native": 0.784182375,
+            "per_row": 1.01805725,
+            "invariant": 1.014651,
+            "grouped": 0.797864625
+          }
+        },
+        {
+          "width": 3,
+          "shared": 0,
+          "unique": 22,
+          "invariant_equals_per_row": true,
+          "native_equals_per_row": false,
+          "grouped_equals_per_row": true,
+          "median_ms": {
+            "native": 1.409307375,
+            "per_row": 1.528083375,
+            "invariant": 1.519015625,
+            "grouped": 1.404697875
+          }
+        },
+        {
+          "width": 3,
+          "shared": 4,
+          "unique": 16,
+          "invariant_equals_per_row": true,
+          "native_equals_per_row": false,
+          "grouped_equals_per_row": true,
+          "median_ms": {
+            "native": 1.03879175,
+            "per_row": 1.5545105,
+            "invariant": 1.502885375,
+            "grouped": 1.064510375
+          }
+        },
+        {
+          "width": 4,
+          "shared": 0,
+          "unique": 30,
+          "invariant_equals_per_row": true,
+          "native_equals_per_row": false,
+          "grouped_equals_per_row": true,
+          "median_ms": {
+            "native": 1.906328125,
+            "per_row": 2.021375,
+            "invariant": 2.019349,
+            "grouped": 1.908541625
+          }
+        },
+        {
+          "width": 4,
+          "shared": 4,
+          "unique": 20,
+          "invariant_equals_per_row": true,
+          "native_equals_per_row": false,
+          "grouped_equals_per_row": true,
+          "median_ms": {
+            "native": 1.32111975,
+            "per_row": 2.0160625,
+            "invariant": 2.00134375,
+            "grouped": 1.31579175
+          }
+        },
+        {
+          "width": 6,
+          "shared": 0,
+          "unique": 40,
+          "invariant_equals_per_row": true,
+          "native_equals_per_row": false,
+          "grouped_equals_per_row": true,
+          "median_ms": {
+            "native": 2.53028125,
+            "per_row": 2.963421875,
+            "invariant": 2.954848875,
+            "grouped": 2.50484375
+          }
+        },
+        {
+          "width": 6,
+          "shared": 4,
+          "unique": 24,
+          "invariant_equals_per_row": true,
+          "native_equals_per_row": false,
+          "grouped_equals_per_row": true,
+          "median_ms": {
+            "native": 1.703026,
+            "per_row": 2.996072875,
+            "invariant": 2.97709375,
+            "grouped": 1.7132135
+          }
+        },
+        {
+          "width": 8,
+          "shared": 0,
+          "unique": 51,
+          "invariant_equals_per_row": true,
+          "native_equals_per_row": false,
+          "grouped_equals_per_row": true,
+          "median_ms": {
+            "native": 3.2211615,
+            "per_row": 4.026515625,
+            "invariant": 3.99299475,
+            "grouped": 3.218276
+          }
+        },
+        {
+          "width": 8,
+          "shared": 4,
+          "unique": 34,
+          "invariant_equals_per_row": true,
+          "native_equals_per_row": false,
+          "grouped_equals_per_row": true,
+          "median_ms": {
+            "native": 2.229104125,
+            "per_row": 3.97386975,
+            "invariant": 3.956223875,
+            "grouped": 2.27655725
+          }
+        }
+      ]
+    },
+    {
+      "layer": 6,
+      "single_token": [
+        "periodic",
+        "periodic"
+      ],
+      "gu_rotation": true,
+      "dn_nvfp4": true,
+      "cases": [
+        {
+          "width": 2,
+          "shared": 0,
+          "unique": 14,
+          "invariant_equals_per_row": true,
+          "native_equals_per_row": false,
+          "grouped_equals_per_row": true,
+          "median_ms": {
+            "native": 0.89806775,
+            "per_row": 1.03028125,
+            "invariant": 0.997296875,
+            "grouped": 0.912854125
+          }
+        },
+        {
+          "width": 2,
+          "shared": 4,
+          "unique": 12,
+          "invariant_equals_per_row": true,
+          "native_equals_per_row": false,
+          "grouped_equals_per_row": true,
+          "median_ms": {
+            "native": 0.777,
+            "per_row": 1.043088625,
+            "invariant": 1.01086975,
+            "grouped": 0.800296875
+          }
+        },
+        {
+          "width": 3,
+          "shared": 0,
+          "unique": 23,
+          "invariant_equals_per_row": true,
+          "native_equals_per_row": false,
+          "grouped_equals_per_row": true,
+          "median_ms": {
+            "native": 1.39840625,
+            "per_row": 1.497703125,
+            "invariant": 1.430734375,
+            "grouped": 1.41155725
+          }
+        },
+        {
+          "width": 3,
+          "shared": 4,
+          "unique": 14,
+          "invariant_equals_per_row": true,
+          "native_equals_per_row": false,
+          "grouped_equals_per_row": true,
+          "median_ms": {
+            "native": 0.92950525,
+            "per_row": 1.5839375,
+            "invariant": 1.517635375,
+            "grouped": 0.95415625
+          }
+        },
+        {
+          "width": 4,
+          "shared": 0,
+          "unique": 26,
+          "invariant_equals_per_row": true,
+          "native_equals_per_row": false,
+          "grouped_equals_per_row": true,
+          "median_ms": {
+            "native": 1.6132865,
+            "per_row": 2.03644275,
+            "invariant": 1.96116675,
+            "grouped": 1.632052
+          }
+        },
+        {
+          "width": 4,
+          "shared": 4,
+          "unique": 19,
+          "invariant_equals_per_row": true,
+          "native_equals_per_row": false,
+          "grouped_equals_per_row": true,
+          "median_ms": {
+            "native": 1.211901,
+            "per_row": 2.008526125,
+            "invariant": 1.93458325,
+            "grouped": 1.242927
+          }
+        },
+        {
+          "width": 6,
+          "shared": 0,
+          "unique": 42,
+          "invariant_equals_per_row": true,
+          "native_equals_per_row": false,
+          "grouped_equals_per_row": true,
+          "median_ms": {
+            "native": 2.53652075,
+            "per_row": 2.95971875,
+            "invariant": 2.8659375,
+            "grouped": 2.567708375
+          }
+        },
+        {
+          "width": 6,
+          "shared": 4,
+          "unique": 27,
+          "invariant_equals_per_row": true,
+          "native_equals_per_row": false,
+          "grouped_equals_per_row": true,
+          "median_ms": {
+            "native": 1.711640625,
+            "per_row": 2.98696875,
+            "invariant": 2.90863025,
+            "grouped": 1.74927075
+          }
+        },
+        {
+          "width": 8,
+          "shared": 0,
+          "unique": 51,
+          "invariant_equals_per_row": true,
+          "native_equals_per_row": false,
+          "grouped_equals_per_row": true,
+          "median_ms": {
+            "native": 3.114890625,
+            "per_row": 3.94852075,
+            "invariant": 3.85690625,
+            "grouped": 3.1351875
+          }
+        },
+        {
+          "width": 8,
+          "shared": 4,
+          "unique": 32,
+          "invariant_equals_per_row": true,
+          "native_equals_per_row": false,
+          "grouped_equals_per_row": true,
+          "median_ms": {
+            "native": 2.304625,
+            "per_row": 4.11428125,
+            "invariant": 3.911661375,
+            "grouped": 2.343099
+          }
+        }
+      ]
+    },
+    {
+      "layer": 11,
+      "single_token": [
+        "periodic",
+        "periodic"
+      ],
+      "gu_rotation": true,
+      "dn_nvfp4": true,
+      "cases": [
+        {
+          "width": 2,
+          "shared": 0,
+          "unique": 16,
+          "invariant_equals_per_row": true,
+          "native_equals_per_row": false,
+          "grouped_equals_per_row": true,
+          "median_ms": {
+            "native": 0.847114625,
+            "per_row": 0.878296875,
+            "invariant": 0.833947875,
+            "grouped": 0.847260375
+          }
+        },
+        {
+          "width": 2,
+          "shared": 4,
+          "unique": 12,
+          "invariant_equals_per_row": true,
+          "native_equals_per_row": false,
+          "grouped_equals_per_row": true,
+          "median_ms": {
+            "native": 0.62747925,
+            "per_row": 0.831948,
+            "invariant": 0.755640625,
+            "grouped": 0.64488025
+          }
+        },
+        {
+          "width": 3,
+          "shared": 0,
+          "unique": 21,
+          "invariant_equals_per_row": true,
+          "native_equals_per_row": false,
+          "grouped_equals_per_row": true,
+          "median_ms": {
+            "native": 1.090364625,
+            "per_row": 1.302140625,
+            "invariant": 1.181697875,
+            "grouped": 1.092901
+          }
+        },
+        {
+          "width": 3,
+          "shared": 4,
+          "unique": 16,
+          "invariant_equals_per_row": true,
+          "native_equals_per_row": false,
+          "grouped_equals_per_row": true,
+          "median_ms": {
+            "native": 0.888255125,
+            "per_row": 1.331416625,
+            "invariant": 1.22710425,
+            "grouped": 0.914619875
+          }
+        },
+        {
+          "width": 4,
+          "shared": 0,
+          "unique": 28,
+          "invariant_equals_per_row": true,
+          "native_equals_per_row": false,
+          "grouped_equals_per_row": true,
+          "median_ms": {
+            "native": 1.406302125,
+            "per_row": 1.75765625,
+            "invariant": 1.588953125,
+            "grouped": 1.438625
+          }
+        },
+        {
+          "width": 4,
+          "shared": 4,
+          "unique": 20,
+          "invariant_equals_per_row": true,
+          "native_equals_per_row": false,
+          "grouped_equals_per_row": true,
+          "median_ms": {
+            "native": 1.058364625,
+            "per_row": 1.70371875,
+            "invariant": 1.546765625,
+            "grouped": 1.084317625
+          }
+        },
+        {
+          "width": 6,
+          "shared": 0,
+          "unique": 37,
+          "invariant_equals_per_row": true,
+          "native_equals_per_row": false,
+          "grouped_equals_per_row": true,
+          "median_ms": {
+            "native": 1.93153125,
+            "per_row": 2.573671875,
+            "invariant": 2.39769275,
+            "grouped": 1.962479125
+          }
+        },
+        {
+          "width": 6,
+          "shared": 4,
+          "unique": 25,
+          "invariant_equals_per_row": true,
+          "native_equals_per_row": false,
+          "grouped_equals_per_row": true,
+          "median_ms": {
+            "native": 1.44578125,
+            "per_row": 2.643822875,
+            "invariant": 2.479953125,
+            "grouped": 1.49028125
+          }
+        },
+        {
+          "width": 8,
+          "shared": 0,
+          "unique": 56,
+          "invariant_equals_per_row": true,
+          "native_equals_per_row": false,
+          "grouped_equals_per_row": true,
+          "median_ms": {
+            "native": 2.853291625,
+            "per_row": 3.27950525,
+            "invariant": 3.088578125,
+            "grouped": 2.890640625
+          }
+        },
+        {
+          "width": 8,
+          "shared": 4,
+          "unique": 31,
+          "invariant_equals_per_row": true,
+          "native_equals_per_row": false,
+          "grouped_equals_per_row": true,
+          "median_ms": {
+            "native": 1.755849,
+            "per_row": 3.3598125,
+            "invariant": 3.1805885,
+            "grouped": 1.80780725
+          }
+        }
+      ]
+    },
+    {
+      "layer": 23,
+      "single_token": [
+        "periodic",
+        "periodic"
+      ],
+      "gu_rotation": true,
+      "dn_nvfp4": false,
+      "cases": [
+        {
+          "width": 2,
+          "shared": 0,
+          "unique": 15,
+          "invariant_equals_per_row": true,
+          "native_equals_per_row": false,
+          "grouped_equals_per_row": true,
+          "median_ms": {
+            "native": 0.980671875,
+            "per_row": 1.038651,
+            "invariant": 1.033859375,
+            "grouped": 0.986177125
+          }
+        },
+        {
+          "width": 2,
+          "shared": 4,
+          "unique": 12,
+          "invariant_equals_per_row": true,
+          "native_equals_per_row": false,
+          "grouped_equals_per_row": true,
+          "median_ms": {
+            "native": 0.791390625,
+            "per_row": 1.03243225,
+            "invariant": 1.027416625,
+            "grouped": 0.809979125
+          }
+        },
+        {
+          "width": 3,
+          "shared": 0,
+          "unique": 23,
+          "invariant_equals_per_row": true,
+          "native_equals_per_row": false,
+          "grouped_equals_per_row": true,
+          "median_ms": {
+            "native": 1.477974,
+            "per_row": 1.541901,
+            "invariant": 1.53109375,
+            "grouped": 1.487739625
+          }
+        },
+        {
+          "width": 3,
+          "shared": 4,
+          "unique": 16,
+          "invariant_equals_per_row": true,
+          "native_equals_per_row": false,
+          "grouped_equals_per_row": true,
+          "median_ms": {
+            "native": 1.060182375,
+            "per_row": 1.591729125,
+            "invariant": 1.52547925,
+            "grouped": 1.07725
+          }
+        },
+        {
+          "width": 4,
+          "shared": 0,
+          "unique": 29,
+          "invariant_equals_per_row": true,
+          "native_equals_per_row": false,
+          "grouped_equals_per_row": true,
+          "median_ms": {
+            "native": 1.95444275,
+            "per_row": 2.152583375,
+            "invariant": 2.15046875,
+            "grouped": 1.9373125
+          }
+        },
+        {
+          "width": 4,
+          "shared": 4,
+          "unique": 20,
+          "invariant_equals_per_row": true,
+          "native_equals_per_row": false,
+          "grouped_equals_per_row": true,
+          "median_ms": {
+            "native": 1.443890625,
+            "per_row": 2.19025525,
+            "invariant": 2.179916625,
+            "grouped": 1.35760425
+          }
+        },
+        {
+          "width": 6,
+          "shared": 0,
+          "unique": 42,
+          "invariant_equals_per_row": true,
+          "native_equals_per_row": false,
+          "grouped_equals_per_row": true,
+          "median_ms": {
+            "native": 2.703390625,
+            "per_row": 3.05715625,
+            "invariant": 3.148791625,
+            "grouped": 2.708489625
+          }
+        },
+        {
+          "width": 6,
+          "shared": 4,
+          "unique": 25,
+          "invariant_equals_per_row": true,
+          "native_equals_per_row": false,
+          "grouped_equals_per_row": true,
+          "median_ms": {
+            "native": 1.821869875,
+            "per_row": 3.211958375,
+            "invariant": 3.188328125,
+            "grouped": 1.827427125
+          }
+        },
+        {
+          "width": 8,
+          "shared": 0,
+          "unique": 50,
+          "invariant_equals_per_row": true,
+          "native_equals_per_row": false,
+          "grouped_equals_per_row": true,
+          "median_ms": {
+            "native": 3.47922925,
+            "per_row": 4.305474,
+            "invariant": 4.340859375,
+            "grouped": 3.47056775
+          }
+        },
+        {
+          "width": 8,
+          "shared": 4,
+          "unique": 34,
+          "invariant_equals_per_row": true,
+          "native_equals_per_row": false,
+          "grouped_equals_per_row": true,
+          "median_ms": {
+            "native": 2.46615625,
+            "per_row": 4.307697875,
+            "invariant": 4.286724,
+            "grouped": 2.510697875
+          }
+        }
+      ]
+    }
+  ]
+}

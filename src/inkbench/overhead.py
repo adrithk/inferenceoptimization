@@ -22,20 +22,25 @@ from .profile import verification_shapes
 from .projection_probe import row_control
 from .prompts import prompt_ids, suite
 from .results import condition
-from .stream_probe import ALL_INVARIANT, FULL, INVARIANT
+from .stream_probe import ALL_INVARIANT, FULL, GROUPED, INVARIANT
 
 FAMILIES = (*FULL, "attention")
 CONDITIONS = (
     (),
     *((f,) for f in FAMILIES),
     ("invariant_experts",),
+    ("grouped_experts",),
     ("invariant_dense",),
     ("invariant_head",),
     FULL,
     FAMILIES,
     INVARIANT,
     ALL_INVARIANT,
+    GROUPED,
 )
+
+# The grouped-expert follow-up: native, both one-dispatch expert kernels, both full sets.
+FOCUS = ((), ("invariant_experts",), ("grouped_experts",), ALL_INVARIANT, GROUPED)
 
 
 def name(families):
@@ -48,6 +53,8 @@ def name(families):
         return "all seven, one-dispatch experts"
     if families == ALL_INVARIANT:
         return "one-dispatch projections, row messages and attention"
+    if families == GROUPED:
+        return "one-dispatch projections, grouped experts"
     if families == FULL:
         return "six projections"
     return families[0]
@@ -94,7 +101,14 @@ def timed(engine, model, prompt, mode, tokens, families):
     )
 
 
-def collect(target, tokens=256, modes=("linear4", "upstream"), reps=1, chunk=32):
+def collect(
+    target,
+    tokens=256,
+    modes=("linear4", "upstream"),
+    reps=1,
+    chunk=32,
+    conditions=CONDITIONS,
+):
     path = Path(target)
     if path.exists():
         raise FileExistsError(path)
@@ -124,12 +138,12 @@ def collect(target, tokens=256, modes=("linear4", "upstream"), reps=1, chunk=32)
         # One warm pass per decoder and correction so compilation stays outside the clock.
         warm = prompt_ids(engine.rt, suite("dev")[0][2], 0)
         for mode in modes:
-            for families in CONDITIONS:
+            for families in conditions:
                 timed(engine, model, warm, mode, 16, families)
         for pid, category, text in suite("dev")[:3]:
             prompt = prompt_ids(engine.rt, text, 0)
             jobs = [("serial", ())] * 2 + [
-                (m, f) for m in modes for f in CONDITIONS for _ in range(reps)
+                (m, f) for m in modes for f in conditions for _ in range(reps)
             ]
             rng.shuffle(jobs)
             ref = None

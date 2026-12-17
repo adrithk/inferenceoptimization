@@ -40,6 +40,10 @@ ALL_INVARIANT = (
 )
 
 
+# The one-dispatch set with each expert's weights decoded once for up to four slots.
+GROUPED = tuple("grouped_experts" if f == "invariant_experts" else f for f in ALL_INVARIANT)
+
+
 def fingerprint(x):
     a = np.ascontiguousarray(x)
     if not np.isfinite(a).all() or not a.size:

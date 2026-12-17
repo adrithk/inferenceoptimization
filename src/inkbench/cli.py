@@ -70,6 +70,11 @@ def main():
         "--suite", choices=["smoke", "dev", "sweep", "aa", "held"], default="smoke"
     )
     parser.add_argument("--context", "--contexts", nargs="+", dest="contexts", type=int)
+    parser.add_argument(
+        "--grouped",
+        action="store_true",
+        help="parity/overhead: only the grouped-expert correction and its comparisons",
+    )
     parser.add_argument("--tokens", type=int)
     parser.add_argument("--reps", type=int)
     parser.add_argument("--limit", type=int)
@@ -145,8 +150,14 @@ def main():
             parser.error(
                 "parity --suite dev requires --out NEW_FILE and the default drafter"
             )
+        from .stream_probe import GROUPED
+
         return suite_run(
-            a.out, a.tokens or 256, a.modes or ("linear4", "upstream"), chunk=a.chunk
+            a.out,
+            a.tokens or 256,
+            a.modes or ("linear4", "upstream"),
+            chunk=a.chunk,
+            sets=((), GROUPED) if a.grouped else None,
         )
     if cmd == "overhead":
         from . import overhead
@@ -161,6 +172,7 @@ def main():
             a.modes or ("linear4", "upstream"),
             a.reps or 1,
             a.chunk,
+            overhead.FOCUS if a.grouped else overhead.CONDITIONS,
         )
     if cmd in ("divergence", "projections", "parity"):
         if cmd == "divergence":
