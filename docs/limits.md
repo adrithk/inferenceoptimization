@@ -39,16 +39,34 @@ Quitting other large applications before timing runs should raise the clean frac
 PYTHONPATH=src .venv/bin/python -m inkbench.limits ladder runs/ladder.jsonl
 ```
 
-## Sustained throughput (not yet run)
+## Sustained throughput
 
-`./inkling soak` now records every request instead of stopping at the first flagged timing. It loads one model, builds a serial reference, idles for ten minutes, waits for nominal thermals and then repeats the 256-token terminal question for 20 minutes. It stops only on a token mismatch, critical thermals or two consecutive requests with more than 16,384 swapouts. The export groups requests into five-minute windows. It reports pooled decode rates for all requests and for clean ones, the ratio of the last to the first window, the first non-nominal thermal reading and the fraction of time spent in inference.
-
-The native prompt length matches the 20.88 tok/s serial baseline. That makes this the planned test of the provisional 26.1 tok/s target.
+`./inkling soak` records every request instead of stopping at the first flagged timing. It loads one model, builds a serial reference, idles for ten minutes, waits for nominal thermals and then repeats the 256-token terminal question for 20 minutes. It stops only on a token mismatch, critical thermals or two consecutive requests with more than 16,384 swapouts. The export groups requests into five-minute windows.
 
 ```sh
 ./inkling soak --drafter none --mode serial --context 0 --out runs/soak-serial.jsonl
 PYTHONPATH=src .venv/bin/python -m inkbench.limits soak runs/soak-serial.jsonl
 ```
+
+The first serial soak ([evidence](../evidence/m5/soak.json)) ran on battery. It completed 50 requests in 759 seconds and stopped early under the swap rule, when two consecutive requests each recorded more than 16,384 swapouts. **All 50 requests reproduced the serial reference.** The GPU was busy 99.6% of the time.
+
+| Requests | Count | Pooled decode |
+| --- | ---: | ---: |
+| Nominal thermals (first 90 s) | 6 | 21.44 tok/s |
+| "Fair" thermals, no swapouts | 36 | 17.66 tok/s |
+| "Fair" thermals, no swapouts, after 300 s | 23 | 17.07 tok/s |
+| "Fair" thermals with swapouts | 8 | 15.34 tok/s |
+| All | 50 | 17.61 tok/s |
+
+| Window | Requests | Pooled decode |
+| --- | ---: | ---: |
+| 0–300 s | 21 | 19.24 tok/s |
+| 300–600 s | 20 | 16.58 tok/s |
+| 600–759 s | 9 | 16.61 tok/s |
+
+The last window ran at 0.86 of the first. The thermal state left "nominal" after 90 seconds and stayed "fair". Requests without swap activity still fell from 21.4 to about 17 tok/s, so the decline is thermal. Paging costs another 2 tok/s on the requests it hits. Only two requests passed the strict timing gate. Pageouts from other applications flagged nearly every request. The first request reread 4.7 GB from disk, because the model had been paged out during the ten-minute idle period. Its time to first token was 17 s; afterward it was 0.24–0.31 s.
+
+**The 20.88 tok/s baseline is a cool-machine figure.** On this fanless Air, serial decoding sustains about 17 tok/s on battery once it warms up. The provisional 26.1 tok/s target is 25% above the cool figure. A 25% sustained gain over this soak would be about 21.3–22 tok/s. That target is pending a soak on AC power with fewer background applications. Every comparison must use the same thermal history, because a candidate measured cool would look about 25% faster from thermals alone.
 
 ## Parity on the development prompts
 

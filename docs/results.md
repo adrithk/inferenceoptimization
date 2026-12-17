@@ -85,7 +85,7 @@ The [repeatability calculation](baseline.md#measure-serial-repeatability-on-ac) 
 
 ### Where are the context limits?
 
-The [context ladder](limits.md) found that contexts through 8,192 tokens fit without model paging or swap growth. At 16,384 the model process paged in every attempt. Decode speed declined from 22.15 tok/s at 512 to about 21.1 at 4,096, 17.1 at 8,192 and 14.3 at 16,384. Strict-clean timings occurred only at 512 and 2,048, because the machine paged other applications even while the model was idle. The ladder now reports strict-clean and fit limits separately. The timing gate for benchmarks is unchanged. The sustained soak has been rebuilt to keep every request through a thermal cycle. It has not been run.
+The [context ladder](limits.md) found that contexts through 8,192 tokens fit without model paging or swap growth. At 16,384 the model process paged in every attempt. Decode speed declined from 22.15 tok/s at 512 to about 21.1 at 4,096, 17.1 at 8,192 and 14.3 at 16,384. Strict-clean timings occurred only at 512 and 2,048, because the machine paged other applications even while the model was idle. The ladder now reports strict-clean and fit limits separately. The timing gate for benchmarks is unchanged. The [20-minute serial soak](limits.md#sustained-throughput) kept all 50 requests exact. Decoding ran at 21.4 tok/s while thermals stayed nominal for the first 90 seconds. It fell to about 17 tok/s once the fanless Air reached the "fair" state, even on requests without swap activity. The 20.88 tok/s baseline is therefore a cool-machine figure, and comparisons must share the same thermal history.
 
 ## Phase 2 · Explain the slowdown
 
