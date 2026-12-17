@@ -1,8 +1,10 @@
 # Context limits, sustained runs and batch-invariant kernels
 
-December 16, 2026 · 8-core M5 · 16 GB · AC power · serial decoder without a drafter · 32-token prefill chunks
+December 16, 2026 · 8-core M5 · 16 GB · 32-token prefill chunks
 
-This page covers the Phase 1 context ladder and the tools added for the sustained soak, the multi-prompt parity check, correction costs and batch-invariant kernels. Sections marked "not yet run" describe code that is implemented and unit tested but has no model results yet.
+The ladder ran on AC power and the soak on battery, both with the serial decoder and no drafter. The parity and timing runs loaded the default drafter, and each section gives its power source.
+
+This page covers the Phase 1 context ladder and the tools added for the sustained soak, the multi-prompt parity check, correction costs and batch-invariant kernels.
 
 ## How far can the exact baseline go without paging?
 
@@ -48,7 +50,7 @@ PYTHONPATH=src .venv/bin/python -m inkbench.limits ladder runs/ladder.jsonl
 PYTHONPATH=src .venv/bin/python -m inkbench.limits soak runs/soak-serial.jsonl
 ```
 
-The first serial soak ([evidence](../evidence/m5/soak.json)) ran on battery. It completed 50 requests in 759 seconds and stopped early under the swap rule, when two consecutive requests each recorded more than 16,384 swapouts. **All 50 requests reproduced the serial reference.** The GPU was busy 99.6% of the time.
+The first serial soak ([evidence](../evidence/m5/soak.json)) ran on battery. It completed 50 requests in 759 seconds and stopped early under the swap rule, when two consecutive requests each recorded more than 16,384 swapouts. **All 50 requests reproduced the serial reference.** Requests ran back to back: prefill and decoding filled 99.6% of the elapsed time.
 
 | Requests | Count | Pooled decode |
 | --- | ---: | ---: |
@@ -64,7 +66,7 @@ The first serial soak ([evidence](../evidence/m5/soak.json)) ran on battery. It 
 | 300–600 s | 20 | 16.58 tok/s |
 | 600–759 s | 9 | 16.61 tok/s |
 
-The last window ran at 0.86 of the first. The thermal state left "nominal" after 90 seconds and stayed "fair". Requests without swap activity still fell from 21.4 to about 17 tok/s, so the decline is thermal. Paging costs another 2 tok/s on the requests it hits. Only two requests passed the strict timing gate. Pageouts from other applications flagged nearly every request. The first request reread 4.7 GB from disk, because the model had been paged out during the ten-minute idle period. Its time to first token was 17 s; afterward it was 0.24–0.31 s.
+The last window ran at 0.86 of the first. The thermal state left "nominal" after 90 seconds and stayed "fair". Requests without swap activity still fell from 21.4 to about 17 tok/s, so the decline is thermal. Paging costs another 2 tok/s on the requests it hits. Only two requests passed the strict timing gate. System pageouts flagged 47 of 50 requests. Twenty-nine requests also read pages into the model process, which the ladder classifies as model paging. Apart from the first request, each of these read under 5 MB. The first request reread 4.7 GB from disk, because the model had been paged out during the ten-minute idle period. Its time to first token was 17 s; afterward it was 0.24–0.31 s.
 
 **The 20.88 tok/s baseline is a cool-machine figure.** On this fanless Air, serial decoding sustains about 17 tok/s on battery once it warms up. The provisional 26.1 tok/s target is 25% above the cool figure. A 25% sustained gain over this soak would be about 21.3–22 tok/s. That target is pending a soak on AC power with fewer background applications. Every comparison must use the same thermal history, because a candidate measured cool would look about 25% faster from thermals alone.
 
@@ -72,7 +74,7 @@ The last window ran at 0.86 of the first. The thermal state left "nominal" after
 
 **With one more control, every stream is exact: both decoders on all three prompts, every token and all 255 post-prefill score rows.** All seven one-row controls, and the one-dispatch kernels that replace them, fixed five of six streams. The sixth, upstream on the reasoning prompt, differed from score row 25 and token 161 under each of those sets. It was the only stream that verified 16- and 32-wide blocks. The cause was the QKV input rotation. A block rotates its rows with five sign sets in one call, 5·T output rows, and `rht_in_2304_fast` switches to a 64-row SIMD-group kernel at 64 rows, which is T ≥ 13. A single token produces five rows and always uses the per-row kernel. The `rotation` control (`invariant.rotate_rows`) splits such calls into chunks of at most twelve tokens and reassembles the sign-major layout. With it, that stream is [exact too](../evidence/m5/parity-dev-rotated.jsonl).
 
-The [suite](../evidence/m5/parity-dev.jsonl) used the default drafter on AC, the first development prompt in each domain at native length (39–61 tokens) and a 256-token cap. Cells give the first differing token, or ✓ when all 256 matched, then unequal score rows over rows compared.
+The [suite](../evidence/m5/parity-dev.jsonl) used the default drafter, the first development prompt in each domain at native length (39–61 tokens) and a 256-token cap. The first two runs used AC power. The grouped and rotation runs used battery. Cells give the first differing token, or ✓ when all 256 matched, then unequal score rows over rows compared.
 
 | Prompt · decoder | Native | Six projection controls | Plus one-row attention | Plus one-dispatch experts | One-dispatch dense, experts and head | Same, grouped experts | Plus chunked QKV rotation |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
@@ -100,9 +102,9 @@ Two observations:
 
 ## What each correction costs
 
-**The fastest exact configuration, linear 4 with one-dispatch projections and one-row message gates and attention, took 1.20 times as long per round as native linear 4. That made it about 17% slower than serial under the same conditions.** All seven one-row controls cost 1.63 times native. Expert projections were the largest single cost.
+**In the first timing run, the fastest exact configuration, linear 4 with one-dispatch projections and one-row router products, message gates and attention, took 1.20 times as long per round as native linear 4. That made it about 17% slower than serial under the same conditions.** All seven one-row controls cost 1.63 times native. Expert projections were the largest single cost. The [row-exact grouped expert kernel](#with-the-row-exact-grouped-expert-kernel) later brought the exact set to 1.06.
 
-The [timing run](../evidence/m5/overhead.json) loaded the default drafter and interleaved two serial requests with 28 decoder and correction combinations on each development prompt. It applied corrections after prefill, used 256-token caps and read nothing back. Each cell is one request per prompt. **The machine was paging heavily throughout.** All six serial controls were flagged, and serial ran at 15.9 tok/s against the 20.88 tok/s clean baseline. Treat these as relative costs within one session, with noise of roughly ±10%, and not as throughput.
+The [timing run](../evidence/m5/overhead.json) loaded the default drafter and interleaved two serial requests with 30 speculative requests on each development prompt: native decoding and 14 correction sets for each decoder. It applied corrections after prefill, used 256-token caps and read nothing back. Each cell is one request per prompt. **The machine was paging heavily throughout.** Power switched from AC to battery after 67 of the 96 requests. All six serial controls were flagged, and serial ran at 15.9 tok/s against the 20.88 tok/s clean baseline. Treat these as relative costs within one session, with noise of roughly ±10%, and not as throughput.
 
 | Linear 4, three prompts | Exact | Round time vs native | Decode tok/s vs interleaved serial |
 | --- | ---: | ---: | ---: |
@@ -127,7 +129,7 @@ To beat serial, the verifier must cost less than about 2.2 serial token-times pe
 
 ### With the row-exact grouped expert kernel
 
-**The exact set now costs 1.06 times native per round, and exact linear 4 matched interleaved serial (1.01×).** A [focused rerun](../evidence/m5/overhead-grouped.json) timed native decoding, both one-dispatch expert kernels and both complete sets. Conditions matched the first run. All six serial requests were flagged, and serial ran at 16.3 tok/s with the machine warm and paging.
+**The exact set now costs 1.06 times native per round, and exact linear 4 matched interleaved serial (1.01×).** A [focused rerun](../evidence/m5/overhead-grouped.json) timed native decoding, both one-dispatch expert kernels and both complete sets. Settings matched the first run, but this run used battery power throughout. All six serial requests were flagged, and serial ran at 16.3 tok/s with the machine warm and paging.
 
 | Three prompts | Linear 4 exact | Round time vs native | Over serial | Upstream exact | Round time vs native | Over serial |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: |
@@ -137,7 +139,7 @@ To beat serial, the verifier must cost less than about 2.2 serial token-times pe
 | Full set, per-slot experts | **3/3** | 1.31 | 0.81 | 2/3 | 1.33 | 0.88 |
 | Full set, grouped experts | **3/3** | **1.06** | **1.01** | 2/3 | **1.05** | **1.11** |
 
-The expert correction no longer costs measurable time. The remaining 5–6% comes from one-row router products, message gates and attention. Exactness is now nearly free relative to native speculation. Native speculation on these 256-token responses averages only 2.2–2.3 tokens per round, though, and gains just 8–13% over serial. Upstream's 1.11× is not an exact result, because the reasoning stream still diverges. **The 25% target therefore depends on more tokens per round, not on cheaper corrections.** That is step 5, expert-aware scheduling.
+The expert correction no longer costs measurable time. The remaining 5–6% comes from one-row router products, message gates and attention. Exactness is now nearly free relative to native speculation. Native speculation on these 256-token responses averages only 2.2–2.3 tokens per round, though, and gains just 8–13% over serial. Upstream's 1.11× is not an exact result. Its reasoning stream diverged because this run did not include the chunked QKV rotation. **The 25% target therefore depends on more tokens per round, not on cheaper corrections.** That is step 5, expert-aware scheduling.
 
 ```sh
 ./inkling overhead --grouped --out runs/overhead-grouped.jsonl
@@ -154,7 +156,7 @@ Reading the pinned runtime shows why verification arithmetic differs from serial
 | Attention and output projections | Evolved `dot` kernel, 16 lanes, one FMA chain per token and row | An older dense kernel |
 | Vocabulary head | Evolved `dot` kernel, 8 lanes, four rows per thread | Transposed 8×8 SIMD-group kernel |
 
-The new [invariant module](../src/inkbench/invariant.py) runs each block through the single-token configuration in **one dispatch per kernel**. For experts it launches the single-token kernel over all 8·T slots, so each slot executes the same code it would execute alone. For dense projections and the head it widens the evolved `dot` kernel to T accumulators while keeping its lanes, rows per thread and reduction. The router uses batched matrix-vector products. Message gates and attention still run one row at a time.
+The new [invariant module](../src/inkbench/invariant.py) runs each block through the single-token configuration in **one dispatch per kernel**. For experts it launches the single-token kernel over all 8·T slots, so each slot executes the same code it would execute alone. For dense projections and the head it widens the evolved `dot` kernel to T accumulators while keeping its lanes, rows per thread and reduction. Router products, message gates and attention still run one row at a time, because batched router products are not bit-equal to one-row products.
 
 ### Expert projections: exact, but no cheaper
 
@@ -174,7 +176,7 @@ Each timing queues eight calls and divides the synchronized MLX evaluation time 
 
 The upstream grouped kernel decodes an expert once for up to four routes. Its helpers for the periodic formats call the same decode-and-dot routine as the single-token kernel. When compiled with the single-token lanes (16 for gate/up), four rows per thread and the per-slot accumulators, those formats already reproduced one-row bits. NVFP4 was the exception. The single-token helper widens weights and activations to `float4` and accumulates FP32 `dot` products. The grouped helper multiplies and adds in `half4` before converting. In the first run the grouped variant was exact on layers 0 and 23 and failed on most cases in layers 6 and 11, the layers with NVFP4 down projections.
 
-[`invariant.grouped_kernel`](../src/inkbench/invariant.py) captures the upstream grouped source and swaps in an NVFP4 helper with the single-token expression, keeping one accumulator per slot. It changes nothing else and leaves the pinned runtime untouched. **The row-exact grouped kernel matched one-row calls in all 40 cases, and cost 0.94–1.03× the native grouped kernel.** Against the one-dispatch per-slot path it cost 0.57–0.65× at eight tokens with four shared experts, and 0.80–0.94× with distinct experts. [Raw results](../evidence/m5/invariant-grouped.json).
+[`invariant.grouped_kernel`](../src/inkbench/invariant.py) captures the upstream grouped source and swaps in an NVFP4 helper with the single-token expression, keeping one accumulator per slot. It changes nothing else and leaves the pinned runtime untouched. **The row-exact grouped kernel matched one-row calls in all 40 cases, and cost 0.94–1.03× the native grouped kernel.** Against the one-dispatch per-slot path it cost 0.57–0.60× at eight tokens with four shared experts, and 0.80–0.94× with distinct experts. [Raw results](../evidence/m5/invariant-grouped.json).
 
 | Grouped ms over native ms | Distinct experts | Four shared |
 | --- | ---: | ---: |
