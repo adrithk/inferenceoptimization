@@ -6,41 +6,17 @@ Inkbench is a local inference and measurement project for the 8-core Apple M5 GP
 
 The target is a **25% sustained decoding improvement** over the strongest tested exact-compatible baseline on this Mac. This is a research goal. A faster individual GPU kernel does not establish a faster model.
 
-**[Run the exact verifier](docs/exact.md)** · `exact-linear4` and `exact-upstream` now work in chat, generation and paired benchmarks. On three development prompts both modes matched the serial token IDs and all **1,530 committed score rows** across six 256-token streams. The checks ran on battery with paging, so they establish correctness on those streams only.
+## Current results
 
-**[M5 baseline and GPU profile](docs/results.md)** · All 84 trials at 32 tokens reproduced serial output. At 128 tokens, only 8 of 36 speculative trials matched in the separate plugged-in test. Every unmodified speculative mode diverged on the 256-token replay. No sustained speedup has qualified.
+| Question | Evidence on the 8-core M5 Air |
+| --- | --- |
+| How fast is the reference? | [Three resident serial requests on AC](docs/results.md#how-stable-is-the-exact-serial-baseline) reached **20.88 decode tokens/s** on one prompt. A [battery soak](docs/limits.md#sustained-throughput) fell from 21.4 to about 17 tokens/s as the Air warmed. |
+| Does speculative decoding match? | [Native speculation diverged](docs/results.md#which-part-of-speculation-changed-the-token) on long responses. The [exact verifier](docs/exact.md) matched all 1,530 committed score rows in six 256-token development streams. |
+| What is faster? | [Tree attention](docs/exact.md#attention-without-prefix-copies) avoids copying prior keys and values. An isolated 4,096-token case took 1.29 ms instead of 3.74 ms. Paging disqualifies this session for model throughput claims. |
+| How much can better drafting help? | On [2,964 projected actions](docs/scheduling.md), knowing future acceptance gave a **modeled** 22.2% gain over the best fixed or capped policy per prompt. A selector using draft confidence and block shape recovered 1.9%. |
+| How much context fits? | [Serial tests](docs/limits.md) reached 8,192 input tokens without model paging or swap growth. At 16,384 the process paged. Only 512 and 2,048 passed every timing gate. |
 
-**[Exact serial baseline on AC](docs/results.md#how-stable-is-the-exact-serial-baseline)** · Three clean 256-token replays of one prompt reached **20.88 decode tokens/s** with the model resident. Median time to the first token was **0.258 seconds**. Seven qualifying pairs of shorter serial requests had a median within-pair difference of 0.35%.
-
-**[Why the same prefix produced different tokens](docs/results.md#which-part-of-speculation-changed-the-token)** · Replaying the failing round one token at a time still produced the speculative answer. Restoring the serial attention cache changed the winner back on both tested mismatches. The first numerical differences appeared before any rejected proposal.
-
-**[Context limits](docs/limits.md)** · With the serial model resident, contexts through **8,192 tokens** fit with no model paging or swap growth. At 16,384 the model process itself paged. Decode speed was 22.15 tok/s at 512, about 21.1 at 4,096, 17.1 at 8,192 and 14.3 at 16,384. System pageouts from other applications occurred even while the model sat idle, so only 512 and 2,048 passed the strict timing gate. Prefill runs at about 97 tokens/s with 32-token chunks.
-
-**[Sustained speed](docs/limits.md#sustained-throughput)** · A 20-minute serial soak on battery kept all 50 requests exact. Decoding ran at 21.4 tok/s for the first 90 seconds, then fell to about 17 tok/s once the fanless Air left nominal thermals. The 20.88 tok/s baseline is a cool-machine figure. A 25% gain over the warm rate would be about 21.3–22 tok/s, pending an AC soak.
-
-**[Batch-invariant kernels](docs/limits.md#batch-invariant-kernels)** · A single token and a verification block take different Metal kernels for experts, SwiGLU, dense projections and the head. Running each block through the single-token configuration in one dispatch per kernel reproduced one-row bits on real packed layers in all 40 expert cases and all 35 dense and head cases. The lookup-table dense stages and the head cost about as much as the native batched kernels. The evolved dense stages slowed at six and eight tokens, so they now run in exact token pairs, which have not been timed at kernel level. The first expert version cost as much as separate one-row calls, because each slot reread its expert. A grouped version decodes each expert once for up to four routes. It uses the single-token arithmetic for NVFP4, the one format whose grouped helper summed in half precision. It matched one-row bits in all 40 cases at 0.94–1.03× the native grouped kernel's time.
-
-**[Exactness on more prompts, and its price](docs/limits.md#parity-on-the-development-prompts)** · On the code, reasoning and prose development prompts, both speculative decoders now reproduce the serial decoder exactly: every token and all 255 score rows on all six streams. That takes one-dispatch single-token dense, expert and head kernels, one-row router products, message gates and attention, and a chunked QKV input rotation for blocks of 13 or more tokens. With the [row-exact grouped expert kernel](docs/limits.md#with-the-row-exact-grouped-expert-kernel), the exact set costs 1.05–1.06× native round time. Exact linear 4 ran at 1.01× interleaved serial in a warm, paging session. Native speculation advances only 2.2–2.3 tokens per round on these responses, so more tokens per round, not cheaper exactness, now limits the speedup.
-
-**[Recovering the exact scores](docs/results.md#full-stream-parity)** · A diagnostic that runs selected operations one row at a time restored all 256 tokens and all 255 decode score vectors in both linear and tree decoding on the same prompt. That gives us a correctness reference for future kernels. The controls are expensive and stay out of normal inference.
-
-## Explore the measurements
-
-Open [evidence/index.html](evidence/index.html) locally in a browser. The self-contained report includes a round-by-round scatterplot, the first mismatching token for each decoder, a cache experiment, serial repeatability, per-stream score comparisons and the GPU breakdown. Choose a workload or use the arrow keys over the plot to inspect individual rounds. No model files or web connection are needed.
-
-```sh
-open evidence/index.html
-```
-
-## Why this might work
-
-Inkling routes each token to eight experts per layer and visits 24 physical layers 48 times. Checking more draft tokens together can save memory reads, but verifying discarded branches still costs time. The upstream [scheduler](https://github.com/ShinMegamiBoson/lookatmyquant/blob/baf698cb094bc18e941d5726ae1f46e3ac9b898c/runtime_mlx/inkling_codec.py#L96-L162) interpolates between two latency tables up to a context of 700. Inkbench tests whether measuring real round costs at longer contexts improves the choice between a single step, a chain and a branching tree.
-
-The second question is hardware-specific. The [grouped expert kernel](https://github.com/ShinMegamiBoson/lookatmyquant/blob/baf698cb094bc18e941d5726ae1f46e3ac9b898c/runtime_mlx/inkling/fast_kernels.py#L3471-L3503) processes up to four assignments to one expert together. The fifth assignment creates another work unit. Does counting these units predict verification costs better than counting distinct experts?
-
-In the [cross-prompt timing test](docs/results.md#does-it-transfer-to-other-prompts), adding work units to a model of round duration cut prediction error by **29.5% for linear 4 and 24.0% for upstream** across 300 scored rounds. These counts come from completed verification. Using them in a live scheduler will require an estimate available earlier.
-
-**[What a scheduler could recover](docs/scheduling.md)** · Across 2,964 projected actions on three development prompts, perfect knowledge of future matches gave a modeled 22.2% gain over each prompt’s best fixed or capped adaptive policy. Choosing with draft confidence and block shape recovered 1.9%. The machine was paging on battery. These are conditional projections.
+**No sustained speedup has qualified.** The [benchmark protocol](docs/experiments.md) checks token IDs, warmup, power, thermals and paging separately.
 
 ## Get started
 
@@ -71,6 +47,22 @@ TTFT measures time from the start of inference to the first generated token, inc
 Use `scripts/first_light.sh` for the first bounded pilot. It checks files, tests the speculative loop, probes memory, compares outputs and records traces under `runs/`. The local wrapper uses offline mode for inference. Use `.venv/bin/python scripts/fetch.py` to resume an interrupted transfer.
 
 Use `./inkling chat --direct --tokens 512` for a resident session with the same speculative defaults.
+
+## Explore the measurements
+
+Open [evidence/index.html](evidence/index.html) locally in a browser. The self-contained report includes a round-by-round scatterplot, the first mismatching token for each decoder, a cache experiment, serial repeatability, per-stream score comparisons and the GPU breakdown. Choose a workload or use the arrow keys over the plot to inspect individual rounds. No model files or web connection are needed.
+
+```sh
+open evidence/index.html
+```
+
+## Why this might work
+
+Inkling routes each token to eight experts per layer and visits 24 physical layers 48 times. Checking more draft tokens together can save memory reads, but verifying discarded branches still costs time. The upstream [scheduler](https://github.com/ShinMegamiBoson/lookatmyquant/blob/baf698cb094bc18e941d5726ae1f46e3ac9b898c/runtime_mlx/inkling_codec.py#L96-L162) interpolates between two latency tables up to a context of 700. Inkbench tests whether measuring real round costs at longer contexts improves the choice between a single step, a chain and a branching tree.
+
+The second question is hardware-specific. The [grouped expert kernel](https://github.com/ShinMegamiBoson/lookatmyquant/blob/baf698cb094bc18e941d5726ae1f46e3ac9b898c/runtime_mlx/inkling/fast_kernels.py#L3471-L3503) processes up to four assignments to one expert together. The fifth assignment creates another work unit. Does counting these units predict verification costs better than counting distinct experts?
+
+In the [cross-prompt timing test](docs/results.md#does-it-transfer-to-other-prompts), adding work units to a model of round duration cut prediction error by **29.5% for linear 4 and 24.0% for upstream** across 300 scored rounds. These counts come from completed verification. Using them in a live scheduler will require an estimate available earlier.
 
 ## Experiments
 

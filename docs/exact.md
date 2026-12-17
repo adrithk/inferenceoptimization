@@ -46,3 +46,34 @@ Use fresh output paths. The parity file contains counts and fingerprints. Benchm
 ```
 
 For additional checks, `parity --suite dev` takes `--limit` for the first 1–9 development prompts and `--context` for a single padded prompt length. The ordinary benchmark warms each mode, checks serial IDs and applies the same [timing gates](experiments.md) to both. Sessions with an exact mode include a local implementation fingerprint, so editing the verifier invalidates a partial benchmark.
+
+## Attention without prefix copies
+
+When a tree proposes two replies, a token on the second branch must ignore the first branch's keys. Masking the sibling can still change which SIMD lane sums the next key. The original exact path recovered serial order by gathering each noncontiguous path and concatenating it to the history. For an eight-node binary tree with six such paths and 4,096 cached keys, that operation logically copies **96 MiB of prior keys and values per layer visit**. This counts the size of the copied tensors. Physical memory traffic depends on caching and the backend.
+
+The [Metal implementation](../src/inkbench/attention.py) builds a small ancestor table once per verification block. Each row contains the query depth and the offsets of its ancestors in the appended block. The kernel iterates over logical positions exactly as a serial query would. It translates only the suffix addresses when loading keys and values. Each query still has its own causal end, relative positions, split boundaries and reduction order.
+
+- Short chains use the pinned non-tree kernel directly. Short trees change the two memory addresses and the query position.
+- For longer contexts, an extra Metal grid dimension runs independent copies of the one-query split-K kernel. They write to the ordinary batched merge layout.
+- A block straddling a change in split count falls back to individual rows. Nondefault fused-attention settings also keep the previous path.
+
+### Isolated measurements
+
+The [first kernel test](../evidence/m5/attention-grid.json) compared synthetic inputs for 21 combinations of shape, cache length and sliding position. All 534,528 FP32 output values matched bit for bit, including two dispatch-boundary cases that use the fallback. Each reported time is the median of 11 randomized measurements, each evaluating six queued calls and waiting for completion. Input creation and graph construction are excluded. The test ran on battery at nominal thermal state, with three system pageouts. The measurements describe isolated operations and do not establish an end-to-end speedup.
+
+The [integrated rerun](../evidence/m5/parity-grid.jsonl) on the same three development prompts preserved all six responses and 1,530 score rows. The widths, round counts, 45 branched verifications and 26 winning paths that skipped siblings also matched the previous verifier. The replay retained its paging flags.
+
+| Prior tokens | Shape | Per-row calls | Shared grid | Prior KV copies avoided |
+| ---: | --- | ---: | ---: | ---: |
+| 128 | Linear 4 | 76.4 µs | 53.7 µs | 0 |
+| 128 | Tree 8 | 138.7 µs | 81.7 µs | 3 MiB |
+| 1,024 with a shifted window | Tree 8 | 809.5 µs | 525.2 µs | 24 MiB |
+| 4,096 | Linear 4 | 751.3 µs | 698.6 µs | 0 |
+| 4,096 | Tree 8 | 3,735.5 µs | 1,290.0 µs | 96 MiB |
+| 8,192 | Tree 8 | 6,358.1 µs | 2,523.7 µs | 192 MiB |
+
+Reproduce the [attention test](../src/inkbench/attention_probe.py) on Metal without loading the model weights.
+
+```sh
+PYTHONPATH=src:.local/upstream .venv/bin/python -m inkbench.attention_probe
+```

@@ -69,7 +69,9 @@ def observe(eng, trace, mode, n, split=False, *, text=REPLAY[2], shapes=False):
         with (
             host_calls(mx) as calls,
             split_ops(mx, trace) if split else nullcontext() as spans,
-            verification_shapes(eng.rt.model) if shapes else nullcontext() as verified,
+            verification_shapes(eng.target(mode))
+            if shapes
+            else nullcontext() as verified,
         ):
             trace.start()
             cpu = time.thread_time()

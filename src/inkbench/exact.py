@@ -5,13 +5,14 @@ Only the local verifier has alternate operation bindings. It never changes class
 global MLX functions, the reference model or acceptance logic.
 """
 
+import os
 from copy import copy
 from functools import cache
 from hashlib import sha256
 from pathlib import Path
 from types import MethodType
 
-from . import invariant
+from . import attention, invariant
 
 PREFIX = "exact-"
 METHODS = frozenset(
@@ -23,7 +24,7 @@ METHODS = frozenset(
 def revision():
     """Fingerprint local implementation files once, before any trial timers."""
     h = sha256()
-    for name in ("engine", "policy", "invariant", "exact", "shortlist"):
+    for name in ("engine", "policy", "invariant", "exact", "attention", "shortlist"):
         h.update(name.encode() + b"\0")
         h.update(Path(__file__).with_name(name + ".py").read_bytes())
     return h.hexdigest()
@@ -138,11 +139,14 @@ def causal_paths(width, tree):
 
 
 class Verification:
+    parallel = False
+
     def __init__(self, base, mx):
         from runtime_mlx.inkling import model as m
 
         self.mx = mx
         self.attention = m.gqa_relpos_sinks_sdpa_fast
+        self.parallel = os.getenv("LAMQ_FUSED_SDPA", "1").strip() == "1"
         self.paths = ()
         self.native = copy(base)
         self.block = copy(base)
@@ -188,8 +192,15 @@ class Verification:
             raise RuntimeError("overlapping verification on the same model")
         self.paths = causal_paths(width, kwargs.get("tree_spec"))
         try:
+            indices = attention.ancestry(self.paths) if self.parallel else None
+            self.table = (
+                None
+                if indices is None
+                else self.mx.array(indices, dtype=self.mx.uint32)
+            )
             return self.block._forward_core_fast(ids, cache, **kwargs)
         finally:
+            self.table = None
             self.paths = ()
 
     def attend(
@@ -215,6 +226,7 @@ class Verification:
         if (
             len(self.paths) != T
             or stored < 0
+            or length > capacity
             or start + stored != position
             or kv is None
             or kv.dtype != mx.float16
@@ -226,6 +238,27 @@ class Verification:
             or kw.get("kv_lm_spec") is not None
         ):
             raise ValueError("unsupported FP16 KV layout")
+        if self.parallel:
+            splits = attention.partitions(stored + 1, sliding)
+            # Across a split threshold, retain the individual dispatch for
+            # each query so its reduction tree matches the serial decoder.
+            if splits == attention.partitions(length, sliding):
+                return attention.attention(
+                    q,
+                    kv,
+                    rel,
+                    rel_proj,
+                    q_in,
+                    sinks,
+                    T,
+                    length,
+                    start,
+                    position,
+                    capacity,
+                    sliding,
+                    self.table,
+                    splits,
+                )
         queries, relative, inputs = (
             q.reshape(T, -1),
             rel.reshape(T, -1),

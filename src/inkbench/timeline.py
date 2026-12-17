@@ -114,6 +114,7 @@ if __name__ == "__main__":
 @contextmanager
 def split_ops(mx, trace):
     """Force graph boundaries only in the attribution pass. No nested labels."""
+    from . import attention, invariant
     from runtime_mlx.inkling import model as m
     from runtime_mlx.inkling import fast_kernels as fk
     from runtime_mlx.inkling.drafter import DSparkDrafterMLX as Draft
@@ -137,7 +138,8 @@ def split_ops(mx, trace):
                 return fn(*args, **kwargs)
             label = group
             if group == "experts":
-                label = "gate_up" if kwargs.get("x_div") == 8 else "down"
+                div = args[3] if len(args) > 3 else kwargs["x_div"]
+                label = "gate_up" if div == 8 else "down"
             nested = True
             try:
                 inputs = list(arrays((args, kwargs)))
@@ -162,6 +164,11 @@ def split_ops(mx, trace):
         return split
 
     targets = [
+        (invariant, "grouped_side", "experts"),
+        (invariant, "head_rows", "head"),
+        (invariant, "dense_rows", "attention_projection"),
+        (invariant, "direct_swiglu", "activation"),
+        (attention, "attention", "attention"),
         (m.PackedLMHead, "_ordered_logits", "head"),
         (fk.UnifiedMoESide, "__call__", "experts"),
         (fk.DenseStage, "matmul_rotated_f16", "attention_projection"),
