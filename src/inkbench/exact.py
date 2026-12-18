@@ -16,7 +16,7 @@ from . import attention, dense as projection, invariant
 
 PREFIX = "exact-"
 METHODS = frozenset(
-    {"upstream", "nocopy", "copy8", "skip"} | {f"linear{i}" for i in range(2, 9)}
+    {"upstream", "nocopy", "copy8", "skip", "m5"} | {f"linear{i}" for i in range(2, 9)}
 )
 
 
@@ -32,6 +32,7 @@ def revision():
         "attention",
         "dense",
         "shortlist",
+        "m5_decode",
     ):
         h.update(name.encode() + b"\0")
         h.update(Path(__file__).with_name(name + ".py").read_bytes())
@@ -57,7 +58,11 @@ def _stage(original, mx):
         return projection.project(original, x, T)
 
     def sg8(x, T=8, **kwargs):
-        if x.shape != (original.n_mats, original.n, 8) or T > 8:
+        if T > 8:
+            raise ValueError("unexpected transposed activation")
+        if x.shape == (original.n_mats * T, original.n):
+            return dense(x, T)
+        if x.shape != (original.n_mats, original.n, 8):
             raise ValueError("unexpected transposed activation")
         return dense(mx.contiguous(x.transpose(0, 2, 1)[:, :T, :]), T)
 
@@ -160,8 +165,31 @@ class Verification:
         self.native = copy(base)
         self.block = copy(base)
         self.block.layers = []
+        def rotate(
+            x,
+            signs,
+            n_signs=1,
+            T=None,
+            split_qkv=False,
+            out_dtype=None,
+            transpose_for_sg8=False,
+            pad_zero_row=False,
+        ):
+            # Exact dense projections read contiguous [n_mats * T, 2304] directly;
+            # skip upstream's transpose-to-[n_mats, 2304, 8] + copy round-trip at T=5..8.
+            return invariant.rotate_rows(
+                x,
+                signs,
+                n_signs=n_signs,
+                T=T,
+                split_qkv=split_qkv,
+                out_dtype=out_dtype,
+                transpose_for_sg8=False,
+                pad_zero_row=pad_zero_row,
+            )
+
         overrides = dict(
-            rht_in_2304_fast=invariant.rotate_rows,
+            rht_in_2304_fast=rotate,
             gqa_relpos_sinks_sdpa_fast=self.attend,
         )
         gate = message_gate(mx)
@@ -174,13 +202,20 @@ class Verification:
         forward = invariant.bind_operations(
             m.PackedDecoderLayer.forward_fast, **overrides
         )
-        for original in base.layers:
+        for idx, original in enumerate(base.layers):
             layer = copy(original)
             layer.qkv_stage = _stage(original.qkv_stage, mx)
             layer.o_stage = _stage(original.o_stage, mx)
             layer.moe = copy(original.moe)
             layer.moe.forward_fast_fused_prerot = MethodType(_moe, layer.moe)
-            layer.forward_fast = MethodType(forward, layer)
+            if idx == 0:
+                def first_layer_forward(self, *args, _fn=forward, _mx=mx, **kwargs):
+                    out = _fn(self, *args, **kwargs)
+                    _mx.async_eval(out)
+                    return out
+                layer.forward_fast = MethodType(first_layer_forward, layer)
+            else:
+                layer.forward_fast = MethodType(forward, layer)
             self.block.layers.append(layer)
         # The prompt path requests only the last logit. The private head also
         # lets a diagnostic observe every chosen row without touching serial.

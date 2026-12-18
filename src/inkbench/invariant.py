@@ -168,6 +168,366 @@ def _pp7_exact(n, lpr, rps, c_val):
 
 
 _GROUPED = {}
+_PLAN_C8 = {}
+_GROUPED_C8 = {}
+
+
+def _plan_c8_kernel(fids, plan_cap=256, n_experts=128):
+    """Single-threadgroup compaction of up to 8 slots per expert work unit."""
+    key = (fids, plan_cap, n_experts)
+    if key in _PLAN_C8:
+        return _PLAN_C8[key]
+    import mlx.core as mx
+
+    n_tg = 128 if n_experts <= 128 else 256
+    n_simds = n_tg // 32
+    lines = [
+        "const uint tid = thread_position_in_threadgroup.x;",
+        "const uint simd = simdgroup_index_in_threadgroup, lane = thread_index_in_simdgroup;",
+        "const uint n_slots = meta[0];",
+        f"threadgroup uint tg_eids[{plan_cap}], tg_wsum[{len(fids)}][{n_simds}], tg_fbase[{len(fids)}];",
+        f"for (uint idx = tid; idx < n_slots; idx += {n_tg}u) tg_eids[idx] = expert_ids[idx];",
+        "threadgroup_barrier(mem_flags::mem_threadgroup);",
+        "uint my_cnt = 0u, my_nu = 0u, my_fid = 99u;",
+        f"if (tid < {n_experts}u) {{",
+        "    for (uint s = 0; s < n_slots; s++) my_cnt += (tg_eids[s] == tid);",
+        "    my_nu = (my_cnt + 7u) >> 3;",
+        "    if (my_cnt > 0u) my_fid = exp_fid[tid];",
+        "}",
+    ]
+    a = lines.append
+    for fi, fid in enumerate(fids):
+        a(f"uint pfx_{fi} = 0u;")
+        a(
+            f"if (tid < {n_experts}u) {{ uint u_f = (my_fid == {fid}u) ? my_nu : 0u; "
+            f"pfx_{fi} = simd_prefix_exclusive_sum(u_f); uint ws = simd_sum(u_f); "
+            f"if (lane == 0u) tg_wsum[{fi}][simd] = ws; }} else if (lane == 0u) {{ tg_wsum[{fi}][simd] = 0u; }}"
+        )
+    a("threadgroup_barrier(mem_flags::mem_threadgroup);")
+    a("if (tid == 0u) { uint acc = 0u;")
+    for fi in range(len(fids)):
+        ws_sum = " + ".join(f"tg_wsum[{fi}][{s}]" for s in range(n_simds))
+        a(f"    tg_fbase[{fi}] = acc; acc += {ws_sum};")
+    a("    plan[0] = acc; }")
+    a("threadgroup_barrier(mem_flags::mem_threadgroup);")
+    a(f"if (tid < {n_experts}u && my_cnt > 0u) {{ uint dst = 0u;")
+    for fi, fid in enumerate(fids):
+        a(
+            f"    if (my_fid == {fid}u) {{ uint wb = tg_fbase[{fi}]; "
+            f"for (uint w = 0; w < simd; w++) wb += tg_wsum[{fi}][w]; dst = wb + pfx_{fi}; }}"
+        )
+    a("    uint pk0 = 0u, pk1 = 0u, count = 0u;")
+    a("    for (uint s = 0; s < n_slots; s++) {")
+    a("        if (tg_eids[s] != tid) continue;")
+    a("        if (count < 4u) pk0 |= s << (8u * count); else pk1 |= s << (8u * (count - 4u));")
+    a("        count++;")
+    a("        if (count == 8u || count == my_cnt) {")
+    a(
+        f"            plan[1u + dst] = tid | (count << 8u); "
+        f"plan[{1 + plan_cap}u + dst] = pk0; plan[{1 + 2 * plan_cap}u + dst] = pk1;"
+    )
+    a("            dst++; my_cnt -= count; count = 0u; pk0 = 0u; pk1 = 0u;")
+    a("        }")
+    a("    }")
+    a("}")
+    tag = "_".join(str(f) for f in fids)
+    _PLAN_C8[key] = mx.fast.metal_kernel(
+        name=f"ink_plan_c8_f{tag}_pc{plan_cap}_e{n_experts}",
+        input_names=["expert_ids", "exp_fid", "meta"],
+        output_names=["plan"],
+        source="\n".join(lines),
+    )
+    return _PLAN_C8[key]
+
+
+def _grouped_wide_kernel(n, active_fids, scalar_fids, rps, sg, lpr, max_c):
+    """Exact active-format periodic MoE kernel with hoisted FP32 activations and up to 8 slots/unit."""
+    key = (n, active_fids, scalar_fids, rps, sg, lpr, max_c)
+    if key in _GROUPED_C8:
+        return _GROUPED_C8[key]
+    import mlx.core as mx
+    from runtime_mlx.inkling import fast_kernels as fk
+    from runtime_mlx.inkling.kernels import _TrellisWindow
+
+    lpr = math.gcd(n // 16, lpr)
+    iters = n // (lpr * 16)
+    groups_per_simd = 32 // lpr
+    shift_lane = int(round(math.log2(lpr)))
+    mask_lane = lpr - 1
+    has_nv = 7 in active_fids
+
+    header = [f"#define SG {sg}u\n#define RPS {rps}u\n"]
+    ha = header.append
+
+    def x_ptr_expr(base, s):
+        return f"{base} + (ulong)((x_div == 1u) ? {s} : ((x_div == 8u) ? ({s} >> 3) : ({s} / x_div))) * {n}u"
+
+    for fid in active_fids:
+        if fid == 7:
+            wpr_nv, spr_nv = n // 8, n // 16
+            for c_val in range(1, min(max_c, 4) + 1):
+                inner = (rps // 2) if (c_val >= 3 and rps >= 4) else rps
+                passes = rps // inner
+                ha(
+                    f"inline void cw_f7_c{c_val}("
+                    "const device half* x_raw, const device uint* ecodes, const device uchar* env_scales, float eouter, "
+                    "const threadgroup half2* tg_e2m1p, const threadgroup half* tg_e4m3, "
+                    "device float* y, uint r0, uint m_rows, uint y_stride, uint x_div, uint p0, uint hl) {"
+                )
+                for b in range(c_val):
+                    ha(f"    const uint s{b} = (p0 >> {b * 8}u) & 0xFFu;")
+                    ha(f"    const device half* xp{b} = {x_ptr_expr('x_raw', f's{b}')};")
+                ha(f"    for (uint pp = 0; pp < {passes}u; pp++) {{ const uint rb0 = r0 + pp * {inner}u;")
+                for b in range(c_val):
+                    ha(f"        float acc{b}[{inner}]; for (uint r = 0; r < {inner}u; r++) acc{b}[r] = 0.0f;")
+                ha(f"        for (uint it = 0; it < {iters}u; it++) {{")
+                ha(f"            const uint c = hl + {lpr}u * it, col0 = c * 16u;")
+                for b in range(c_val):
+                    ha(f"            float4 xf{b}[4];")
+                    for q in range(4):
+                        ha(f"            xf{b}[{q}] = float4(*(const device half4*)(xp{b} + col0 + {q * 4}u));")
+                ha(f"            #pragma unroll\n            for (uint r = 0; r < {inner}u; r++) {{")
+                ha("                const uint row = min(rb0 + r, m_rows - 1u);")
+                ha(f"                const uint2 ab = *(const device uint2*)(ecodes + (ulong)row * {wpr_nv}u + 2u * c);")
+                ha(f"                const float bsc = (float)tg_e4m3[env_scales[(ulong)row * {spr_nv}u + c]];")
+                ha("                const float4 wv0 = float4(float2(tg_e2m1p[ab.x & 255u]), float2(tg_e2m1p[(ab.x >> 8u) & 255u]));")
+                ha("                const float4 wv1 = float4(float2(tg_e2m1p[(ab.x >> 16u) & 255u]), float2(tg_e2m1p[ab.x >> 24u]));")
+                ha("                const float4 wv2 = float4(float2(tg_e2m1p[ab.y & 255u]), float2(tg_e2m1p[(ab.y >> 8u) & 255u]));")
+                ha("                const float4 wv3 = float4(float2(tg_e2m1p[(ab.y >> 16u) & 255u]), float2(tg_e2m1p[ab.y >> 24u]));")
+                for b in range(c_val):
+                    ha(
+                        f"                acc{b}[r] += (dot(wv0, xf{b}[0]) + dot(wv1, xf{b}[1]) "
+                        f"+ dot(wv2, xf{b}[2]) + dot(wv3, xf{b}[3])) * bsc;"
+                    )
+                ha("            }")
+                ha("        }")
+                ha(f"        #pragma unroll\n        for (uint r = 0; r < {inner}u; r++) {{")
+                for b in range(c_val):
+                    ha(f"            float sv{b} = acc{b}[r];")
+                    st = lpr // 2
+                    while st >= 1:
+                        ha(f"            sv{b} += simd_shuffle_xor(sv{b}, {st}u);")
+                        st //= 2
+                    ha(f"            if (hl == 0u && rb0 + r < m_rows) y[(ulong)s{b} * y_stride + rb0 + r] = sv{b} * eouter;")
+                ha("        }")
+                ha("    }")
+                ha("}")
+            for c_val in range(5, max_c + 1):
+                ha(
+                    f"inline void cw_f7_c{c_val}("
+                    "const device half* x_raw, const device uint* ecodes, const device uchar* env_scales, float eouter, "
+                    "const threadgroup half2* tg_e2m1p, const threadgroup half* tg_e4m3, "
+                    "device float* y, uint r0, uint m_rows, uint y_stride, uint x_div, uint p0, uint p1, uint hl) {"
+                )
+                for b in range(c_val):
+                    sp = "p0" if b < 4 else "p1"
+                    ha(f"    const uint s{b} = ({sp} >> {(b & 3) * 8}u) & 0xFFu;")
+                    ha(f"    const device half* xp{b} = {x_ptr_expr('x_raw', f's{b}')};")
+                ha("    for (uint r = 0; r < RPS; r++) {")
+                ha("        const uint row = min(r0 + r, m_rows - 1u);")
+                for b in range(c_val):
+                    ha(f"        float acc{b} = 0.0f;")
+                ha("        #pragma clang loop unroll(disable)")
+                ha(f"        for (uint it = 0; it < {iters}u; it++) {{")
+                ha(f"            const uint c = hl + {lpr}u * it, col0 = c * 16u;")
+                ha(f"            const uint2 ab = *(const device uint2*)(ecodes + (ulong)row * {wpr_nv}u + 2u * c);")
+                ha(f"            const float bsc = (float)tg_e4m3[env_scales[(ulong)row * {spr_nv}u + c]];")
+                ha("            const float4 wv0 = float4(float2(tg_e2m1p[ab.x & 255u]), float2(tg_e2m1p[(ab.x >> 8u) & 255u]));")
+                ha("            const float4 wv1 = float4(float2(tg_e2m1p[(ab.x >> 16u) & 255u]), float2(tg_e2m1p[ab.x >> 24u]));")
+                ha("            const float4 wv2 = float4(float2(tg_e2m1p[ab.y & 255u]), float2(tg_e2m1p[(ab.y >> 8u) & 255u]));")
+                ha("            const float4 wv3 = float4(float2(tg_e2m1p[(ab.y >> 16u) & 255u]), float2(tg_e2m1p[ab.y >> 24u]));")
+                for b in range(c_val):
+                    ha(
+                        f"            {{ const device half4* xb = (const device half4*)(xp{b} + col0); "
+                        f"acc{b} += (dot(wv0, float4(xb[0])) + dot(wv1, float4(xb[1])) "
+                        f"+ dot(wv2, float4(xb[2])) + dot(wv3, float4(xb[3]))) * bsc; }}"
+                    )
+                ha("        }")
+                for b in range(c_val):
+                    ha(f"        float sv{b} = acc{b};")
+                    st = lpr // 2
+                    while st >= 1:
+                        ha(f"        sv{b} += simd_shuffle_xor(sv{b}, {st}u);")
+                        st //= 2
+                    ha(f"        if (hl == 0u && r0 + r < m_rows) y[(ulong)s{b} * y_stride + r0 + r] = sv{b} * eouter;")
+                ha("    }")
+                ha("}")
+            continue
+
+        wpr_c = fk._trellis_wpr(n, fid)
+        window = _TrellisWindow(fk._RTR_FORMAT[fid], n, 16)
+        span = window.offsets[0] + 12
+        max_off = 32 - math.gcd(32, window.bits)
+        loads = (span + max_off + 31) // 32
+        n_words = (span + 31) // 32
+        states = []
+        for bit in window.offsets:
+            wi, off = divmod(bit, 32)
+            if off + 12 <= 32:
+                states.append(f"extract_bits(w{wi}, {off}u, 12u)")
+            else:
+                states.append(f"(((w{wi} >> {off}u) | (w{wi + 1} << {32 - off}u)) & 4095u)")
+
+        for c_val in range(1, min(max_c, 4) + 1):
+            inner = (rps // 2) if (c_val >= 3 and rps >= 4) else rps
+            passes = rps // inner
+            ha(
+                f"inline void cw_f{fid}_c{c_val}("
+                "const device half* x, const device uint* ecodes, const device half* escales, const device half* lut, "
+                "device float* y, uint r0, uint m_rows, uint y_stride, uint x_div, uint p0, uint hl) {"
+            )
+            for b in range(c_val):
+                ha(f"    const uint s{b} = (p0 >> {b * 8}u) & 0xFFu;")
+                ha(f"    const device half* xp{b} = {x_ptr_expr('x', f's{b}')};")
+            ha(f"    for (uint pp = 0; pp < {passes}u; pp++) {{ const uint rb0 = r0 + pp * {inner}u;")
+            for b in range(c_val):
+                ha(f"        float acc{b}[{inner}]; for (uint r = 0; r < {inner}u; r++) acc{b}[r] = 0.0f;")
+            ha(f"        for (uint it = 0; it < {iters}u; it++) {{")
+            ha(f"            const uint c = hl + {lpr}u * it, col0 = c * 16u;")
+            for b in range(c_val):
+                ha(f"            float4 xf{b}[4];")
+                for q in range(4):
+                    ha(f"            xf{b}[{q}] = float4(*(const device half4*)(xp{b} + col0 + {q * 4}u));")
+            ha(f"            const uint bit_base = ({window.chunks - 1}u - c) * {window.bits}u, word_base = bit_base >> 5;")
+            if max_off:
+                ha("            const uint sh = bit_base & 31u;")
+            ha(f"            #pragma unroll\n            for (uint r = 0; r < {inner}u; r++) {{")
+            ha("                const uint row = min(rb0 + r, m_rows - 1u);")
+            ha(f"                const device uint* stream = ecodes + (ulong)row * {wpr_c}u + word_base;")
+            for i in range(loads):
+                ha(f"                const uint raw{i} = word_base + {i}u < {window.wpr}u ? stream[{i}] : 0u;")
+            for i in range(n_words):
+                val = f"raw{i}"
+                if max_off:
+                    val += " >> sh"
+                    if i + 1 < loads:
+                        val += f" | (sh ? raw{i + 1} << (32u - sh) : 0u)"
+                ha(f"                const uint w{i} = {val};")
+            for q in range(4):
+                vals = ", ".join(f"lut[{s_e}]" for s_e in states[q * 4 : q * 4 + 4])
+                ha(f"                {{ const float4 vf = float4(half4({vals}));")
+                for b in range(c_val):
+                    ha(f"                  acc{b}[r] += dot(vf, xf{b}[{q}]);")
+                ha("                }")
+            ha("            }")
+            ha("        }")
+            ha(f"        #pragma unroll\n        for (uint r = 0; r < {inner}u; r++) {{")
+            ha("            const float sc = (float)escales[min(rb0 + r, m_rows - 1u)];")
+            for b in range(c_val):
+                ha(f"            float sv{b} = acc{b}[r];")
+                st = lpr // 2
+                while st >= 1:
+                    ha(f"            sv{b} += simd_shuffle_xor(sv{b}, {st}u);")
+                    st //= 2
+                ha(f"            if (hl == 0u && rb0 + r < m_rows) y[(ulong)s{b} * y_stride + rb0 + r] = sv{b} * sc;")
+            ha("        }")
+            ha("    }")
+            ha("}")
+
+        for c_val in range(5, max_c + 1):
+            ha(
+                f"inline void cw_f{fid}_c{c_val}("
+                "const device half* x, const device uint* ecodes, const device half* escales, const device half* lut, "
+                "device float* y, uint r0, uint m_rows, uint y_stride, uint x_div, uint p0, uint p1, uint hl) {"
+            )
+            for b in range(c_val):
+                sp = "p0" if b < 4 else "p1"
+                ha(f"    const uint s{b} = ({sp} >> {(b & 3) * 8}u) & 0xFFu;")
+                ha(f"    const device half* xp{b} = {x_ptr_expr('x', f's{b}')};")
+            ha("    for (uint r = 0; r < RPS; r++) {")
+            ha("        const uint row = min(r0 + r, m_rows - 1u);")
+            for b in range(c_val):
+                ha(f"        float acc{b} = 0.0f;")
+            ha(f"        const device uint* rcodes = ecodes + (ulong)row * {wpr_c}u;")
+            ha("        #pragma clang loop unroll(disable)")
+            ha(f"        for (uint it = 0; it < {iters}u; it++) {{")
+            ha(f"            const uint c = hl + {lpr}u * it, col0 = c * 16u;")
+            ha(f"            const uint bit_base = ({window.chunks - 1}u - c) * {window.bits}u, word_base = bit_base >> 5;")
+            if max_off:
+                ha("            const uint sh = bit_base & 31u;")
+            ha("            const device uint* stream = rcodes + word_base;")
+            for i in range(loads):
+                ha(f"            const uint raw{i} = word_base + {i}u < {window.wpr}u ? stream[{i}] : 0u;")
+            for i in range(n_words):
+                val = f"raw{i}"
+                if max_off:
+                    val += " >> sh"
+                    if i + 1 < loads:
+                        val += f" | (sh ? raw{i + 1} << (32u - sh) : 0u)"
+                ha(f"            const uint w{i} = {val};")
+            for q in range(4):
+                vals = ", ".join(f"lut[{s_e}]" for s_e in states[q * 4 : q * 4 + 4])
+                ha(f"            {{ const float4 vf = float4(half4({vals}));")
+                for b in range(c_val):
+                    ha(f"              acc{b} += dot(vf, float4(*(const device half4*)(xp{b} + col0 + {q * 4}u)));")
+                ha("            }")
+            ha("        }")
+            ha("        const float sc = (float)escales[row];")
+            for b in range(c_val):
+                ha(f"        float sv{b} = acc{b};")
+                st = lpr // 2
+                while st >= 1:
+                    ha(f"        sv{b} += simd_shuffle_xor(sv{b}, {st}u);")
+                    st //= 2
+                ha(f"        if (hl == 0u && r0 + r < m_rows) y[(ulong)s{b} * y_stride + r0 + r] = sv{b} * sc;")
+            ha("    }")
+            ha("}")
+
+    lines = []
+    a = lines.append
+    a("const uint tg = threadgroup_position_in_grid.x, u = threadgroup_position_in_grid.y;")
+    a("if (u >= plan[0]) return;")
+    a("const uint simd = simdgroup_index_in_threadgroup, lane = thread_index_in_simdgroup;")
+    a(f"const uint hw = lane >> {shift_lane}u, hl = lane & {mask_lane}u, tid = simd * 32u + lane;")
+    a("const uint m_rows = meta[0], x_div = meta[1], ntg = meta[2], p0_off = meta[3], p1_off = meta[4];")
+    a("const uint ec = plan[1u + u], eid = ec & 0xFFu, cnt = ec >> 8u, p0 = plan[p0_off + u];")
+    if max_c > 4:
+        a("const uint p1 = p1_off ? plan[p1_off + u] : 0u;")
+    a("const uint fid = exp_fid[eid];")
+    if has_nv:
+        a("threadgroup half2 tg_e2m1p[256]; threadgroup half tg_e4m3[256];")
+        a(
+            f"if (fid == 7u) {{ for (uint idx = tid; idx < 256u; idx += {sg * 32}u) "
+            "{ tg_e2m1p[idx] = half2(lut_e2m1[idx & 15u], lut_e2m1[idx >> 4u]); tg_e4m3[idx] = lut_e4m3[idx]; } }"
+        )
+        a("threadgroup_barrier(mem_flags::mem_threadgroup);")
+    a(f"const uint r0 = ((tg * SG + simd) * {groups_per_simd}u + hw) * RPS;")
+    a("if (r0 < m_rows) {")
+    a("    const device uint* ecodes = codes + exp_code_off[eid];")
+    a("    const device half* escales = scales + exp_scale_off[eid];")
+    a("    switch (fid) {")
+    for fid in active_fids:
+        a(f"      case {fid}u:")
+        if fid == 7:
+            a("        { const device uchar* env_s = nv_scales + exp_nv_scale_off[eid]; const float eout = nv_outer[eid];")
+            for cv in range(1, max_c + 1):
+                kw = "if" if cv == 1 else ("else" if cv == max_c else "else if")
+                cond = f" (cnt == {cv}u)" if cv < max_c else ""
+                p_args = "p0, hl" if cv <= 4 else "p0, p1, hl"
+                a(f"          {kw}{cond} cw_f7_c{cv}(x_raw, ecodes, env_s, eout, tg_e2m1p, tg_e4m3, y, r0, m_rows, m_rows, x_div, {p_args});")
+            a("        } break;")
+        else:
+            lut_arg = f"(scalar_luts + {scalar_fids.index(fid) * 4096}u)"
+            for cv in range(1, max_c + 1):
+                kw = "if" if cv == 1 else ("else" if cv == max_c else "else if")
+                cond = f" (cnt == {cv}u)" if cv < max_c else ""
+                p_args = "p0, hl" if cv <= 4 else "p0, p1, hl"
+                a(f"        {kw}{cond} cw_f{fid}_c{cv}(x, ecodes, escales, {lut_arg}, y, r0, m_rows, m_rows, x_div, {p_args});")
+            a("        break;")
+    a("    }")
+    a("}")
+    in_names = ["x", "codes", "scales", "exp_fid", "exp_code_off", "exp_scale_off", "scalar_luts", "plan", "meta"]
+    if has_nv:
+        in_names += ["x_raw", "nv_scales", "exp_nv_scale_off", "nv_outer", "lut_e2m1", "lut_e4m3"]
+    tag = "_".join(str(f) for f in active_fids)
+    _GROUPED_C8[key] = mx.fast.metal_kernel(
+        name=f"ink_pmoe_l1_w{max_c}_n{n}_f{tag}_r{rps}_s{sg}_l{lpr}",
+        input_names=in_names,
+        output_names=["y"],
+        header="\n".join(header),
+        source="\n".join(lines),
+    )
+    return _GROUPED_C8[key]
 
 
 def bind_operations(fn, **replacements):
@@ -224,15 +584,74 @@ def grouped_kernel(n, fids, rps, sg, lpr):
 def grouped_side(side, x, eids, x_div, x_raw=None, *, plan=None):
     """The grouped periodic kernel with the single-token lanes and rows per thread.
 
-    Each work unit decodes one expert's weights once for up to four slots and keeps
-    one accumulator per slot. A fused router can supply its plan directly."""
+    Uses lean active-format shaders with hoisted FP32 activations and groups up to
+    eight slots per expert work unit when T >= 5 (ns > 32) while keeping zero extra
+    plan overhead for T <= 4 via the fused router plan."""
     import mlx.core as mx
+    import numpy as np
     from runtime_mlx.inkling import fast_kernels as fk
 
     if single_token_path(side, x_div) != "periodic":
         raise ValueError("grouped invariance is only defined for periodic sides")
     ns = int(eids.size)
     sg, rps, lpr = (4 if side.n_cols == 2048 else 8), 4, 16
+    if not hasattr(side, "_active_fids"):
+        side._active_fids = tuple(sorted(set(np.asarray(side.exp_fid).tolist())))
+        side._scalar_fids = fk._moe_scalar_fids(tuple(side.fids))
+    active_fids = side._active_fids
+    scalar_fids = side._scalar_fids
+    wide_ok = all(f == 7 or f in fk._RTR_FORMAT for f in active_fids) and side.n_experts == 128
+
+    if wide_ok:
+        max_c = 8 if ns > 32 else 4
+        if max_c == 8:
+            ids = (eids if eids.dtype == mx.uint32 else eids.astype(mx.uint32)).reshape(-1)
+            plan_cap = 256
+            plan_arr = _plan_c8_kernel(active_fids, plan_cap=plan_cap, n_experts=side.n_experts)(
+                inputs=[ids, side.exp_fid, fk._u32(ns)],
+                grid=(128, 1, 1),
+                threadgroup=(128, 1, 1),
+                output_shapes=[(1 + 3 * plan_cap,)],
+                output_dtypes=[mx.uint32],
+            )[0]
+            p0_off, p1_off = 1 + plan_cap, 1 + 2 * plan_cap
+        else:
+            if plan is None:
+                ids = (eids if eids.dtype == mx.uint32 else eids.astype(mx.uint32)).reshape(-1)
+                plan_arr = fk._make_moe_plan_only_kernel(side.fids, plan_cap=256, n_experts=128)(
+                    inputs=[ids, side.exp_fid, fk._u32(ns)],
+                    grid=(128, 1, 1),
+                    threadgroup=(128, 1, 1),
+                    output_shapes=[(513,)],
+                    output_dtypes=[mx.uint32],
+                )[0]
+            elif plan.dtype != mx.uint32 or plan.size not in (129, 513) or ns > plan.size // 2:
+                raise ValueError("invalid expert plan for this block")
+            else:
+                plan_arr = plan
+            p0_off, p1_off = 1 + plan_arr.size // 2, 0
+        ntg = fk._moe_row_blocks(side.m_rows, side.n_cols, sg, rps, lpr)
+        kernel = _grouped_wide_kernel(side.n_cols, active_fids, scalar_fids, rps, sg, lpr, max_c)
+        tail = [(x if x_raw is None else x_raw).reshape(-1), *side._nv_args] if 7 in active_fids else []
+        return kernel(
+            inputs=[
+                x.reshape(-1),
+                side.codes,
+                side.scales,
+                side._kern_fid,
+                side.exp_code_off,
+                side.exp_scale_off,
+                side._lut_args[-1],
+                plan_arr,
+                fk._u32(side.m_rows, x_div, ntg, p0_off, p1_off),
+                *tail,
+            ],
+            grid=(ntg * sg * 32, ns, 1),
+            threadgroup=(sg * 32, 1, 1),
+            output_shapes=[(ns, side.m_rows)],
+            output_dtypes=[mx.float32],
+        )[0]
+
     if plan is None:
         ids = (eids if eids.dtype == mx.uint32 else eids.astype(mx.uint32)).reshape(-1)
         plan = fk._make_moe_plan_only_kernel(side.fids, plan_cap=256, n_experts=128)(
@@ -396,12 +815,22 @@ def dense_rows(stage, x_rot_f16, T):
 def lut_rows(stage, x_rot_f16, T):
     """The single-token dense kernel's geometry (rows and SIMD groups) compiled for T tokens.
 
-    A hypothesis until the bits match: the kernel template takes T as a parameter."""
+    Chunks blocks wider than 8 tokens into 8-token tiles to prevent severe register
+    spilling in the per-token accumulator/activation arrays on base M5."""
     import mlx.core as mx
     from runtime_mlx.inkling import fast_kernels as fk
 
     if fk._is_m4():
         raise ValueError("expected M5 dispatch geometry")
+    if T > 8:
+        x = x_rot_f16.reshape(stage.n_mats, T, stage.n)
+        return mx.concatenate(
+            [
+                lut_rows(stage, mx.contiguous(x[:, i : i + 8]), min(8, T - i))
+                for i in range(0, T, 8)
+            ],
+            axis=0,
+        )
     rps, sg, ntg = (2, 4, 160) if stage.total_out <= 3072 else (2, 8, 160)
     if stage.n == 8192 and stage.total_out == 256:
         rps, sg = 1, 2

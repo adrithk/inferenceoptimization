@@ -222,3 +222,17 @@ Unlike the experts, dense weights are shared by every token, so a single-token k
 ```sh
 ./inkling invariant > runs/invariant.json
 ```
+
+### Pre-load cooldown fix and 3-way matched 20-minute AC soaks
+
+Earlier AC soaks loaded the 9.2 GB weights *before* sleeping through the 10-minute thermal cooldown, allowing macOS to evict 3–5 GB of weights before request 0 (which caused every request in the earlier 84-request AC serial soak to record `pageouts`). [`limits.soak`](../src/inkbench/limits.py) now cools down to `nominal` *before* loading the model while preserving the report schema.
+
+Re-running all three modes across matched 1,200-second AC soaks (`context=19`, 256 tokens, 600-second pre-load cooldown) on the same quiet overnight host confirmed full weight residency and sustained throughput gains ([soak-ac-serial-v2.json](../evidence/m5/soak-ac-serial-v2.json), [soak-ac-exact-upstream.json](../evidence/m5/soak-ac-exact-upstream.json), [soak-ac-exact-m5.json](../evidence/m5/soak-ac-exact-m5.json)):
+
+| Mode | Requests | Exact | Clean (`[]`) | Model paging | Sustained decode tok/s | 5-min windows (tok/s) | Left `nominal` |
+| --- | ---: | ---: | ---: | ---: | ---: | --- | ---: |
+| `serial` | 88 | 88/88 | 80 | 1 | 19.01 (19.05 clean) | `21.13 → 18.94 → 18.17 → 17.75` | 130.9 s |
+| `exact-upstream` | 97 | 97/97 | 63 | 3 | 21.11 (21.46 clean) | `23.69 → 20.99 → 20.04 → 19.60` | 92.8 s |
+| **`exact-m5`** | **106** | **106/106** | **64** | **0** | **23.09 (22.98 clean)** | **`25.77 → 23.23 → 21.92 → 21.35`** | **159.2 s** |
+
+`exact-m5` sustained **+21.4%** higher throughput than `serial` (**+9.4%** over upgraded `exact-upstream`) with **zero model paging** across all 106 requests and stayed thermally `nominal` longer than both baselines.

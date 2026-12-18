@@ -259,6 +259,69 @@ class LimitTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "corrupt"):
             soak_report(write(rows))
 
+    def test_soak_cools_before_model_load_and_writes_valid_report(self):
+        from unittest.mock import patch
+        from inkbench import host, limits
+
+        events = []
+        ids = [1, 2, 3, 4]
+        clock = [100.0]
+
+        def fake_perf():
+            t = clock[0]
+            clock[0] += 1.0
+            return t
+
+        def fake_recover(seconds, *, require_ac=False):
+            events.append(("recover", seconds, require_ac))
+
+        class FakeEngine:
+            machine = {"chip": "Apple M5"}
+            token = "key"
+
+            def __init__(self, drafter, chunk):
+                events.append(("load", drafter, chunk))
+                self.mx = type(
+                    "MX",
+                    (),
+                    {
+                        "gpu": "gpu",
+                        "device_info": staticmethod(
+                            lambda _: {"max_recommended_working_set_size": 1}
+                        ),
+                        "get_active_memory": staticmethod(lambda: 1),
+                    },
+                )()
+
+            def run(self, text, mode, ctx, tokens, profile=None):
+                events.append(("run", mode))
+                return run(clock[0], 19, ids, mode=mode)
+
+        with tempfile.TemporaryDirectory() as tmp:
+            out = Path(tmp) / "soak.jsonl"
+            with (
+                patch.object(limits, "Engine", FakeEngine),
+                patch.object(host, "recover", side_effect=fake_recover),
+                patch.object(host, "sample", side_effect=lambda: sample(clock[0])),
+                patch.object(host, "power_source", return_value=host.AC),
+                patch.object(limits.time, "perf_counter", side_effect=fake_perf),
+            ):
+                limits.soak(
+                    out,
+                    drafter="none",
+                    mode="serial",
+                    tokens=4,
+                    seconds=2,
+                    cooldown=60,
+                    require_ac=True,
+                )
+            self.assertEqual(events[0], ("recover", 60, True))
+            self.assertEqual(events[1], ("load", "none", 32))
+            report = soak_report(out)
+            self.assertTrue(report["setup"]["require_ac"])
+            self.assertEqual(report["summary"]["runs"], 1)
+            self.assertEqual(report["summary"]["exact"], 1)
+
 
 if __name__ == "__main__":
     unittest.main()

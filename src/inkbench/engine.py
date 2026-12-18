@@ -195,6 +195,12 @@ class Engine:
                 draft_len=width,
                 **opts,
             )
+        if mode == "m5":
+            from . import m5_decode
+
+            return m5_decode.stream(
+                target, rt.drafter, ids, trace=trace, **opts
+            )
         if mode == "upstream" and trace is None and synthetic is None:
             return stream_dspark(target, rt.drafter, ids, **opts)
         if mode not in (

@@ -34,7 +34,7 @@ def _main():
     parser.add_argument(
         "--mode",
         default=None,
-        help="serial, upstream, nocopy, copy8, linear2..8, skip, calibrated, adaptive, exact-linear4, exact-upstream",
+        help="serial, upstream, nocopy, copy8, linear2..8, skip, calibrated, adaptive, exact-linear4, exact-upstream, exact-m5",
     )
     parser.add_argument("--modes", nargs="+")
     parser.add_argument("--aa-pairs", type=int, default=4)

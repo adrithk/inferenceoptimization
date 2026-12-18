@@ -151,3 +151,51 @@ class ExactTests(unittest.TestCase):
         with self.assertRaisesRegex(RuntimeError, "intentional"):
             v.run([1, 2, 3], None, all_logits=True)
         self.assertEqual(v.paths, ())
+
+    def test_stage_sg8_accepts_contiguous_without_copy_and_legacy_transposed(self):
+        from inkbench.exact import _stage
+
+        seen = []
+        orig = SimpleNamespace(n_mats=5, n=16)
+        fake_mx = SimpleNamespace(contiguous=lambda arr: np.ascontiguousarray(arr))
+        with patch("inkbench.exact.projection.project", side_effect=lambda s, x, T: seen.append((x, T)) or x):
+            stage = _stage(orig, fake_mx)
+            direct = np.arange(5 * 6 * 16, dtype=np.float16).reshape(5 * 6, 16)
+            out = stage.matmul_rotated_sg8_f16(direct, T=6, rb=1, sg=8, ntg=160)
+            self.assertIs(out, direct)
+            self.assertEqual(seen[-1][1], 6)
+
+            transposed = np.zeros((5, 16, 8), dtype=np.float16)
+            transposed[:, :, :6] = direct.reshape(5, 6, 16).transpose(0, 2, 1)
+            out2 = stage.matmul_rotated_sg8_f16(transposed, T=6)
+            np.testing.assert_array_equal(out2.reshape(-1), direct.reshape(-1))
+
+            with self.assertRaises(ValueError):
+                stage.matmul_rotated_sg8_f16(direct, T=9)
+            with self.assertRaises(ValueError):
+                stage.matmul_rotated_sg8_f16(np.zeros((5, 16, 4), dtype=np.float16), T=4)
+
+    def test_m5_decode_selection_and_shortlist(self):
+        from inkbench import m5_decode
+
+        self.assertEqual(decoder("exact-m5"), "m5")
+        # Very low step-1 prob falls back to serial T=1.
+        self.assertEqual(m5_decode.select_linear_length([0.1, 0.9, 0.9], 100), 1)
+        # Near-certain chain selects full available length up to max_T.
+        self.assertEqual(
+            m5_decode.select_linear_length([0.99] * 7, 100, max_T=8), 8
+        )
+        # Moderate probabilities stop at the M5-Air break-even width instead of over-drafting.
+        self.assertIn(
+            m5_decode.select_linear_length([0.75, 0.50, 0.20, 0.10], 100), (2, 3)
+        )
+        self.assertEqual(m5_decode.draft_depth(0.30, 8, 8), 3)
+        self.assertEqual(m5_decode.draft_depth(0.60, 8, 8), 5)
+        self.assertEqual(m5_decode.draft_depth(0.85, 8, 8), 7)
+        self.assertEqual(m5_decode.COPY_MAX_T, 16)
+        self.assertEqual(m5_decode.SHORTLIST_LIMIT, 16384)
+        sl = m5_decode.shortlist_subset(
+            SimpleNamespace(shortlist_ids=np.arange(32768, dtype=np.int32)), limit=16384
+        )
+        self.assertEqual(sl.shape, (16384,))
+        self.assertIsNone(m5_decode.shortlist_subset(SimpleNamespace(shortlist_ids=None)))

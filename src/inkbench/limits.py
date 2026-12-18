@@ -168,8 +168,25 @@ def soak(
     if tokens < 2 or seconds < 1 or cooldown < 0 or ctx < 0:
         raise ValueError("invalid soak dimensions")
     host.check_ac(require_ac)
+    out_path = Path(path)
+    if out_path.exists():
+        raise FileExistsError(out_path)
+    # Cool down before loading the ~9 GB model so macOS does not evict resident
+    # weight pages during a long idle window before request 0.
+    a = host.sample()
+    host.check_ac(require_ac, a)
+    host.recover(cooldown, require_ac=require_ac)
+    b = host.sample()
+    host.check_ac(require_ac, b)
+    cooled = dict(
+        stage="cooldown",
+        seconds=b["at"] - a["at"],
+        before=a,
+        after=b,
+        issues=host.issues(a, b),
+    )
     text = REPLAY[2]
-    with Path(path).open("x") as f:
+    with out_path.open("x") as f:
         eng = load(
             f,
             "soak",
@@ -183,6 +200,7 @@ def soak(
             profile_hash=digest(profile) if profile else None,
             require_ac=require_ac,
         )
+        write(f, cooled)
         ref = eng.run(text, "serial", ctx, tokens)
         ref.update(stage="reference")
         write(f, ref)
@@ -193,22 +211,7 @@ def soak(
             write(f, warm)
             host.check_ac(require_ac, warm["after"])
             if warm["ids"] != ref["ids"]:
-                raise RuntimeError("warmup diverged from serial, skipping cooldown")
-        a = host.sample()
-        host.check_ac(require_ac, a)
-        host.recover(cooldown, require_ac=require_ac)
-        b = host.sample()
-        write(
-            f,
-            dict(
-                stage="cooldown",
-                seconds=b["at"] - a["at"],
-                before=a,
-                after=b,
-                issues=host.issues(a, b),
-            ),
-        )
-        host.check_ac(require_ac, b)
+                raise RuntimeError("warmup diverged from serial, skipping soak")
         start = time.perf_counter()
         heavy = 0
         index = 0

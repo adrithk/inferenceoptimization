@@ -114,7 +114,7 @@ if __name__ == "__main__":
 @contextmanager
 def split_ops(mx, trace):
     """Force graph boundaries only in the attribution pass. No nested labels."""
-    from . import attention, invariant
+    from . import attention, dense, invariant, m5_decode
     from runtime_mlx.inkling import model as m
     from runtime_mlx.inkling import fast_kernels as fk
     from runtime_mlx.inkling.drafter import DSparkDrafterMLX as Draft
@@ -166,6 +166,7 @@ def split_ops(mx, trace):
     targets = [
         (invariant, "grouped_side", "experts"),
         (invariant, "head_rows", "head"),
+        (dense, "project", "attention_projection"),
         (invariant, "dense_rows", "attention_projection"),
         (invariant, "direct_swiglu", "activation"),
         (attention, "attention", "attention"),
@@ -179,6 +180,7 @@ def split_ops(mx, trace):
         (m, "swiglu_rht_1152_fast", "activation"),
         (Draft, "propose_gpu", "draft"),
         (Draft, "propose_eagle2_forest_gpu", "draft"),
+        (m5_decode, "propose_linear_probs", "draft"),
         (Draft, "push_context", "draft_context"),
     ]
     with ExitStack() as stack:

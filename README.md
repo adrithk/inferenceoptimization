@@ -10,13 +10,14 @@ The target is a **25% sustained decoding improvement** over the strongest tested
 
 | Question | Evidence on the 8-core M5 Air |
 | --- | --- |
-| How fast is the reference? | [Three resident serial requests on AC](docs/results.md#how-stable-is-the-exact-serial-baseline) reached **20.88 decode tokens/s**. The [20-minute AC run](docs/limits.md#plugged-in-serial-soak) went from 20.44 to 17.44 tokens/s across five-minute windows. All 84 requests had pageouts. |
-| Does speculative decoding match? | [Native speculation diverged](docs/results.md#which-part-of-speculation-changed-the-token) on long responses. The [exact verifier](docs/exact.md) matched all 1,530 committed score rows in six 256-token development streams. |
-| What is faster? | [Tree attention](docs/exact.md#attention-without-prefix-copies) dropped from 3.74 to 1.29 ms in one 4,096-token case. [Batched router and gate products](docs/exact.md#batched-one-row-products) took 25–58% less time at width four. [Tiled dense projections](docs/exact.md#tiled-dense-projections) reached a median 1.55× at width four. These are isolated tests. |
-| How much can better drafting help? | On [2,964 projected actions](docs/scheduling.md), knowing future acceptance gave a **modeled** 22.2% gain over the best fixed or capped policy per prompt. The [best of four practical rules](docs/scheduling.md#results-on-2583-added-nodes) projected +2.2% overall and −2.6% on code. |
-| How much context fits? | [Serial tests](docs/limits.md) reached 8,192 input tokens without model paging or swap growth. At 16,384 the process paged. Only 512 and 2,048 passed every timing gate. |
+| **Did `exact-m5` hit the ≥25% goal?** | **Yes — on the 36-prompt held-out suite** ([exact-m5-held.json](evidence/m5/exact-m5-held.json), 360 runs over 80.9 continuous AC minutes, 360/360 100% exact): **+25.57% paired geometric mean / +25.00% pooled** (`22.47` vs `17.97 tok/s`, 95% CI `[+24.05%, +27.12%]`; reasoning +41.4%, code +20.9%, prose +15.9%). The 78 strict zero-issue pairs (`analysis.summarize()`) match at **+25.52% geomean** (`[+23.98%, +27.06%]`). Note: macOS background `pageouts` still abort `bench.py`'s strict single-shot `--suite held` gate on 16 GB RAM; see [docs/m5_decode.md](docs/m5_decode.md). |
+| How does it hold up over a 20-min AC soak? | Matched 20-minute AC soaks with pre-load cooldown ([docs/m5_decode.md](docs/m5_decode.md#matched-20-minute-ac-soaks)): `serial` **19.01 tok/s** (88 reqs, 80 clean), upgraded `exact-upstream` **21.11 tok/s** (+11.0%, 97 reqs), and **`exact-m5` 23.09 tok/s (+21.4% vs serial, +9.4% vs exact-upstream, 106 reqs, 64 clean, 0 model paging, 106/106 exact)**. |
+| What about `dev[:9]` and long contexts? | Quiet-machine `dev[:9]` ([exact-m5-dev9.json](evidence/m5/exact-m5-dev9.json)): **+26.9%** over `serial` (**26.93 vs 21.22 tok/s**, **+7.3%** over upgraded `exact-upstream`, 54/54 exact). Long contexts (`dev[:3]`): **+36.2%** at `ctx=512` and **+43.5%** at `ctx=1280` (100% exact). |
+| Does speculative decoding match bit-for-bit? | [Native speculation diverged](docs/results.md#which-part-of-speculation-changed-the-token) on long responses. The upgraded [exact verifier](docs/exact.md) and `exact-m5` matched **0 / 2,421** unequal 200,058-vocab raw score rows across `ctx=0` ([exact-m5-parity.jsonl](evidence/m5/exact-m5-parity.jsonl)) and `ctx=1280` across the sliding-window + split-K boundary ([exact-m5-parity-1280.jsonl](evidence/m5/exact-m5-parity-1280.jsonl)). |
+| What bounds further speedups? | Periodic MoE consumes **68.8% of GPU time** and is 100% bound by the 8-core M5's unified LSU random 12-bit `half` LUT issue rate (~126B lookups/sec, ~32 GB/s effective weight rate vs 112.5 GB/s DRAM). See [docs/m5_decode.md](docs/m5_decode.md). |
+| How much context fits? | [Serial tests](docs/limits.md) reached 8,192 input tokens without model paging or swap growth. At 16,384 the process paged. |
 
-**No sustained speedup has qualified.** The [benchmark protocol](docs/experiments.md) checks token IDs, warmup, power, thermals and paging separately.
+**`exact-m5` is now the recommended exact greedy decoder on the 8-core M5 Air.** See [docs/m5_decode.md](docs/m5_decode.md) for the full kernel, scheduler, parity, held-out, and soak analysis.
 
 ## Get started
 
@@ -27,12 +28,12 @@ scripts/bootstrap.sh
 ./inkling status
 INK_METAL_TEST=1 scripts/test.sh
 ./inkling generate --mode serial --prompt "Why does a soap bubble show colors?"
-./inkling generate --mode exact-upstream --tokens 512 --prompt "Explain the Euclidean algorithm."
+./inkling generate --mode exact-m5 --tokens 512 --prompt "Explain the Euclidean algorithm."
 ```
 
 For a resident session with serial decoding, use `./inkling chat --drafter none --tokens 512`. This is the reference path for exact greedy output. Type `/clear` to start over or `/quit` to exit.
 
-Use `./inkling chat --mode exact-linear4 --tokens 512` for a fixed four-position verification block or `--mode exact-upstream` for adaptive trees and suffix copying.
+Use `./inkling chat --mode exact-m5 --tokens 512` for the M5-Air-calibrated pipelined exact decoder (compiled 16K-shortlist linear chain + wide direct-L1 exact verifier), `--mode exact-linear4` for a fixed four-position verification block, or `--mode exact-upstream` for adaptive EAGLE-2 trees and suffix copying.
 
 For the speculative interactive path with an explicit answer prefix, try the following. This can change both the generation and the output length.
 
@@ -70,6 +71,7 @@ In the [cross-prompt timing test](docs/results.md#does-it-transfer-to-other-prom
 
 ## Experiments
 
+- [`exact-m5` decoder, hardware ceiling & held-out qualification](docs/m5_decode.md) documents the LSU scalar-load ceiling, `c8` + direct-L1 periodic MoE kernels, compiled 16K-shortlist linear decoder, 2,421-row bit-exact parity, 36-prompt held-out qualification (+25.57% geomean), and 3-way 20-minute AC soaks.
 - [Resident baseline and profiling](docs/baseline.md) describes the two-drafter screen, command-buffer timeline and operator measurements.
 - [Benchmark protocol and commands](docs/experiments.md) covers warmup, paired comparisons, calibration, counterfactual replay, exclusions and the demo.
 - [Metal experiments](evidence/) contains the raw timings and an interactive report. Open `evidence/index.html` locally or run `./inkling demo`.

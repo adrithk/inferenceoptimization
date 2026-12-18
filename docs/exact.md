@@ -130,3 +130,12 @@ The [combined replay](../evidence/m5/regression-dense.jsonl) exercised tiled pro
 ```sh
 PYTHONPATH=src:.local/upstream .venv/bin/python -m inkbench.dense_probe > runs/dense-tile.json
 ```
+
+## Wide direct-L1 periodic experts and `exact-m5`
+
+Subsequent profiling on the 8-core M5 Air identified four additional exact-verifier bottlenecks and led to the M5-calibrated decoder [`exact-m5`](m5_decode.md):
+
+- **Contiguous `sg8` dense inputs (`T=5..8`):** [`_stage.sg8`](../src/inkbench/exact.py) now consumes `[n_mats * T, n]` directly and skips `transpose_for_sg8=True`, removing 48 transpose+copy round-trips per verification block.
+- **`lut_rows` `T>8` tiling:** [`invariant.lut_rows`](../src/inkbench/invariant.py) chunks widths above 8 into 8-token tiles, eliminating register spilling (`T=16` dropped from `140.75 ms → 32.12 ms`, 4.4× faster).
+- **Unrolled `c1..c8` periodic MoE with direct-L1 `scalar_luts`:** [`invariant._grouped_wide_kernel`](../src/inkbench/invariant.py) groups up to 8 slots per expert work unit at `T >= 5` using pure scalar accumulators and reads `scalar_luts` directly from device L1 instead of staging an 8 KiB `threadgroup half tg_lut[4096]` copy + barrier per threadgroup (`-0.20` to `-1.69 ms` across `T=2..8` on top of `-4.3` to `-10.8 ms` from `c8`).
+- **Bit-exact parity on the updated revision:** Fresh parity checks matched **0 / 2,295** unequal 200,058-vocab raw score rows at `ctx=0` across `exact-m5`, `exact-upstream`, and `exact-linear4` ([exact-m5-parity.jsonl](../evidence/m5/exact-m5-parity.jsonl)), plus **0 / 126** unequal score rows at `ctx=1280` across the sliding-window and split-K boundary ([exact-m5-parity-1280.jsonl](../evidence/m5/exact-m5-parity-1280.jsonl)). See [docs/m5_decode.md](m5_decode.md) for the held-out and 20-minute AC soak results.
