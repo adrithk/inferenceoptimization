@@ -90,6 +90,37 @@ def write(rows):
 
 
 class LimitTests(unittest.TestCase):
+    def test_complete_ac_run_is_still_disqualified_by_paging(self):
+        from inkbench import ROOT, host
+        from inkbench.limits import rate
+
+        folder = ROOT / "evidence/m5"
+        ac = json.loads((folder / "soak-ac.json").read_text())
+        battery = json.loads((folder / "soak.json").read_text())
+        runs = ac["runs"]
+        self.assertTrue(ac["setup"]["require_ac"])
+        self.assertTrue(ac["summary"]["completed_window"])
+        self.assertFalse(battery["summary"]["completed_window"])
+        self.assertEqual(len(runs), 84)
+        self.assertEqual({r["power"] for r in runs}, {host.AC})
+        self.assertEqual(
+            {r["ids_hash"] for r in runs}, {battery["runs"][0]["ids_hash"]}
+        )
+        self.assertTrue(
+            all(
+                r["exact"] and "pageouts" in r["issues"] and not r["valid"]
+                for r in runs
+            )
+        )
+        self.assertIsNone(ac["summary"]["decode_tps_clean"])
+        self.assertAlmostEqual(ac["summary"]["decode_tps_all"], rate(runs))
+        self.assertEqual(len(ac["windows"]), 4)
+        for w in ac["windows"]:
+            t = w["start_s"]
+            subset = [r for r in runs if t <= r["start_s"] < t + 300]
+            self.assertEqual(w["runs"], len(subset))
+            self.assertAlmostEqual(w["decode_tps_all"], rate(subset))
+
     def test_study_exports_require_one_revision_and_a_consistent_power_source(self):
         from inkbench import host, results, study
 

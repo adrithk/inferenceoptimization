@@ -6,18 +6,18 @@ Updated 17 December 2026, Pacific time. The last tested code before this guide i
 
 The goal is **25% higher sustained single-stream decode throughput** than the strongest compatible baseline for Inkling 2 Mini, LookAtMyQuant 8.9 GB, on the 8-core M5 MacBook Air with 16 GB. Preserve greedy output, the packed weights, 32-token prefill chunks and the FP16 KV cache. The optimized verifier is integrated. **A sustained end-to-end win is still unproven.**
 
-**Current AC capture.** A new serial soak started with external power at 16:40 Pacific on 17 December. At this checkpoint the load and reference rows were written and the ten-minute cooldown had begun. The load recorded swap growth and pageouts. The planned timed window is 1,200 seconds. Check the process and log before loading any model. A quiet log during cooldown is normal.
+**Current AC capture.** The [serial soak](evidence/m5/soak-ac.json) finished all 1,200 seconds. All 84 requests matched, but every request had pageouts. An integrated development screen started at 17:11 Pacific on December 17. Check the process and log before loading a model. The local paths below are relative to the original checkout.
 
 ```sh
 git status --short --branch
 git log -4 --oneline
 pmset -g batt
 pgrep -fl 'inkbench.cli|inkbench.regression'
-tail -5 .local/dec17-soak2.log
-wc -l runs/dec17/soak-ac2.jsonl
+tail -5 .local/dec17-exact-screen.log
+wc -l runs/dec17/exact-screen-ac.jsonl
 ```
 
-Only one inference process fits comfortably. If the soak is running, let it finish. If the file ends at load, reference or cooldown and the process is gone, it contains no timed requests. Keep interrupted files and use fresh output paths for new captures. Local files under `runs/` and `.local/` are intentionally ignored. On a different checkout follow the [README](README.md) to restore the pinned environment.
+Run only one model process at a time. If the screen is running, let it finish. Preserve interrupted logs and use fresh paths for new captures. Local files under `runs/` and `.local/` are intentionally ignored. On a different checkout follow the [README](README.md) to restore the pinned environment.
 
 ## What works
 
@@ -29,7 +29,7 @@ Only one inference process fits comfortably. If the soak is running, let it fini
 
 ## Next measurements, in order
 
-1. **Check the AC serial result.** Export after the process exits. Inspect `completed_window`, exact and clean request counts, thermal windows, host flags, model page-ins and swap growth. Preserve an incomplete result as diagnostic. If a fresh capture is needed, use the command below with a new name. Check for actual AC power first. A discharging battery invalidates a stale AC header.
+1. **Keep the AC serial result diagnostic.** The first and last five-minute windows pooled 20.44 and 17.44 tok/s. The [breakdown](docs/limits.md#plugged-in-serial-soak) separates 23 requests with reads by the model process, two with memory growth and 59 with background flags. Repeat only if memory conditions change materially. A discharging battery invalidates a stale AC header.
 
 ```sh
 PYTHONPATH=src .venv/bin/python -m inkbench.limits soak runs/dec17/soak-ac2.jsonl

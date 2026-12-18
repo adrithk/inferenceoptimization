@@ -1,8 +1,8 @@
 # Context limits, sustained runs and batch-invariant kernels
 
-December 16, 2026 · 8-core M5 · 16 GB · 32-token prefill chunks
+December 16–17, 2026 · 8-core M5 · 16 GB · 32-token prefill chunks
 
-The ladder ran on AC power and the soak on battery, both with the serial decoder and no drafter. The parity and timing runs loaded the default drafter, and each section gives its power source.
+The ladder ran on AC power. The serial soak ran separately on battery and on AC, with no drafter. The parity and timing runs loaded the default drafter, and each section gives its power source.
 
 This page covers the Phase 1 context ladder and the tools added for the sustained soak, the multi-prompt parity check, correction costs and batch-invariant kernels.
 
@@ -68,9 +68,25 @@ The first serial soak ([evidence](../evidence/m5/soak.json)) ran on battery. It 
 | 300–600 s | 20 | 16.58 tok/s |
 | 600–759 s | 9 | 16.61 tok/s |
 
-The last window ran at 0.86 of the first. The thermal state left "nominal" after 90 seconds and stayed "fair". Requests without swap activity still fell from 21.4 to about 17 tok/s, so the decline is thermal. Paging costs another 2 tok/s on the requests it hits. Only two requests passed the strict timing gate. System pageouts flagged 47 of 50 requests. Twenty-nine requests also read pages into the model process, which the ladder classifies as model paging. Apart from the first request, each of these read under 5 MB. The first request reread 4.7 GB from disk, because the model had been paged out during the ten-minute idle period. Its time to first token was 17 s. Afterward it ranged from 0.24 to 0.41 s, with a median of 0.31 s.
+The last window ran at 0.86 of the first. The thermal state left "nominal" after 90 seconds and stayed "fair". Throughput also fell on requests with no swapouts, consistent with thermal slowdown. Requests with swapouts averaged about 2 tok/s less than the other warm requests. Only two requests passed the strict timing gate. System pageouts flagged 47 of 50 requests. Twenty-nine requests also read pages into the model process, which the ladder classifies as model paging. Apart from the first request, each of these read under 5 MB. The first request reread 4.7 GB from disk, because the model had been paged out during the ten-minute idle period. Its time to first token was 17 s. Afterward it ranged from 0.24 to 0.41 s, with a median of 0.31 s.
 
-**The 20.88 tok/s baseline is a cool-machine figure.** On this fanless Air, serial decoding sustains about 17 tok/s on battery once it warms up. The provisional 26.1 tok/s target is 25% above the cool figure. A 25% sustained gain over this soak would be about 21.3–22 tok/s. That target is pending a soak on AC power with fewer background applications. Every comparison must use the same thermal history, because a candidate measured cool would look about 25% faster from thermals alone.
+### Plugged-in serial soak
+
+The [AC run](../evidence/m5/soak-ac.json) completed the 1,200-second window on December 17. All 84 responses matched the same 256-token reference as the battery run. **Every request recorded system pageouts.** These numbers describe performance with memory pressure. None qualifies as a clean baseline.
+
+| Request start | Requests | Pooled decode |
+| --- | ---: | ---: |
+| 0–300 s | 23 | 20.44 tok/s |
+| 300–600 s | 21 | 17.71 tok/s |
+| 600–900 s | 20 | 17.47 tok/s |
+| 900–1,200 s | 20 | 17.44 tok/s |
+| Entire run | 84 | 18.25 tok/s |
+
+The final request extended elapsed time to 1,213.46 seconds. Prefill and decoding occupied 99.63% of elapsed time. The first request with a non-nominal thermal reading started at 126.53 seconds. The last five-minute group ran 14.7% slower than the first. Thermal state and paging both varied, so their individual effects cannot be isolated from this run.
+
+The first request after the ten-minute cooldown read 3.04 GB from disk and took 10.27 seconds to produce the first token. The other 83 requests took 0.24–0.33 seconds to do so. The pressure classifier counted 23 requests with reads by the model process, two with memory growth and 59 with background-only flags. The latter still fail the timing gate.
+
+The earlier [20.88 tok/s result](results.md#how-stable-is-the-exact-serial-baseline) measures three warm requests on a cool machine. The sustained goal remains a relative 25% gain over the strongest eligible baseline under matched conditions. Comparing a cool candidate with a throttled baseline would overstate the improvement.
 
 ## Parity on the development prompts
 

@@ -10,7 +10,7 @@ The target is a **25% sustained decoding improvement** over the strongest tested
 
 | Question | Evidence on the 8-core M5 Air |
 | --- | --- |
-| How fast is the reference? | [Three resident serial requests on AC](docs/results.md#how-stable-is-the-exact-serial-baseline) reached **20.88 decode tokens/s** on one prompt. A [battery soak](docs/limits.md#sustained-throughput) fell from 21.4 to about 17 tokens/s as the Air warmed. |
+| How fast is the reference? | [Three resident serial requests on AC](docs/results.md#how-stable-is-the-exact-serial-baseline) reached **20.88 decode tokens/s**. The [20-minute AC run](docs/limits.md#plugged-in-serial-soak) went from 20.44 to 17.44 tokens/s across five-minute windows. All 84 requests had pageouts. |
 | Does speculative decoding match? | [Native speculation diverged](docs/results.md#which-part-of-speculation-changed-the-token) on long responses. The [exact verifier](docs/exact.md) matched all 1,530 committed score rows in six 256-token development streams. |
 | What is faster? | [Tree attention](docs/exact.md#attention-without-prefix-copies) dropped from 3.74 to 1.29 ms in one 4,096-token case. [Batched router and gate products](docs/exact.md#batched-one-row-products) took 25–58% less time at width four. [Tiled dense projections](docs/exact.md#tiled-dense-projections) reached a median 1.55× at width four. These are isolated tests. |
 | How much can better drafting help? | On [2,964 projected actions](docs/scheduling.md), knowing future acceptance gave a **modeled** 22.2% gain over the best fixed or capped policy per prompt. The [best of four practical rules](docs/scheduling.md#results-on-2583-added-nodes) projected +2.2% overall and −2.6% on code. |
