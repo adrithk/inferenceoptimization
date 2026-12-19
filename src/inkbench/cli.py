@@ -4,8 +4,11 @@ import sys
 from pathlib import Path
 
 from . import LOCAL, ROOT, analysis, bench, host, policy
-from .engine import Engine, write
+from .engine import Engine, fast_mode, write
 from .prompts import suite
+
+# Commands that construct the Engine with the CLI's backend options.
+FAST_COMMANDS = ("generate", "chat", "benchmark", "feasibility", "profile", "soak", "limits")
 
 
 def dump(x):
@@ -34,7 +37,19 @@ def _main():
     parser.add_argument(
         "--mode",
         default=None,
-        help="serial, upstream, nocopy, copy8, linear2..8, skip, calibrated, adaptive, exact-linear4, exact-upstream, exact-m5",
+        help="serial, upstream, nocopy, copy8, linear2..8, skip, calibrated, adaptive, exact-linear4, exact-upstream, exact-m5; FastModel: fast-serial, fast-m5, fast-linear2..8",
+    )
+    parser.add_argument(
+        "--weights-fast",
+        type=Path,
+        default=None,
+        help="FastModel weights directory (default .local/weights_fast when a fast-* mode is selected)",
+    )
+    parser.add_argument(
+        "--drafter-adapter",
+        type=Path,
+        default=None,
+        help="Distilled drafter adapter .safetensors from inkbench.drafter_tune",
     )
     parser.add_argument("--modes", nargs="+")
     parser.add_argument("--aa-pairs", type=int, default=4)
@@ -131,10 +146,42 @@ def _main():
             parser.error(str(error))
         if a.drafter == "none":
             parser.error("exact speculative verification requires a drafter")
+    requested = [m for m in [a.mode, *(a.modes or []), *(a.long_modes or [])] if m]
+    fast = [m for m in requested if m.startswith("fast-")]
+    use_fast = bool(fast) or a.weights_fast is not None
+    if use_fast:
+        if len(fast) != len(requested):
+            parser.error(
+                "cannot mix fast-* FastModel modes with packed LAMQ modes in one invocation"
+            )
+        try:
+            for m in fast:
+                fast_mode(m)
+        except ValueError as error:
+            parser.error(str(error))
+        if a.drafter == "none" and any(m != "fast-serial" for m in fast):
+            parser.error("fast-m5 and fast-linear* require a drafter")
+        if cmd not in FAST_COMMANDS:
+            parser.error("fast-* modes support " + ", ".join(FAST_COMMANDS))
+        if cmd == "benchmark" and a.suite in ("aa", "sweep"):
+            parser.error("fast-* benchmarks use --suite smoke, dev or held")
+        if a.routes:
+            parser.error("routing capture is only supported on packed LAMQ modes")
+    if a.drafter_adapter is not None:
+        if a.drafter == "none":
+            parser.error("--drafter-adapter requires a drafter")
+        if cmd not in FAST_COMMANDS:
+            parser.error("--drafter-adapter supports " + ", ".join(FAST_COMMANDS))
+    engine_options = dict(
+        backend="fast" if use_fast else "lamq",
+        fast_weights=a.weights_fast,
+        drafter_adapter=a.drafter_adapter,
+    )
     if a.chunk is None:
         a.chunk = (
             32
             if exact
+            or use_fast
             or cmd
             in (
                 "chat",
@@ -152,6 +199,8 @@ def _main():
         )
     if a.mode is None:
         a.mode = "linear4" if cmd == "chat" and a.drafter != "none" else "serial"
+        if use_fast:
+            a.mode = "fast-" + a.mode
     if cmd == "chat" and (a.contexts or a.out or a.history_tokens < 1):
         parser.error(
             "chat uses in-memory history and a positive --history-tokens limit"
@@ -263,7 +312,7 @@ def _main():
 
         if not a.out or a.stock_head or a.attempts < 1 or a.cooldown < 0:
             parser.error(f"{cmd} requires --out NEW_FILE and the tiled head")
-        if a.drafter == "none" and a.mode != "serial":
+        if a.drafter == "none" and a.mode not in ("serial", "fast-serial"):
             parser.error("without a drafter use --mode serial")
         if cmd == "limits":
             return limits.ladder(
@@ -275,6 +324,7 @@ def _main():
                 a.attempts,
                 a.idle_seconds or 10,
                 a.chunk,
+                engine=engine_options,
             )
         if a.contexts and len(a.contexts) != 1:
             parser.error("soak uses one --context (0 keeps the native prompt length)")
@@ -289,6 +339,7 @@ def _main():
             a.chunk,
             json.loads(a.profile.read_text()) if a.profile else None,
             require_ac=a.require_ac,
+            engine=engine_options,
         )
     if cmd in ("study", "timeline", "traffic"):
         from . import study
@@ -346,6 +397,8 @@ def _main():
             a.tokens or 256,
             a.reps or 1,
         )
+    if not a.modes and use_fast:
+        a.modes = ["fast-serial"] + (["fast-m5"] if a.drafter != "none" else [])
     a.modes = a.modes or ["serial", "upstream"]
     if cmd == "pilot":
         from .pilot import pilot
@@ -450,7 +503,14 @@ def _main():
     if cmd in ("generate", "chat") and sys.stderr.isatty():
         print("Loading Inkling…", file=sys.stderr)
     host.check_ac(a.require_ac)
-    engine = Engine(a.drafter, a.chunk, stock_head=a.stock_head)
+    engine = Engine(
+        a.drafter,
+        a.chunk,
+        stock_head=a.stock_head,
+        backend=engine_options["backend"],
+        fast_weights=engine_options["fast_weights"],
+        drafter_adapter=engine_options["drafter_adapter"],
+    )
     engine.require_ac = a.require_ac
     if cmd == "chat":
         from .chat import chat

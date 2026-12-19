@@ -1,0 +1,92 @@
+{
+  "suite": "dev[:9]",
+  "tokens": 256,
+  "reps": 2,
+  "backend": "lamq",
+  "weights_gb": 8.85,
+  "parity_200k_vocab_ctx0": {
+    "prompts": 3,
+    "tokens_per_prompt": 256,
+    "checked_steps": 765,
+    "mismatches": 0
+  },
+  "exact_m5_v3_fork": {
+    "base_mode": "serial",
+    "candidate_mode": "exact-m5",
+    "pairs": 18,
+    "unique_prompts": 9,
+    "exact_pairs": 18,
+    "clean_zero_issue_pairs": 3,
+    "base_pooled_tps": 16.451,
+    "candidate_pooled_tps": 20.807,
+    "pooled_gain_pct": 26.48,
+    "geomean_gain_pct": 26.87,
+    "prompt_level_ci95_pct": [
+      19.79,
+      34.55
+    ],
+    "clean_geomean_gain_pct": 34.98,
+    "peak_base_tps": 21.67,
+    "peak_candidate_tps": 25.91,
+    "by_category": {
+      "code": {
+        "pairs": 6,
+        "base_mean_tps": 16.56,
+        "candidate_mean_tps": 20.92,
+        "geomean_gain_pct": 25.71
+      },
+      "prose": {
+        "pairs": 6,
+        "base_mean_tps": 17.08,
+        "candidate_mean_tps": 19.88,
+        "geomean_gain_pct": 16.25
+      },
+      "reasoning": {
+        "pairs": 6,
+        "base_mean_tps": 16.05,
+        "candidate_mean_tps": 22.41,
+        "geomean_gain_pct": 39.73
+      }
+    }
+  },
+  "exact_m5_v3_fork_plus_30prompt_adapter": {
+    "base_mode": "serial",
+    "candidate_mode": "exact-m5",
+    "pairs": 18,
+    "unique_prompts": 9,
+    "exact_pairs": 18,
+    "clean_zero_issue_pairs": 6,
+    "base_pooled_tps": 16.252,
+    "candidate_pooled_tps": 19.959,
+    "pooled_gain_pct": 22.81,
+    "geomean_gain_pct": 23.32,
+    "prompt_level_ci95_pct": [
+      16.5,
+      30.96
+    ],
+    "clean_geomean_gain_pct": 17.84,
+    "peak_base_tps": 16.38,
+    "peak_candidate_tps": 22.95,
+    "by_category": {
+      "code": {
+        "pairs": 6,
+        "base_mean_tps": 16.2,
+        "candidate_mean_tps": 19.44,
+        "geomean_gain_pct": 19.89
+      },
+      "prose": {
+        "pairs": 6,
+        "base_mean_tps": 16.26,
+        "candidate_mean_tps": 18.37,
+        "geomean_gain_pct": 12.96
+      },
+      "reasoning": {
+        "pairs": 6,
+        "base_mean_tps": 16.3,
+        "candidate_mean_tps": 22.58,
+        "geomean_gain_pct": 38.46
+      }
+    }
+  },
+  "conclusion": "v3_fork (F3/F4 micro-fork) delivers +26.87% geomean (+39.73% reasoning) with 0/765 200K-vocab score mismatches; 30-prompt hard-label drafter adaptation overfits vs the multi-million-token stock drafter (+23.32% vs +26.87%), so stock default remains the default."
+}

@@ -1,0 +1,845 @@
+"""Checks for the FastModel backend wiring. No weights.
+
+Everything runs on CPU except `MetalKernelExactness`, which needs INK_METAL_TEST=1.
+"""
+
+import os
+import re
+import sys
+import tempfile
+import types
+import unittest
+from pathlib import Path
+from types import SimpleNamespace
+from unittest.mock import MagicMock, patch
+
+from inkbench import cli, drafter_tune, engine, m5_decode, prompts
+from inkbench.engine import Engine, fast_mode, traced
+
+
+def bare(backend="lamq", drafter=True):
+    """An Engine without loading anything, as in test_exact."""
+    e = object.__new__(Engine)
+    e.backend = backend
+    e.serial_mode = "fast-serial" if backend == "fast" else "serial"
+    e.rt = SimpleNamespace(
+        model=object(), drafter=SimpleNamespace(block_size=8) if drafter else None
+    )
+    e.mx = object()
+    e.eos = {1}
+    e.chunk = 32
+    return e
+
+
+class FastModeNames(unittest.TestCase):
+    def test_accepted_and_rejected_names(self):
+        self.assertEqual(fast_mode("fast-serial"), "serial")
+        self.assertEqual(fast_mode("fast-m5"), "m5")
+        for w in range(2, 9):
+            self.assertEqual(fast_mode(f"fast-linear{w}"), f"linear{w}")
+        for bad in (
+            "serial",
+            "fast-",
+            "fast-linear1",
+            "fast-linear9",
+            "fast-linearx",
+            "fast-upstream",
+            "fast-exact-m5",
+        ):
+            with self.subTest(mode=bad), self.assertRaises(ValueError):
+                fast_mode(bad)
+
+    def test_trace_only_for_m5_style_modes(self):
+        self.assertTrue(traced("fast-m5"))
+        self.assertFalse(traced("fast-serial"))
+        self.assertFalse(traced("fast-linear4"))
+        # Existing LAMQ behaviour is unchanged.
+        self.assertFalse(traced("serial"))
+        self.assertFalse(traced("linear4"))
+        self.assertFalse(traced("exact-linear4"))
+        self.assertTrue(traced("upstream"))
+        self.assertTrue(traced("exact-m5"))
+
+    def test_fast_cost_tables(self):
+        self.assertEqual(sorted(m5_decode.FAST_M5_LINEAR_SHORT), list(range(1, 9)))
+        for k, v in m5_decode.FAST_M5_LINEAR_SHORT.items():
+            self.assertAlmostEqual(m5_decode.FAST_M5_LINEAR_LONG[k], v * 1.03)
+        # The packed-model curve is untouched.
+        self.assertEqual(m5_decode.M5_AIR_LINEAR_SHORT[1], 45.5)
+        self.assertEqual(m5_decode.M5_AIR_LINEAR_SHORT[8], 138.0)
+
+
+class EngineFailClosed(unittest.TestCase):
+    def test_backends_reject_each_others_modes(self):
+        lamq, fast = bare("lamq"), bare("fast")
+        self.assertIs(lamq.target("serial"), lamq.rt.model)
+        for mode in ("fast-serial", "fast-m5", "fast-linear4"):
+            with self.subTest(mode=mode), self.assertRaises(ValueError):
+                lamq.target(mode)
+            self.assertIs(fast.target(mode), fast.rt.model)
+        for mode in ("serial", "upstream", "linear4", "m5", "exact-m5", "exact-linear4"):
+            with self.subTest(mode=mode), self.assertRaises(ValueError):
+                fast.target(mode)
+        with self.assertRaises(ValueError):
+            fast.target("fast-linear9")
+
+    def test_speculative_fast_modes_require_a_drafter(self):
+        e = bare("fast", drafter=False)
+        self.assertIs(e.target("fast-serial"), e.rt.model)
+        for mode in ("fast-m5", "fast-linear2", "fast-linear8"):
+            with self.subTest(mode=mode), self.assertRaisesRegex(ValueError, "drafter"):
+                e.target(mode)
+
+    def test_run_rejects_routes_and_wrong_modes_before_any_work(self):
+        e = bare("fast")
+        with self.assertRaisesRegex(ValueError, "routing capture"):
+            e.run("hi", "fast-serial", route=True)
+        with self.assertRaises(ValueError):
+            e.run("hi", "serial")
+        with self.assertRaises(ValueError):
+            e.verify("hi")
+
+    def test_stream_routing(self):
+        fake = types.ModuleType("runtime_mlx.inkling.generate")
+        fake.stream_serial = MagicMock(return_value="serial")
+        fake.stream_dspark = MagicMock(return_value="dspark")
+        fake._unwrap_model = lambda m: m
+        e = bare("fast")
+        with (
+            patch.dict(sys.modules, {"runtime_mlx.inkling.generate": fake}),
+            patch.object(m5_decode, "stream", return_value="m5") as m5,
+        ):
+            self.assertEqual(e.stream([5], 4, "fast-serial"), "serial")
+            fake.stream_serial.assert_called_once_with(
+                e.rt.model, [5], max_tokens=4, eos_ids={1}, prefill_chunk=32
+            )
+            trace = []
+            self.assertEqual(e.stream([5], 4, "fast-m5", trace=trace), "m5")
+            args, kw = m5.call_args
+            self.assertEqual(args, (e.rt.model, e.rt.drafter, [5]))
+            self.assertIs(kw["trace"], trace)
+            self.assertIs(kw["linear_short"], m5_decode.FAST_M5_LINEAR_SHORT)
+            self.assertIs(kw["linear_long"], m5_decode.FAST_M5_LINEAR_LONG)
+            self.assertEqual(e.stream([5], 4, "fast-linear6"), "dspark")
+            kw = fake.stream_dspark.call_args.kwargs
+            self.assertEqual(
+                (kw["tree"], kw["adaptive"], kw["ngram"], kw["draft_len"]),
+                ("linear", False, False, 6),
+            )
+            with self.assertRaises(ValueError):
+                e.stream([5], 4, "fast-m5", synthetic=([1], None))
+            e.rt.drafter.block_size = 4
+            with self.assertRaisesRegex(ValueError, "width"):
+                e.stream([5], 4, "fast-linear6")
+
+
+class EngineConstruction(unittest.TestCase):
+    """Drive Engine.__init__ with stub runtime and MLX modules."""
+
+    def stubs(self):
+        mx = MagicMock(name="mlx.core")
+        mlx = types.ModuleType("mlx")
+        mlx.core = mx
+        runtime = types.ModuleType("runtime_mlx.runtime")
+        runtime.Runtime = MagicMock(name="Runtime")
+        runtime._eos_ids = lambda tok: {7}
+        return {"mlx": mlx, "mlx.core": mx, "runtime_mlx.runtime": runtime}, runtime
+
+    def test_adapter_and_backend_preconditions_fail_before_loading(self):
+        with tempfile.TemporaryDirectory() as tmp, patch.object(engine, "check_assets") as assets:
+            adapter = Path(tmp) / "a.safetensors"
+            adapter.write_bytes(b"x")
+            with self.assertRaisesRegex(ValueError, "requires a drafter"):
+                Engine("none", 32, drafter_adapter=adapter)
+            with self.assertRaisesRegex(ValueError, "backend"):
+                Engine("default", 32, backend="gguf")
+            with self.assertRaisesRegex(FileNotFoundError, "meta.json"):
+                Engine("default", 32, fast_weights=Path(tmp))
+            with self.assertRaisesRegex(FileNotFoundError, "adapter"):
+                Engine("default", 32, drafter_adapter=Path(tmp) / "missing")
+            assets.assert_not_called()
+
+    def test_fast_backend_never_loads_the_packed_model(self):
+        modules, runtime = self.stubs()
+        drafter = SimpleNamespace(block_size=8)
+        rt = SimpleNamespace(model=object(), drafter=drafter, tokenizer=object())
+        with (
+            tempfile.TemporaryDirectory() as tmp,
+            patch.dict(sys.modules, modules),
+            patch.object(engine, "check_assets") as assets,
+            patch.object(engine.host, "identity", return_value={"chip": "test"}),
+            patch.object(Engine, "_load_fast", return_value=rt) as load_fast,
+            patch.object(drafter_tune, "apply_adapter", return_value={}) as apply,
+        ):
+            fast_dir = Path(tmp) / "fast"
+            fast_dir.mkdir()
+            (fast_dir / "meta.json").write_text("{}")
+            adapter = Path(tmp) / "adapter.safetensors"
+            adapter.write_bytes(b"adapter-bytes")
+            e = Engine(
+                "default",
+                32,
+                stock_head=True,
+                fast_weights=fast_dir,
+                drafter_adapter=adapter,
+            )
+            assets.assert_called_once()
+            runtime.Runtime.load.assert_not_called()
+            load_fast.assert_called_once()
+            self.assertEqual(load_fast.call_args.args[1:], (fast_dir, "mtp_4bit.safetensors"))
+            apply.assert_called_once_with(drafter, str(adapter.resolve()))
+            self.assertEqual(e.backend, "fast")
+            self.assertEqual(e.serial_mode, "fast-serial")
+            self.assertEqual(e.eos, {7})
+            info = e.adapter_info()
+            self.assertEqual(info["path"], str(adapter.resolve()))
+            self.assertEqual(info["sha256"], engine.file_sha256(adapter))
+
+            # The device key covers the backend and the adapter contents.
+            plain = Engine("default", 32, stock_head=True, fast_weights=fast_dir)
+            self.assertNotEqual(plain.token, e.token)
+
+    def test_default_backend_and_device_key_are_unchanged(self):
+        modules, runtime = self.stubs()
+        runtime.Runtime.load.return_value = SimpleNamespace(
+            model=object(), drafter=None, tokenizer=object()
+        )
+        with (
+            patch.dict(sys.modules, modules),
+            patch.object(engine, "check_assets"),
+            patch.object(engine.host, "identity", return_value={"chip": "test"}),
+            patch.object(Engine, "_load_fast") as load_fast,
+            patch.dict("os.environ", {}, clear=True),
+        ):
+            e = Engine("none", 32)
+            load_fast.assert_not_called()
+            runtime.Runtime.load.assert_called_once()
+            self.assertEqual(e.backend, "lamq")
+            self.assertEqual(
+                e.token,
+                engine.digest(
+                    [{"chip": "test"}, "none", 32, engine.ALLOCATOR_CACHE_BYTES, None, {}]
+                ),
+            )
+            with self.assertRaisesRegex(ValueError, "requires a drafter"):
+                Engine("none", 32, drafter_adapter=Path("x"))
+
+    def test_adapter_requires_a_loaded_drafter(self):
+        modules, _ = self.stubs()
+        rt = SimpleNamespace(model=object(), drafter=None, tokenizer=object())
+        with (
+            tempfile.TemporaryDirectory() as tmp,
+            patch.dict(sys.modules, modules),
+            patch.object(engine, "check_assets"),
+            patch.object(engine.host, "identity", return_value={}),
+            patch.object(Engine, "_load_fast", return_value=rt),
+            patch.object(drafter_tune, "apply_adapter") as apply,
+        ):
+            (Path(tmp) / "meta.json").write_text("{}")
+            adapter = Path(tmp) / "a.safetensors"
+            adapter.write_bytes(b"x")
+            with self.assertRaisesRegex(ValueError, "loaded drafter"):
+                Engine("default", 32, fast_weights=Path(tmp), drafter_adapter=adapter)
+            apply.assert_not_called()
+
+
+class Stop(Exception):
+    pass
+
+
+class CliValidation(unittest.TestCase):
+    def invoke(self, *argv):
+        with patch("sys.argv", ["inkling", *argv]):
+            return cli.main()
+
+    def rejected(self, *argv, message=None):
+        stderr = MagicMock()
+        with (
+            patch.object(cli, "Engine") as model,
+            patch("sys.stderr", stderr),
+            self.assertRaises(SystemExit) as cm,
+        ):
+            self.invoke(*argv)
+        self.assertEqual(cm.exception.code, 2)
+        model.assert_not_called()
+        if message:
+            written = "".join(c.args[0] for c in stderr.write.call_args_list)
+            self.assertIn(message, written)
+
+    def engine_call(self, *argv):
+        with (
+            tempfile.TemporaryDirectory() as tmp,
+            patch.object(cli, "Engine", side_effect=Stop) as model,
+            patch.object(cli.host, "check_ac"),
+        ):
+            with self.assertRaises(Stop):
+                self.invoke(*argv, "--out", str(Path(tmp) / "o.jsonl"))
+        return model.call_args
+
+    def test_mixing_and_drafter_rules(self):
+        self.rejected("benchmark", "--modes", "fast-serial", "serial", message="cannot mix")
+        self.rejected("benchmark", "--modes", "fast-m5", "exact-m5", message="cannot mix")
+        self.rejected("generate", "--mode", "exact-linear4", "--weights-fast", "w", message="cannot mix")
+        self.rejected("generate", "--mode", "serial", "--weights-fast", "w", message="cannot mix")
+        self.rejected("generate", "--mode", "fast-linear9", message="unsupported FastModel mode")
+        self.rejected("generate", "--mode", "fast-m5", "--drafter", "none", message="require a drafter")
+        self.rejected("generate", "--mode", "fast-linear4", "--drafter", "none")
+        self.rejected("profile", "--mode", "fast-m5", "--routes", message="routing capture")
+        self.rejected("calibrate", "--mode", "fast-m5", message="fast-* modes support")
+        self.rejected("benchmark", "--suite", "sweep", "--weights-fast", "w")
+        self.rejected("generate", "--drafter", "none", "--drafter-adapter", "a", message="requires a drafter")
+        self.rejected("verify", "--drafter-adapter", "a", message="--drafter-adapter supports")
+
+    def test_fast_defaults_and_engine_options(self):
+        call = self.engine_call("generate", "--mode", "fast-m5")
+        self.assertEqual(call.args, ("default", 32))
+        self.assertEqual(
+            call.kwargs,
+            dict(stock_head=False, backend="fast", fast_weights=None, drafter_adapter=None),
+        )
+        call = self.engine_call(
+            "benchmark",
+            "--weights-fast",
+            "/w",
+            "--drafter-adapter",
+            "/a.safetensors",
+            "--drafter",
+            "specialist",
+        )
+        self.assertEqual(call.args, ("specialist", 32))
+        self.assertEqual(call.kwargs["backend"], "fast")
+        self.assertEqual(call.kwargs["fast_weights"], Path("/w"))
+        self.assertEqual(call.kwargs["drafter_adapter"], Path("/a.safetensors"))
+        # An explicit chunk still wins.
+        call = self.engine_call("generate", "--mode", "fast-serial", "--chunk", "64", "--drafter", "none")
+        self.assertEqual(call.args, ("none", 64))
+
+    def test_default_modes_with_fast_weights(self):
+        seen = {}
+
+        def capture(engine_, args, profile):
+            seen.update(mode=args.mode, modes=args.modes)
+            raise Stop
+
+        with (
+            tempfile.TemporaryDirectory() as tmp,
+            patch.object(cli, "Engine"),
+            patch.object(cli.host, "check_ac"),
+            patch.object(cli.bench, "bench", side_effect=capture),
+        ):
+            with self.assertRaises(Stop):
+                self.invoke("benchmark", "--weights-fast", tmp, "--out", str(Path(tmp) / "b.jsonl"))
+        self.assertEqual(seen, dict(mode="fast-serial", modes=["fast-serial", "fast-m5"]))
+
+    def test_lamq_default_is_unchanged(self):
+        call = self.engine_call("generate")
+        self.assertEqual(call.args, ("default", 256))
+        self.assertEqual(
+            call.kwargs,
+            dict(stock_head=False, backend="lamq", fast_weights=None, drafter_adapter=None),
+        )
+        call = self.engine_call("generate", "--mode", "exact-m5")
+        self.assertEqual(call.args, ("default", 32))
+
+    def test_soak_forwards_engine_options(self):
+        from inkbench import limits
+
+        with (
+            tempfile.TemporaryDirectory() as tmp,
+            patch.object(limits, "soak") as soak,
+        ):
+            self.invoke(
+                "soak",
+                "--mode",
+                "fast-m5",
+                "--drafter-adapter",
+                "/a.safetensors",
+                "--out",
+                str(Path(tmp) / "s.jsonl"),
+            )
+        args, kw = soak.call_args
+        self.assertEqual(args[2], "fast-m5")
+        self.assertEqual(args[7], 32)
+        self.assertEqual(
+            kw["engine"],
+            dict(backend="fast", fast_weights=None, drafter_adapter=Path("/a.safetensors")),
+        )
+
+
+class LloydMaxPacking(unittest.TestCase):
+    """Pure-NumPy checks of the LM2_gs64 / LM3_gs128 bit layouts the Metal kernels read."""
+
+    def setUp(self):
+        import numpy as np
+
+        from inkbench import fast_repack as fr
+
+        self.np, self.fr = np, fr
+        self.rng = np.random.default_rng(1234)
+
+    def codes(self, n, levels, rows=3):
+        return self.rng.integers(0, levels, size=(2, rows, n), dtype=self.np.uint8)
+
+    def test_constants(self):
+        fr = self.fr
+        self.assertEqual((fr.LM2_GS, fr.LM3_GS), (64, 128))
+        for levels, th in ((fr.LM2_LEVELS, fr.LM2_TH), (fr.LM3_LEVELS, fr.LM3_TH)):
+            self.assertEqual(list(levels), sorted(levels))
+            self.assertEqual(len(th), len(levels) - 1)
+            for a, b in zip(levels, reversed(levels)):
+                self.assertAlmostEqual(a, -b)
+            # Lloyd-Max: each threshold is the midpoint of its neighbouring centroids.
+            for i, t in enumerate(th):
+                self.assertAlmostEqual(t, (levels[i] + levels[i + 1]) / 2, places=6)
+
+    def test_lm2_roundtrip_and_layout(self):
+        np, fr = self.np, self.fr
+        for n in (1152, 2304):
+            with self.subTest(n=n):
+                codes = self.codes(n, 4)
+                wq = fr.pack_lm2_codes(codes)
+                self.assertEqual(wq.dtype, np.uint32)
+                self.assertEqual(wq.shape, (2, 3, n // 16))
+                np.testing.assert_array_equal(fr.unpack_lm2_codes(wq, n), codes)
+                # Word w holds codes 16w..16w+15 at bits 2j.
+                flat_c = codes.reshape(-1, n)[0]
+                flat_w = wq.reshape(-1, n // 16)[0]
+                for w in (0, 1, n // 16 - 1):
+                    expect = sum(int(flat_c[16 * w + j]) << (2 * j) for j in range(16))
+                    self.assertEqual(int(flat_w[w]), expect)
+                # Every byte decodes through kLM2_BYTE to the levels of its 4 codes.
+                table = fr.lm2_byte_table()
+                byts = wq.view(np.uint8).reshape(2, 3, n // 4)
+                lv = np.asarray(fr.LM2_LEVELS)
+                got = np.asarray(table)[byts].reshape(2, 3, n)
+                np.testing.assert_array_equal(got, lv[codes])
+
+    def test_lm3_roundtrip_and_layout(self):
+        np, fr = self.np, self.fr
+        for n in (1152, 2304):
+            with self.subTest(n=n):
+                codes = self.codes(n, 8)
+                wq = fr.pack_lm3_codes(codes)
+                self.assertEqual(wq.dtype, np.uint32)
+                self.assertEqual(wq.shape, (2, 3, n * 3 // 32))
+                np.testing.assert_array_equal(fr.unpack_lm3_codes(wq, n), codes)
+                # Code k of each 32-block sits at bit 3k of the little-endian 96-bit triple.
+                tri = wq.reshape(-1, n // 32, 3).astype(object)
+                blk_c = codes.reshape(-1, n // 32, 32)
+                for r in range(tri.shape[0]):
+                    for blk in (0, n // 32 - 1):
+                        v = int(tri[r, blk, 0]) | (int(tri[r, blk, 1]) << 32) | (int(tri[r, blk, 2]) << 64)
+                        self.assertEqual(v, sum(int(blk_c[r, blk, k]) << (3 * k) for k in range(32)))
+                # Every 6-bit pair at bit (4q + 2p) * 3 decodes through kLM3_PAIR.
+                table = np.asarray(fr.lm3_pair_table())
+                lv = np.asarray(fr.LM3_LEVELS)
+                for r in range(tri.shape[0]):
+                    for blk in range(n // 32):
+                        v = int(tri[r, blk, 0]) | (int(tri[r, blk, 1]) << 32) | (int(tri[r, blk, 2]) << 64)
+                        for q in range(8):
+                            for p in range(2):
+                                k = 4 * q + 2 * p
+                                pair = (v >> (3 * k)) & 63
+                                np.testing.assert_array_equal(
+                                    table[pair], lv[[blk_c[r, blk, k], blk_c[r, blk, k + 1]]]
+                                )
+
+    def test_extremes_and_errors(self):
+        np, fr = self.np, self.fr
+        for pack, unpack, top, words in (
+            (fr.pack_lm2_codes, fr.unpack_lm2_codes, 3, 16),
+            (fr.pack_lm3_codes, fr.unpack_lm3_codes, 7, 32),
+        ):
+            for fill in (0, top):
+                c = np.full((1, 2304), fill, dtype=np.uint8)
+                np.testing.assert_array_equal(unpack(pack(c), 2304), c)
+            all_ones = pack(np.full((1, 2304), top, dtype=np.uint8))
+            self.assertTrue(np.all(all_ones == np.uint32(0xFFFFFFFF)))
+            with self.assertRaises(ValueError):
+                pack(np.zeros((1, words + 8), dtype=np.uint8))
+
+    def test_kernel_bit_extraction_matches_packer(self):
+        """Evaluate the generated Metal index expressions in Python against the packer."""
+        np, fr = self.np, self.fr
+        from inkbench import fast_model
+
+        def c_eval(expr, env):
+            return eval(re.sub(r"(\d+)u\b", r"\1", expr), {}, dict(env)) & 0xFFFFFFFF
+
+        codes = self.codes(2304, 8, rows=1).reshape(-1)
+        tri = fr.pack_lm3_codes(codes[None])[0].reshape(-1, 3)
+        _, vex = fast_model._lm_vexprs("lm3")
+        table = np.asarray(fr.lm3_pair_table())
+        lv = np.asarray(fr.LM3_LEVELS)
+        for blk in range(tri.shape[0]):
+            env = {f"w{i}": int(tri[blk, i]) for i in range(3)}
+            for q, expr in enumerate(vex):
+                idxs = re.findall(r"kLM3_PAIR\[(.*?\))\]", expr)
+                self.assertEqual(len(idxs), 2)
+                got = np.concatenate([table[c_eval(e, env)] for e in idxs])
+                np.testing.assert_array_equal(got, lv[codes[blk * 32 + 4 * q : blk * 32 + 4 * q + 4]])
+
+        codes2 = self.codes(2304, 4, rows=1).reshape(-1)
+        wq2 = fr.pack_lm2_codes(codes2[None])[0]
+        _, vex2 = fast_model._lm_vexprs("lm2")
+        comps = dict(x=0, y=1, z=2, w=3)
+        tab2 = np.asarray(fr.lm2_byte_table())
+        lv2 = np.asarray(fr.LM2_LEVELS)
+        for c in range(2304 // 32):
+            ww = (int(wq2[2 * c]), int(wq2[2 * c + 1]))
+            for q, expr in enumerate(vex2):
+                b, comp = re.search(r"kLM2_BYTE\[b(\d)\.(\w)\]", expr).groups()
+                byte = (ww[int(b)] >> (8 * comps[comp])) & 0xFF
+                np.testing.assert_array_equal(tab2[byte], lv2[codes2[32 * c + 4 * q : 32 * c + 4 * q + 4]])
+
+    def test_kernel_tables_are_exact_fp16(self):
+        np, fr = self.np, self.fr
+        from inkbench import fast_model
+
+        hdr = fast_model.lm_tables_header()
+        self.assertIn("constant half4 kLM2_BYTE[256]", hdr)
+        self.assertIn("constant half2 kLM3_PAIR[64]", hdr)
+        self.assertEqual(hdr.count("half4("), 256)
+        self.assertEqual(hdr.count("half2("), 64)
+        lits = [float(x) for x in re.findall(r"(-?\d+\.\d+(?:e-?\d+)?)h", hdr)]
+        self.assertEqual(len(lits), 256 * 4 + 64 * 2)
+        want = [v for row in fr.lm2_byte_table() for v in row] + [v for row in fr.lm3_pair_table() for v in row]
+        np.testing.assert_array_equal(np.asarray(lits), np.asarray(want, dtype=np.float16).astype(np.float64))
+
+    def test_generated_kernels_share_reduction_shape(self):
+        """c1 and c2..c8 emit the same per-token dot/fma sequence and unroll pragmas."""
+        from inkbench import fast_model
+
+        for codec in ("lm2", "lm3"):
+            for c_val in (1, 3, 5, 8):
+                src = []
+                fast_model._emit_lm_c_fn(src.append, codec, 2304, 8, 9, 144 if codec == "lm2" else 216, 36 if codec == "lm2" else 18, 1 if codec == "lm2" else 2, 2, c_val)
+                text = "\n".join(src)
+                with self.subTest(codec=codec, c=c_val):
+                    self.assertIn(f"inline void {codec}_c{c_val}(", text)
+                    self.assertIn("#pragma clang loop unroll(disable)\n", text)
+                    self.assertEqual(text.count("s_loc0 += dot("), 8)
+                    self.assertEqual(text.count(f"s_loc{c_val - 1} += dot("), 8)
+                    self.assertEqual(text.count("fma(s_loc0, sc_f, acc0"), 1)
+                    self.assertEqual(text.count("simd_shuffle_xor(sv0,"), 3)  # lpr=8
+
+    def test_q4_dense_occupancy(self):
+        from inkbench import fast_model
+
+        occ = fast_model.q4_dense_occupancy
+        self.assertEqual([occ(t) for t in (1, 2)], [(2, 1)] * 2)
+        self.assertEqual([occ(t) for t in (3, 4)], [(4, 1)] * 2)
+        self.assertEqual([occ(t) for t in range(5, 9)], [(8, 1)] * 4)
+
+    def test_fid_bpw_map(self):
+        fr = self.fr
+        std = fr.fid_bpw_map(None)
+        self.assertEqual(std[9], 2.25)  # rtr2p25
+        self.assertEqual(std[10], 2.5)  # rtr2p5
+        self.assertEqual(std[7], 4.0)  # nvfp4
+        self.assertEqual(std[0], 1.0)  # ht1
+        self.assertEqual(std, fr.fid_bpw_map({}))
+        custom = fr.fid_bpw_map({"fmt_ids": {"rtr3": 40, "rtr2p25": 41, "lm4": 14}})
+        self.assertEqual(custom, {40: 3.0, 41: 2.25})
+
+    def test_loop_aware_allocation(self):
+        fr = self.fr
+        lc = lambda layer, bpw: fr.lm_codec_for(layer, bpw, 6, 18)
+        # Loop layers (6..17): LM2 only at <= 2.25 bpw.
+        for layer in (6, 11, 17):
+            self.assertEqual(lc(layer, 2.0), "lm2")
+            self.assertEqual(lc(layer, 2.25), "lm2")
+            self.assertEqual(lc(layer, 2.5), "lm3")
+            self.assertEqual(lc(layer, 2.75), "lm3")
+        # Outer layers (0..5, 18..23): LM2 up to 2.50 bpw.
+        for layer in (0, 5, 18, 23):
+            self.assertEqual(lc(layer, 2.25), "lm2")
+            self.assertEqual(lc(layer, 2.5), "lm2")
+            self.assertEqual(lc(layer, 2.75), "lm3")
+            self.assertEqual(lc(layer, 4.0), "lm3")
+        self.assertEqual(fr.lm_codec_for(10, 2.5, 6, 18, loop_thresh=2.5), "lm2")
+        self.assertEqual(fr.lm_codec_for(0, 2.5, 6, 18, once_thresh=2.25), "lm3")
+
+    def test_side_codecs_and_exp_meta(self):
+        np, fr = self.np, self.fr
+        bpw = fr.fid_bpw_map(None)
+        fids = [9, 10, 5, 4, 10, 7, 9, 12]  # 2.25, 2.5, 3, 2, 2.5, nvfp4, 2.25, 3.5
+        for layer, want in (
+            (10, ["lm2", "lm3", "lm3", "lm2", "lm3", "lm3", "lm2", "lm3"]),
+            (2, ["lm2", "lm2", "lm3", "lm2", "lm2", "lm3", "lm2", "lm3"]),
+        ):
+            codecs, meta = fr.side_lm_codecs(fids, layer, 6, 18, bpw)
+            self.assertEqual(codecs, want)
+            self.assertEqual(meta.dtype, np.uint32)
+            n2 = n3 = 0
+            for e, c in enumerate(codecs):
+                self.assertEqual(int(meta[e]) & 1, int(c == "lm3"))
+                self.assertEqual(int(meta[e]) >> 1, n3 if c == "lm3" else n2)
+                if c == "lm3":
+                    n3 += 1
+                else:
+                    n2 += 1
+        with self.assertRaisesRegex(ValueError, "unknown LAMQ fid"):
+            fr.side_lm_codecs([99], 0, 6, 18, bpw)
+
+    def test_dequant_uses_fp16_levels_and_scales(self):
+        np, fr = self.np, self.fr
+        codes = self.codes(256, 4, rows=2)[0]
+        sc = np.asarray([[0.5, 2.0, 1.0, 0.25], [1.5, 1.0, 3.0, 0.125]], dtype=np.float16)
+        w = fr.lm_dequant_np(fr.pack_lm2_codes(codes), sc, 256, "lm2")
+        lv = np.asarray(fr.LM2_LEVELS, dtype=np.float16).astype(np.float32)
+        np.testing.assert_array_equal(w, lv[codes] * np.repeat(sc.astype(np.float32), 64, axis=-1))
+
+    def test_cli_flags(self):
+        fr = self.fr
+        with patch.object(fr, "repack_all") as run:
+            fr.main([])
+        kw = run.call_args.kwargs
+        self.assertEqual((kw["moe_codec"], kw["lm_loop_thresh"], kw["lm_once_thresh"]), ("lm_mix", 2.25, 2.5))
+        with patch.object(fr, "repack_all") as run:
+            fr.main(["--moe-codec", "q3", "--lm-loop-thresh", "2.0", "--lm-once-thresh", "3.0"])
+        kw = run.call_args.kwargs
+        self.assertEqual((kw["moe_codec"], kw["lm_loop_thresh"], kw["lm_once_thresh"]), ("q3", 2.0, 3.0))
+        self.assertEqual((kw["moe_bits"], kw["moe_gs"]), (3, 128))
+        with patch("sys.stderr", MagicMock()), self.assertRaises(SystemExit):
+            fr.main(["--moe-codec", "q2"])
+
+
+def normalize(text):
+    return " ".join(re.findall(r"[a-z0-9]+", text.lower()))
+
+
+def shingles(text, n=6):
+    words = normalize(text).split()
+    return {tuple(words[i : i + n]) for i in range(len(words) - n + 1)}
+
+
+class TrainingPromptsDisjoint(unittest.TestCase):
+    def evaluation_prompts(self):
+        from inkbench import study
+
+        texts = [t for tasks in prompts.TASKS.values() for t in tasks]
+        for split in ("dev", "smoke", "held"):
+            texts.extend(text for _, _, text in prompts.suite(split))
+        texts.append(study.REPLAY[2])
+        texts.append(cli_default_prompt())
+        return texts
+
+    def test_all_thirty_training_prompts_are_disjoint(self):
+        train = drafter_tune.TRAIN_PROMPTS
+        self.assertEqual(len(train), 30)
+        self.assertEqual(len({normalize(t) for t in train}), 30)
+        held = self.evaluation_prompts()
+        held_norm = [normalize(t) for t in held]
+        held_shingles = set().union(*(shingles(t) for t in held))
+        for prompt in train:
+            p = normalize(prompt)
+            with self.subTest(prompt=prompt[:60]):
+                for h in held_norm:
+                    self.assertNotEqual(p, h)
+                    self.assertNotIn(h, p)
+                    self.assertNotIn(p, h)
+                self.assertFalse(shingles(prompt) & held_shingles)
+
+
+def cli_default_prompt():
+    for action in cli_parser_actions():
+        if "--prompt" in action.option_strings:
+            return action.default
+    raise AssertionError("no --prompt default")
+
+
+def cli_parser_actions():
+    # Rebuild the CLI parser without running a command.
+    captured = {}
+
+    def fake_parse(self, *a, **kw):
+        captured["actions"] = list(self._actions)
+        raise Stop
+
+    with patch("argparse.ArgumentParser.parse_args", fake_parse), patch("sys.argv", ["inkling"]):
+        try:
+            cli.main()
+        except Stop:
+            pass
+    return captured["actions"]
+
+
+METAL = os.environ.get("INK_METAL_TEST") == "1"
+
+
+@unittest.skipUnless(METAL, "set INK_METAL_TEST=1 to run Metal bit-exactness tests")
+class MetalKernelExactness(unittest.TestCase):
+    """GPU checks: T=1 and batched/grouped kernels must agree to the bit, row by row."""
+
+    def setUp(self):
+        import mlx.core as mx
+        import numpy as np
+
+        from inkbench import fast_model, fast_repack
+
+        self.mx, self.np, self.fm, self.fr = mx, np, fast_model, fast_repack
+        self.rng = np.random.default_rng(20261218)
+
+    def _x_f16(self, T, n):
+        return self.np.asarray(self.rng.standard_normal((T, n)), dtype=self.np.float16)
+
+    def test_metal_q4_dense_row_exact(self):
+        np, mx, fm = self.np, self.mx, self.fm
+        m, gs = 256, 64
+        for n in (2304, 3072):
+            wq = self.rng.integers(0, 2**32, size=(m, n // 8), dtype=np.uint64).astype(np.uint32)
+            sc = (self.rng.uniform(0.002, 0.02, size=(m, n // gs))).astype(np.float16)
+            bi = (-8.0 * sc.astype(np.float32) + self.rng.normal(0, 1e-3, size=sc.shape)).astype(np.float16)
+            wq_mx, sc_mx, bi_mx = mx.array(wq), mx.array(sc), mx.array(bi)
+            X = self._x_f16(8, n)
+
+            def run(x):
+                y = fm.qlinear_f32(mx.array(x), wq_mx, sc_mx, bi_mx, bits=4, gs=gs, exact_rows=True)
+                mx.eval(y)
+                return np.asarray(y)
+
+            singles = [run(X[t : t + 1])[0] for t in range(8)]
+            for t, y1 in enumerate(singles):
+                self.assertEqual(y1.shape, (m,))
+                self.assertTrue(np.all(np.isfinite(y1)), f"n={n} t={t}")
+            for T in (2, 4, 8):
+                yT = run(X[:T])
+                self.assertEqual(yT.shape, (T, m))
+                for t in range(T):
+                    with self.subTest(n=n, T=T, t=t):
+                        diff = float(np.max(np.abs(yT[t] - singles[t])))
+                        self.assertEqual(diff, 0.0)
+                        np.testing.assert_array_equal(yT[t].view(np.uint32), singles[t].view(np.uint32))
+
+    @staticmethod
+    def _routing(T):
+        """Distinct 8 experts per token over 16 experts; per-expert counts cover 1..8 at T=8.
+
+        Hot expert j (0..7) is used by tokens 0..7-j; token t fills its remaining t
+        slots with cold experts 8..8+t-1 (shuffled within the token).
+        """
+        rows = []
+        for t in range(T):
+            hot = [j for j in range(8) if t < 8 - j]
+            cold = list(range(8, 8 + t))
+            ids = hot + cold
+            rot = (3 * t) % 8
+            rows.append(ids[rot:] + ids[:rot])
+        return rows
+
+    @staticmethod
+    def _plan(routing, plan_cap=64):
+        """Grouped plan: `[n_units, eid|cnt<<8 ..., pk0 ..., pk1 ...]`, up to 8 slots/unit."""
+        by_e: dict[int, list[int]] = {}
+        for t, ids in enumerate(routing):
+            for j, e in enumerate(ids):
+                by_e.setdefault(e, []).append(t * 8 + j)
+        units = []
+        for e in sorted(by_e):
+            slots = by_e[e]
+            for i in range(0, len(slots), 8):
+                units.append((e, slots[i : i + 8]))
+        plan = [0] * (1 + 3 * plan_cap)
+        plan[0] = len(units)
+        for u, (e, slots) in enumerate(units):
+            pk0 = pk1 = 0
+            for k, s in enumerate(slots):
+                if k < 4:
+                    pk0 |= s << (8 * k)
+                else:
+                    pk1 |= s << (8 * (k - 4))
+            plan[1 + u] = e | (len(slots) << 8)
+            plan[1 + plan_cap + u] = pk0
+            plan[1 + 2 * plan_cap + u] = pk1
+        return plan, units
+
+    def test_metal_lm_mix_t1_vs_grouped_exact(self):
+        np, mx, fm, fr = self.np, self.mx, self.fm, self.fr
+        m, n_exp, rps, sg, plan_cap = 128, 16, 2, 4, 64
+        is_lm3 = [e % 2 for e in range(n_exp)]  # interleave LM2 / LM3 experts
+        lm2_ids = [e for e in range(n_exp) if not is_lm3[e]]
+        lm3_ids = [e for e in range(n_exp) if is_lm3[e]]
+        exp_meta = np.zeros(n_exp, dtype=np.uint32)
+        for loc, e in enumerate(lm2_ids):
+            exp_meta[e] = loc << 1
+        for loc, e in enumerate(lm3_ids):
+            exp_meta[e] = (loc << 1) | 1
+
+        for n in (1152, 2304):
+            c2 = self.rng.integers(0, 4, size=(len(lm2_ids), m, n), dtype=np.uint8)
+            c3 = self.rng.integers(0, 8, size=(len(lm3_ids), m, n), dtype=np.uint8)
+            lm2_wq = fr.pack_lm2_codes(c2)
+            lm3_wq = fr.pack_lm3_codes(c3)
+            lm2_sc = self.rng.uniform(0.005, 0.02, size=(len(lm2_ids), m, n // 64)).astype(np.float16)
+            lm3_sc = self.rng.uniform(0.005, 0.02, size=(len(lm3_ids), m, n // 128)).astype(np.float16)
+            dense = np.zeros((n_exp, m, n), dtype=np.float64)
+            for loc, e in enumerate(lm2_ids):
+                dense[e] = fr.lm_dequant_np(lm2_wq[loc], lm2_sc[loc], n, "lm2")
+            for loc, e in enumerate(lm3_ids):
+                dense[e] = fr.lm_dequant_np(lm3_wq[loc], lm3_sc[loc], n, "lm3")
+            weights = [
+                mx.array(lm2_wq.reshape(-1)),
+                mx.array(lm2_sc.reshape(-1)),
+                mx.array(lm3_wq.reshape(-1)),
+                mx.array(lm3_sc.reshape(-1)),
+                mx.array(exp_meta),
+            ]
+
+            t1, rpt = fm.make_t1_lm_mix_kernel(n, 64, 128, rps, sg)
+            grp, rpt_g = fm.make_grouped_lm_mix_kernel(n, 64, 128, rps, sg, max_c=8)
+            self.assertEqual(rpt, rpt_g)
+            ntg = (m + rpt - 1) // rpt
+
+            def run_t1(x_row, eids):
+                y = t1(
+                    inputs=[
+                        mx.array(x_row.reshape(-1)),
+                        *weights,
+                        mx.array(np.asarray(eids, dtype=np.uint32)),
+                        mx.array([m, 8], dtype=mx.uint32),
+                    ],
+                    grid=(ntg * sg * 32, 8, 1),
+                    threadgroup=(sg * 32, 1, 1),
+                    output_shapes=[(8, m)],
+                    output_dtypes=[mx.float32],
+                )[0]
+                mx.eval(y)
+                return np.asarray(y)
+
+            for T in (4, 8):
+                routing = self._routing(T)
+                plan, units = self._plan(routing, plan_cap)
+                counts = sorted({len(s) for _, s in units})
+                if T == 8:
+                    self.assertEqual(counts, list(range(1, 9)))  # hits c1..c8
+                else:
+                    self.assertGreaterEqual(max(counts), 4)
+                X = self._x_f16(T, n)
+                ns = T * 8
+                y_grp = grp(
+                    inputs=[
+                        mx.array(X.reshape(-1)),
+                        *weights,
+                        mx.array(np.asarray(plan, dtype=np.uint32)),
+                        mx.array([m, 8, 1 + plan_cap, 1 + 2 * plan_cap], dtype=mx.uint32),
+                    ],
+                    grid=(ntg * sg * 32, ns, 1),
+                    threadgroup=(sg * 32, 1, 1),
+                    output_shapes=[(ns, m)],
+                    output_dtypes=[mx.float32],
+                )[0]
+                mx.eval(y_grp)
+                y_grp = np.asarray(y_grp)
+                for t in range(T):
+                    y1 = run_t1(X[t], routing[t])
+                    ref = np.stack([dense[e] @ X[t].astype(np.float64) for e in routing[t]])
+                    with self.subTest(n=n, T=T, t=t):
+                        got = y_grp[t * 8 : (t + 1) * 8]
+                        self.assertEqual(float(np.max(np.abs(got - y1))), 0.0)
+                        np.testing.assert_array_equal(got.view(np.uint32), y1.view(np.uint32))
+                        self.assertLess(float(np.max(np.abs(y1 - ref))), 1e-3)
+
+
+if __name__ == "__main__":
+    unittest.main()

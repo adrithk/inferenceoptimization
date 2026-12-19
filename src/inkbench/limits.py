@@ -60,13 +60,20 @@ def cool():
         host.recover(60)
 
 
-def load(f, kind, drafter, chunk, **settings):
+def load(f, kind, drafter, chunk, *, engine=None, **settings):
+    """`engine` holds optional Engine keywords (backend, fast_weights,
+    drafter_adapter); they are recorded only when supplied."""
+    engine = {k: v for k, v in (engine or {}).items() if v not in (None, "lamq")}
     before = host.sample()
     require_ac = settings.get("require_ac", False)
     host.check_ac(require_ac, before)
     t = time.perf_counter()
-    eng = Engine(drafter, chunk)
+    eng = Engine(drafter, chunk, **engine)
     seconds = time.perf_counter() - t
+    if getattr(eng, "backend", "lamq") != "lamq":
+        settings.update(backend=eng.backend, fast_weights=str(eng.fast_weights))
+    if getattr(eng, "drafter_adapter", None) is not None:
+        settings["drafter_adapter"] = eng.adapter_info()
     after = host.sample()
     write(
         f,
@@ -103,6 +110,8 @@ def ladder(
     attempts=3,
     settle=10,
     chunk=32,
+    *,
+    engine=None,
 ):
     """Stop after a length where every attempt paged this process or grew swap."""
     contexts = sorted(contexts)
@@ -115,6 +124,7 @@ def ladder(
             "ladder",
             drafter,
             chunk,
+            engine=engine,
             mode=mode,
             contexts=contexts,
             tokens=tokens,
@@ -162,6 +172,7 @@ def soak(
     profile=None,
     *,
     require_ac=False,
+    engine=None,
 ):
     """Repeat the terminal question after a cooldown. Stop only on a mismatch,
     critical thermals or sustained heavy swapping; flagged rows stay in the file."""
@@ -192,6 +203,7 @@ def soak(
             "soak",
             drafter,
             chunk,
+            engine=engine,
             mode=mode,
             context=ctx,
             tokens=tokens,
@@ -201,11 +213,12 @@ def soak(
             require_ac=require_ac,
         )
         write(f, cooled)
-        ref = eng.run(text, "serial", ctx, tokens)
+        serial = "fast-serial" if mode.startswith("fast-") else "serial"
+        ref = eng.run(text, serial, ctx, tokens)
         ref.update(stage="reference")
         write(f, ref)
         host.check_ac(require_ac, ref["after"])
-        if mode != "serial":
+        if mode != serial:
             warm = eng.run(text, mode, ctx, tokens, profile)
             warm.update(stage="warmup")
             write(f, warm)
@@ -386,7 +399,7 @@ def soak_report(path):
         if r["stage"] == "cooldown":
             header["cooldown"] = idle_record(r)
         elif r["stage"] == "reference":
-            if r["mode"] != "serial":
+            if r["mode"] != ("fast-serial" if str(meta.get("mode", "")).startswith("fast-") else "serial"):
                 raise ValueError("reference must be serial")
             ref = r["ids_hash"]
             header["reference"] = checked(dict(r, pressure=pressure(r)), meta)

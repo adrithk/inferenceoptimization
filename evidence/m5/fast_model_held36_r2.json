@@ -1,0 +1,49 @@
+{
+  "base_mode": "fast-serial",
+  "candidate_mode": "fast-m5",
+  "pairs": 72,
+  "unique_prompts": 36,
+  "exact_pairs": 72,
+  "clean_zero_issue_pairs": 34,
+  "base_pooled_tps": 30.539,
+  "candidate_pooled_tps": 36.487,
+  "pooled_gain_pct": 19.48,
+  "geomean_gain_pct": 20.04,
+  "prompt_level_ci95_pct": [
+    16.05,
+    24.2
+  ],
+  "clean_geomean_gain_pct": 19.92,
+  "peak_base_tps": 40.2,
+  "peak_candidate_tps": 56.52,
+  "by_category": {
+    "code": {
+      "pairs": 24,
+      "base_mean_tps": 30.81,
+      "candidate_mean_tps": 36.18,
+      "geomean_gain_pct": 17.2
+    },
+    "prose": {
+      "pairs": 24,
+      "base_mean_tps": 30.97,
+      "candidate_mean_tps": 33.81,
+      "geomean_gain_pct": 9.15
+    },
+    "reasoning": {
+      "pairs": 24,
+      "base_mean_tps": 30.38,
+      "candidate_mean_tps": 41.21,
+      "geomean_gain_pct": 35.22
+    }
+  },
+  "suite": "held",
+  "tokens": 256,
+  "reps": 2,
+  "backend": "fast",
+  "format": "inkling2-fast-lm-v2",
+  "weights_gb": 8.9,
+  "shortlist_limit": 24576,
+  "enable_fork": true,
+  "vs_phase1_lamq_serial_17p97_x": 2.03,
+  "vs_phase1_lamq_exact_m5_22p47_x": 1.624
+}

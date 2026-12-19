@@ -7,6 +7,7 @@ import json
 import os
 import sys
 import time
+from pathlib import Path
 
 from . import LOCAL, ROOT, host, policy
 from .analysis import mismatch
@@ -14,6 +15,47 @@ from .display import Answer, answer_prefix, stop_reason
 from .prompts import prompt_ids
 
 ALLOCATOR_CACHE_BYTES = 64 * 1024**2
+BACKENDS = ("lamq", "fast")
+FAST_FORMAT = "inkling2-fast"
+DRAFTERS = {
+    "default": "mtp_4bit.safetensors",
+    "specialist": "mtp_4bit_8p9gb_v2.safetensors",
+    "none": None,
+}
+
+
+def fast_mode(mode):
+    """Validate a FastModel mode name and return it without the `fast-` prefix.
+
+    Accepts fast-serial, fast-m5 and fast-linear2..8. The drafter block size
+    bound on linear widths is checked again at stream time."""
+    if not mode.startswith("fast-"):
+        raise ValueError(f"{mode!r} is not a FastModel mode")
+    base = mode.removeprefix("fast-")
+    if base in ("serial", "m5"):
+        return base
+    if base.startswith("linear") and base[6:].isdigit() and 2 <= int(base[6:]) <= 8:
+        return base
+    raise ValueError(
+        f"unsupported FastModel mode {mode!r}: use fast-serial, fast-m5 or fast-linear2..8"
+    )
+
+
+def traced(mode):
+    """Modes that record per-round traces: speculative policies other than the
+    fixed-width linear decoders (never serial)."""
+    if mode.startswith("fast-"):
+        return mode == "fast-m5"
+    base = mode.removeprefix("exact-")
+    return base != "serial" and not base.startswith("linear")
+
+
+def file_sha256(path):
+    h = hashlib.sha256()
+    with Path(path).open("rb") as f:
+        for block in iter(lambda: f.read(1 << 20), b""):
+            h.update(block)
+    return h.hexdigest()
 
 
 def digest(x):
@@ -92,8 +134,45 @@ def routing(log, *, exact=False):
 
 class Engine:
     require_ac = False
+    backend = "lamq"
+    fast_weights = None
+    drafter_adapter = None
+    serial_mode = "serial"
 
-    def __init__(self, drafter="default", prefill_chunk=256, stock_head=False):
+    def __init__(
+        self,
+        drafter="default",
+        prefill_chunk=256,
+        stock_head=False,
+        *,
+        fast_weights: Path | None = None,
+        drafter_adapter: Path | None = None,
+        backend: str = "lamq",
+    ):
+        if backend not in BACKENDS:
+            raise ValueError(f"unknown backend {backend!r}")
+        if fast_weights is not None:
+            backend = "fast"
+        if drafter not in DRAFTERS:
+            raise ValueError(f"unknown drafter {drafter!r}")
+        if drafter_adapter is not None and DRAFTERS[drafter] is None:
+            raise ValueError("--drafter-adapter requires a drafter")
+        fast_dir = None
+        if backend == "fast":
+            fast_dir = Path(fast_weights) if fast_weights else LOCAL / "weights_fast"
+            if not (fast_dir / "meta.json").exists():
+                raise FileNotFoundError(
+                    f"FastModel weights missing: {fast_dir / 'meta.json'} not found. "
+                    "Repack with inkbench.fast_repack or pass --weights-fast DIR."
+                )
+        adapter = None
+        if drafter_adapter is not None:
+            adapter_path = Path(drafter_adapter).expanduser()
+            if not adapter_path.is_file():
+                raise FileNotFoundError(f"drafter adapter not found: {adapter_path}")
+            adapter = dict(
+                path=str(adapter_path.resolve()), sha256=file_sha256(adapter_path)
+            )
         check_assets()
         if (
             os.getenv("LAMQ_GLOBAL_KV", "fp16") != "fp16"
@@ -111,19 +190,31 @@ class Engine:
         self.machine = host.identity()
         self.chunk = prefill_chunk
         self.drafter = drafter
-        draft = {
-            "default": "mtp_4bit.safetensors",
-            "specialist": "mtp_4bit_8p9gb_v2.safetensors",
-            "none": None,
-        }[drafter]
+        self.backend = backend
+        self.fast_weights = fast_dir
+        self.drafter_adapter = adapter
+        self.serial_mode = "fast-serial" if backend == "fast" else "serial"
+        draft = DRAFTERS[drafter]
         # Bound reusable buffers before constructing the packed layers. This
         # controls only MLX's process-local pool, independently of KV state.
         mx.set_cache_limit(ALLOCATOR_CACHE_BYTES)
-        self.rt = Runtime.load(
-            LOCAL / "weights",
-            drafter=LOCAL / "drafter" / draft if draft else None,
-            codec="full",
-        )
+        if backend == "fast":
+            # Never construct the packed LAMQ model as well: both together
+            # exceed the 16 GB unified memory budget.
+            self.rt = self._load_fast(Runtime, fast_dir, draft)
+        else:
+            self.rt = Runtime.load(
+                LOCAL / "weights",
+                drafter=LOCAL / "drafter" / draft if draft else None,
+                codec="full",
+            )
+        if adapter is not None:
+            if self.rt.drafter is None:
+                raise ValueError("--drafter-adapter requires a loaded drafter")
+            from . import drafter_tune
+
+            info = drafter_tune.apply_adapter(self.rt.drafter, adapter["path"])
+            adapter["metadata"] = info.get("metadata", {})
         self.eos = _eos_ids(self.rt.tokenizer) or {200006}
         self.mx.synchronize()
         gc.collect()
@@ -138,22 +229,79 @@ class Engine:
                 _unwrap_model(self.rt.model).lm_head, self.rt.drafter.shortlist_ids
             )
             mx.clear_cache()
-        self.token = digest(
-            [
-                self.machine,
-                drafter,
-                self.chunk,
-                ALLOCATOR_CACHE_BYTES,
-                self.head_rows,
-                {
-                    k: v
-                    for k, v in os.environ.items()
-                    if k.startswith(("LAMQ_", "MLX_"))
-                },
-            ]
+        key = [
+            self.machine,
+            drafter,
+            self.chunk,
+            ALLOCATOR_CACHE_BYTES,
+            self.head_rows,
+            {k: v for k, v in os.environ.items() if k.startswith(("LAMQ_", "MLX_"))},
+        ]
+        # Extend the device key only off the default path so existing LAMQ
+        # calibration profiles and resumable sessions keep their keys.
+        if backend != "lamq":
+            key.append(dict(backend=backend, fast_weights=str(fast_dir)))
+        if adapter is not None:
+            key.append(dict(drafter_adapter=self.adapter_info()))
+        self.token = digest(key)
+
+    def adapter_info(self):
+        if self.drafter_adapter is None:
+            return None
+        return dict(
+            path=self.drafter_adapter["path"], sha256=self.drafter_adapter["sha256"]
         )
 
+    @staticmethod
+    def _load_fast(Runtime, fast_dir, draft):
+        from mlx_lm.utils import load_tokenizer
+
+        from .fast_model import FastModel
+
+        weights = LOCAL / "weights"
+        model = FastModel(fast_dir, original_weights_dir=weights, exact_rows=True)
+        # Same tokenizer loader as runtime_mlx.inkling.load_inkling.
+        tokenizer = load_tokenizer(weights)
+        drafter = drafter_path = None
+        if draft:
+            from runtime_mlx.inkling import DSparkDrafterMLX, resolve_drafter_files
+
+            drafter_path = LOCAL / "drafter" / draft
+            w_path, cfg_path = resolve_drafter_files(
+                drafter_path, fallback_config=weights / "config.json"
+            )
+            drafter = DSparkDrafterMLX(w_path, cfg_path)
+        return Runtime(
+            model,
+            tokenizer,
+            drafter=drafter,
+            model_path=fast_dir,
+            drafter_path=drafter_path,
+            format_name=FAST_FORMAT,
+        )
+
+    def check_mode(self, mode):
+        """Fail closed when a mode does not belong to the loaded backend.
+        Returns the FastModel base mode, or None for packed LAMQ modes."""
+        fast = mode.startswith("fast-")
+        if self.backend == "fast" and not fast:
+            raise ValueError(
+                f"mode {mode!r} needs the packed LAMQ backend; FastModel runs fast-* modes"
+            )
+        if self.backend != "fast" and fast:
+            raise ValueError(
+                f"mode {mode!r} requires the FastModel backend (--weights-fast)"
+            )
+        if not fast:
+            return None
+        base = fast_mode(mode)
+        if base != "serial" and self.rt.drafter is None:
+            raise ValueError(f"{mode} requires a drafter")
+        return base
+
     def target(self, mode):
+        if self.check_mode(mode) is not None:
+            return self.rt.model
         if not mode.startswith("exact-"):
             return self.rt.model
         from .exact import build, decoder, revision
@@ -175,8 +323,10 @@ class Engine:
 
         rt = self.rt
         target = self.target(mode)
-        mode = mode.removeprefix("exact-")
         opts = dict(max_tokens=n, eos_ids=self.eos, prefill_chunk=self.chunk)
+        if mode.startswith("fast-"):
+            return self._stream_fast(mode, ids, opts, trace, synthetic)
+        mode = mode.removeprefix("exact-")
         if mode == "serial":
             return stream_serial(rt.model, ids, **opts)
         if not rt.drafter:
@@ -231,10 +381,48 @@ class Engine:
             enable_wide_copy=mode != "nocopy",
         )
 
+    def _stream_fast(self, mode, ids, opts, trace, synthetic):
+        from runtime_mlx.inkling.generate import stream_dspark, stream_serial
+
+        rt = self.rt
+        base = fast_mode(mode)
+        if synthetic is not None:
+            raise ValueError("synthetic drafts are only supported on packed LAMQ modes")
+        if base == "serial":
+            return stream_serial(rt.model, ids, **opts)
+        if rt.drafter is None:
+            raise ValueError(f"{mode} requires a drafter")
+        if base == "m5":
+            from . import m5_decode
+
+            return m5_decode.stream(
+                rt.model,
+                rt.drafter,
+                ids,
+                trace=trace,
+                shortlist_limit=m5_decode.FAST_SHORTLIST_LIMIT,
+                linear_short=m5_decode.FAST_M5_LINEAR_SHORT,
+                linear_long=m5_decode.FAST_M5_LINEAR_LONG,
+                **opts,
+            )
+        width = int(base[6:])
+        if not 2 <= width <= rt.drafter.block_size:
+            raise ValueError("unsupported verification width")
+        return stream_dspark(
+            rt.model,
+            rt.drafter,
+            ids,
+            tree="linear",
+            adaptive=False,
+            ngram=False,
+            draft_len=width,
+            **opts,
+        )
+
     def run(
         self,
         text,
-        mode="serial",
+        mode=None,
         ctx=0,
         n=128,
         profile=None,
@@ -245,10 +433,15 @@ class Engine:
         route=False,
         synthetic=None,
     ):
-        from runtime_mlx.runtime import _IncrementalDecoder
-
+        if mode is None:
+            mode = self.serial_mode
         if n < 1:
             raise ValueError("max tokens must be positive")
+        self.check_mode(mode)
+        if route and mode.startswith("fast-"):
+            raise ValueError("routing capture is only supported on packed LAMQ modes")
+        from runtime_mlx.runtime import _IncrementalDecoder
+
         mx = self.mx
         if direct and (not echo or ctx):
             raise ValueError(
@@ -257,13 +450,7 @@ class Engine:
         ids = prompt_ids(self.rt, text, ctx)
         if direct:
             ids = answer_prefix(ids)
-        trace = (
-            []
-            if (diagnostic or events)
-            and mode not in ("serial",)
-            and not mode.removeprefix("exact-").startswith("linear")
-            else None
-        )
+        trace = [] if (diagnostic or events) and traced(mode) else None
         log = [] if route else None
         it = self.stream(ids, n, mode, profile, trace, synthetic)
         decoder = _IncrementalDecoder(self.rt.tokenizer) if echo or events else None
@@ -381,6 +568,10 @@ class Engine:
         )
         if mode.startswith("exact-"):
             row["verifier_revision"] = self.exact_revision
+        if self.backend != "lamq":
+            row.update(backend=self.backend, fast_weights=str(self.fast_weights))
+        if self.drafter_adapter is not None:
+            row["drafter_adapter"] = self.adapter_info()
         if decoder:
             row.update(
                 answer_tokens=answer.count, first_answer_s=first_answer, stop=reason
@@ -398,6 +589,11 @@ class Engine:
         return row
 
     def verify(self, text, n=32):
+        if self.backend != "lamq":
+            raise ValueError("synthetic verification runs on packed LAMQ modes")
+        return self._verify(text, n)
+
+    def _verify(self, text, n):
         ref = self.run(text, n=n)["ids"]
         if len(ref) < 9:
             raise ValueError("synthetic verification requires a longer continuation")

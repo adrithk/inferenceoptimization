@@ -1,0 +1,72 @@
+{
+  "format": "inkling2-fast-lm-v2",
+  "weights_disk_gb": 8.9,
+  "resident_active_gb": 9.15,
+  "lamq_reference_gb": 8.85,
+  "moe_allocation": {
+    "loop_layers": "L06..L17 (visited 3x): LM2_gs64 if orig_bpw<=2.25 else LM3_gs128",
+    "outer_layers": "L00..L05 & L18..L23 (visited 1x): LM2_gs64 if orig_bpw<=2.50 else LM3_gs128",
+    "lm3_param_share_pct": 40.5,
+    "lm3_visit_share_pct": 49.0,
+    "dense_and_head": "Q4_gs64 (zero-RHT folded)"
+  },
+  "repack_verification": {
+    "layers_verified": 24,
+    "pre_quant_rht_fold_cos": 1.0,
+    "bit_pack_exact_rate": 1.0,
+    "lm3_roundtrip_cos_range": [
+      0.9787,
+      0.9833
+    ],
+    "lm2_roundtrip_cos_range": [
+      0.938,
+      0.9421
+    ],
+    "lm_head_q4_cos": 0.995899
+  },
+  "bit_exact_verify_parity": {
+    "t4_vs_t1_max_logit_diff": 0.0,
+    "t8_vs_t1_max_logit_diff": 0.0,
+    "t4_argmax_exact": true,
+    "t8_argmax_exact": true
+  },
+  "steady_state_verify_curve_ms_ctx64": {
+    "1": 24.41,
+    "2": 30.08,
+    "3": 34.3,
+    "4": 39.07,
+    "5": 43.22,
+    "6": 48.58,
+    "7": 55.04,
+    "8": 60.98
+  },
+  "quality_vs_lamq_dev9_1152_tok": {
+    "prompts": 9,
+    "tokens_per_prompt": 128,
+    "total_tokens": 1152,
+    "top1_agreement_pct": 86.02,
+    "top1_hits": 991,
+    "top5_hit_rate_pct": 98.96,
+    "top5_hits": 1140,
+    "mean_kl_nats": 0.1263,
+    "lamq_nll": 0.3263,
+    "fast_nll": 0.4935,
+    "by_category": {
+      "code": {
+        "top1_pct": 83.3,
+        "top5_pct": 98.7,
+        "kl_nats": 0.1409
+      },
+      "reasoning": {
+        "top1_pct": 91.7,
+        "top5_pct": 99.7,
+        "kl_nats": 0.0829
+      },
+      "prose": {
+        "top1_pct": 83.1,
+        "top5_pct": 98.4,
+        "kl_nats": 0.1551
+      }
+    }
+  }
+}
