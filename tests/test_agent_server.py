@@ -247,6 +247,14 @@ class AgentProtocolTests(unittest.TestCase):
             self.assertEqual((Path(tmp) / "hi.txt").read_text(), "hello")
             self.assertEqual(out[-1]["content"], "Created hi.txt.")
 
+    def test_repetition_loop_detector(self):
+        from inkbench.agent import _has_repetition_loop
+
+        phrase = list(range(10, 30))
+        self.assertFalse(_has_repetition_loop(phrase * 2))
+        self.assertTrue(_has_repetition_loop([1, 2, 3] + phrase * 3))
+        self.assertFalse(_has_repetition_loop([1, 2, 3] + phrase * 2 + list(range(10, 29)) + [99]))
+
     def test_normalize_messages_for_template(self):
         msgs = [
             {"role": "developer", "content": "Be terse."},

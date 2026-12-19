@@ -918,6 +918,19 @@ def _format_tool_call(tc: ParsedToolCall) -> str:
     return f"{tc.name}({', '.join(parts)})"
 
 
+def _has_repetition_loop(ids: Sequence[int], *, min_p: int = 12, max_p: int = 80, repeats: int = 3) -> bool:
+    """Return True if the tail of `ids` is an exact `repeats`x loop of length `min_p..max_p`."""
+    n = len(ids)
+    limit = min(max_p, n // repeats)
+    if limit < min_p:
+        return False
+    for p in range(min_p, limit + 1):
+        tail = ids[n - p : n]
+        if all(ids[n - (k + 1) * p : n - k * p] == tail for k in range(1, repeats)):
+            return True
+    return False
+
+
 def run_agent_turn(
     engine,
     tools: WorkspaceTools,
@@ -955,7 +968,9 @@ def run_agent_turn(
         t_start = time.perf_counter()
         t_first = None
         n_gen = 0
+        gen_ids: list[int] = []
         saw_eos = False
+        hit_loop = False
         saw_think = False
         think_open = False
         text_started = False
@@ -963,52 +978,63 @@ def run_agent_turn(
         last_tool_print = 0.0
 
         try:
-            for chunk in engine.stream(ids, max_tokens, mode):
-                if not chunk:
-                    continue
-                if t_first is None:
-                    t_first = time.perf_counter()
-                n_gen += len(chunk)
-                if any(int(t) in eos_ids for t in chunk):
-                    saw_eos = True
-                for ev, payload in parser.feed(chunk):
-                    if ev == "thinking":
-                        if show_thinking:
-                            if not think_open:
-                                print("\033[2m<thinking>\n", end="", file=sys.stderr, flush=True)
-                                think_open = True
-                            print(payload, end="", file=sys.stderr, flush=True)
-                        elif not saw_think:
-                            print("\033[2mthinking...\033[0m", end="", file=sys.stderr, flush=True)
-                            saw_think = True
-                    elif ev == "text":
-                        if think_open:
-                            print("\n</thinking>\033[0m\n", end="", file=sys.stderr, flush=True)
-                            think_open = False
-                        elif (saw_think or tool_status_shown) and not text_started:
+            stream = engine.stream(ids, max_tokens, mode)
+            try:
+                for chunk in stream:
+                    if not chunk:
+                        continue
+                    if t_first is None:
+                        t_first = time.perf_counter()
+                    chunk_ints = [int(t) for t in chunk]
+                    n_gen += len(chunk_ints)
+                    gen_ids.extend(chunk_ints)
+                    if any(t in eos_ids for t in chunk_ints):
+                        saw_eos = True
+                    for ev, payload in parser.feed(chunk_ints):
+                        if ev == "thinking":
+                            if show_thinking:
+                                if not think_open:
+                                    print("\033[2m<thinking>\n", end="", file=sys.stderr, flush=True)
+                                    think_open = True
+                                print(payload, end="", file=sys.stderr, flush=True)
+                            elif not saw_think:
+                                print("\033[2mthinking...\033[0m", end="", file=sys.stderr, flush=True)
+                                saw_think = True
+                        elif ev == "text":
+                            if think_open:
+                                print("\n</thinking>\033[0m\n", end="", file=sys.stderr, flush=True)
+                                think_open = False
+                            elif (saw_think or tool_status_shown) and not text_started:
+                                print("\r\033[K", end="", file=sys.stderr, flush=True)
+                                tool_status_shown = False
+                            text_started = True
+                            print(payload, end="", flush=True)
+                        elif ev == "tool_call" and tool_status_shown:
                             print("\r\033[K", end="", file=sys.stderr, flush=True)
                             tool_status_shown = False
-                        text_started = True
-                        print(payload, end="", flush=True)
-                    elif ev == "tool_call" and tool_status_shown:
-                        print("\r\033[K", end="", file=sys.stderr, flush=True)
-                        tool_status_shown = False
-                active = parser.active_tool
-                if active is not None:
-                    now = time.perf_counter()
-                    if think_open:
-                        print("\n</thinking>\033[0m", file=sys.stderr, flush=True)
-                        think_open = False
-                    if (not tool_status_shown) or (now - last_tool_print >= 0.2):
-                        tname, ttoks = active
-                        print(
-                            f"\r\033[K\033[36mpreparing {tname}...\033[0m \033[2m({ttoks} tokens)\033[0m",
-                            end="",
-                            file=sys.stderr,
-                            flush=True,
-                        )
-                        tool_status_shown = True
-                        last_tool_print = now
+                    active = parser.active_tool
+                    if active is not None:
+                        now = time.perf_counter()
+                        if think_open:
+                            print("\n</thinking>\033[0m", file=sys.stderr, flush=True)
+                            think_open = False
+                        if (not tool_status_shown) or (now - last_tool_print >= 0.2):
+                            tname, ttoks = active
+                            print(
+                                f"\r\033[K\033[36mpreparing {tname}...\033[0m \033[2m({ttoks} tokens)\033[0m",
+                                end="",
+                                file=sys.stderr,
+                                flush=True,
+                            )
+                            tool_status_shown = True
+                            last_tool_print = now
+                    if _has_repetition_loop(gen_ids):
+                        hit_loop = True
+                        break
+            finally:
+                close = getattr(stream, "close", None)
+                if callable(close):
+                    close()
             rem_events, turn = parser.finish()
             for ev, payload in rem_events:
                 if ev == "thinking" and show_thinking:
@@ -1038,26 +1064,27 @@ def run_agent_turn(
         dec_s = max(t_end - (t_first or t_start), 1e-6)
         tps = max(n_gen - 1, 0) / dec_s if n_gen > 1 else (n_gen / dec_s)
         hit_limit = n_gen >= max_tokens and not saw_eos
-        lim_note = " · HIT TOKEN LIMIT" if hit_limit else ""
+        lim_note = " · REPETITION LOOP" if hit_loop else (" · HIT TOKEN LIMIT" if hit_limit else "")
         print(
             f"\033[2m[{mode} · {tps:.1f} tok/s · TTFT {ttft:.2f}s · {len(ids)} in / {n_gen} out{lim_note}]\033[0m",
             file=sys.stderr,
         )
 
-        # If the model spent the entire token budget inside <thinking> with no
-        # answer or tool call, auto-recover once with thinking disabled so it
-        # immediately executes the tools instead of silently stopping.
-        if hit_limit and not turn.tool_calls and not turn.text.strip():
+        # If the model got stuck in a greedy repetition loop or spent the entire
+        # token budget inside <thinking> with no answer/tool call, auto-recover
+        # once with thinking disabled so it immediately executes the tools.
+        if (hit_loop or hit_limit) and not turn.tool_calls and (hit_loop or not turn.text.strip()):
             if not think_cut_retried:
                 think_cut_retried = True
                 step_effort = "none"
+                reason = "repetition loop" if hit_loop else f"--tokens {max_tokens} while thinking"
                 print(
-                    f"\033[33m[hit --tokens {max_tokens} while thinking — retrying directly with effort=none]\033[0m",
+                    f"\033[33m[broke out of {reason} — retrying directly with effort=none]\033[0m",
                     file=sys.stderr,
                 )
                 continue
             print(
-                f"\033[33m[stopped at --tokens {max_tokens} limit with no output; try /tokens 8192 or /effort minimal]\033[0m",
+                f"\033[33m[stopped ({'repetition loop' if hit_loop else f'--tokens {max_tokens} limit'}); try /clear or /effort minimal]\033[0m",
                 file=sys.stderr,
             )
             return messages
