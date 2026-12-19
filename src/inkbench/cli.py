@@ -8,7 +8,7 @@ from .engine import Engine, fast_mode, write
 from .prompts import suite
 
 # Commands that construct the Engine with the CLI's backend options.
-FAST_COMMANDS = ("generate", "chat", "benchmark", "feasibility", "profile", "soak", "limits")
+FAST_COMMANDS = ("generate", "chat", "agent", "serve", "benchmark", "feasibility", "profile", "soak", "limits")
 
 
 def dump(x):
@@ -28,7 +28,7 @@ def _main():
     )
     parser.add_argument(
         "command",
-        choices="status study limits overhead invariant timeline traffic divergence projections parity transfer frontier chat pilot generate verify profile probes calibrate benchmark feasibility compare replay autotune soak demo bandwidth groups packed shortlist".split(),
+        choices="status study limits overhead invariant timeline traffic divergence projections parity transfer frontier chat agent serve pilot generate verify profile probes calibrate benchmark feasibility compare replay autotune soak demo bandwidth groups packed shortlist".split(),
     )
     parser.add_argument(
         "--prompt",
@@ -85,8 +85,8 @@ def _main():
     parser.add_argument(
         "--history-tokens",
         type=int,
-        default=2048,
-        help="Chat input budget including the current message",
+        default=None,
+        help="Chat/agent/serve input budget including the current message (default 2048 chat, 6144 agent/serve)",
     )
     parser.add_argument(
         "--suite", choices=["smoke", "dev", "sweep", "aa", "held"], default="smoke"
@@ -118,9 +118,54 @@ def _main():
     parser.add_argument("--base", default="serial")
     parser.add_argument("--candidate", default="upstream")
     parser.add_argument("--input", nargs="+", type=Path)
-    parser.add_argument("--port", type=int, default=8787)
+    parser.add_argument("--port", type=int, default=None)
+    parser.add_argument(
+        "--host",
+        default="127.0.0.1",
+        help="Serve: local bind address (default 127.0.0.1)",
+    )
+    parser.add_argument(
+        "--workdir",
+        type=Path,
+        default=Path("."),
+        help="Agent: workspace root directory (default current working directory)",
+    )
+    parser.add_argument(
+        "--effort",
+        choices=["none", "minimal", "low", "medium", "high", "xhigh"],
+        default="low",
+        help="Agent/serve: Inkling reasoning effort (default low)",
+    )
+    parser.add_argument(
+        "--max-steps",
+        type=int,
+        default=16,
+        help="Agent: max tool-calling steps per user request (default 16)",
+    )
+    parser.add_argument(
+        "--yes",
+        action="store_true",
+        help="Agent: auto-approve file edits and shell commands",
+    )
+    parser.add_argument(
+        "--show-thinking",
+        action="store_true",
+        help="Agent: stream model thinking tokens to stderr",
+    )
     a = parser.parse_args()
     cmd = a.command
+    prompt_explicit = any(x == "--prompt" or x.startswith("--prompt=") for x in sys.argv[1:])
+    a.agent_prompt = a.prompt if (cmd == "agent" and prompt_explicit) else None
+    if a.port is None:
+        a.port = 8080 if cmd == "serve" else 8787
+    if a.history_tokens is None:
+        a.history_tokens = 6144 if cmd in ("agent", "serve") else 2048
+    if cmd in ("agent", "serve") and a.mode is None:
+        fast_dir = a.weights_fast or (LOCAL / "weights_fast")
+        if (fast_dir / "meta.json").exists():
+            a.mode = "fast-serial" if a.drafter == "none" else "fast-m5"
+        else:
+            a.mode = "serial" if a.drafter == "none" else "exact-m5"
     if a.require_ac and (
         cmd not in ("soak", "overhead", "benchmark", "study") or a.input
     ):
@@ -185,6 +230,8 @@ def _main():
             or cmd
             in (
                 "chat",
+                "agent",
+                "serve",
                 "study",
                 "timeline",
                 "traffic",
@@ -201,9 +248,9 @@ def _main():
         a.mode = "linear4" if cmd == "chat" and a.drafter != "none" else "serial"
         if use_fast:
             a.mode = "fast-" + a.mode
-    if cmd == "chat" and (a.contexts or a.out or a.history_tokens < 1):
+    if cmd in ("chat", "agent", "serve") and (a.contexts or a.out or a.history_tokens < 1):
         parser.error(
-            "chat uses in-memory history and a positive --history-tokens limit"
+            f"{cmd} uses in-memory history and a positive --history-tokens limit"
         )
     if a.direct and (cmd not in ("generate", "chat") or a.contexts):
         parser.error("--direct requires generate or chat without --context")
@@ -485,7 +532,9 @@ def _main():
             a.contexts = [0]
     if a.tokens is None:
         a.tokens = (
-            256
+            1024
+            if cmd in ("agent", "serve")
+            else 256
             if cmd in ("feasibility", "generate", "chat") or a.suite == "held"
             else 8
             if cmd == "probes"
@@ -500,7 +549,7 @@ def _main():
     )
     a.out.parent.mkdir(parents=True, exist_ok=True)
     profile = json.loads(a.profile.read_text()) if a.profile else None
-    if cmd in ("generate", "chat") and sys.stderr.isatty():
+    if cmd in ("generate", "chat", "agent", "serve") and sys.stderr.isatty():
         print("Loading Inkling…", file=sys.stderr)
     host.check_ac(a.require_ac)
     engine = Engine(
@@ -516,6 +565,14 @@ def _main():
         from .chat import chat
 
         return chat(engine, a, profile)
+    if cmd == "agent":
+        from .agent import run_agent
+
+        return run_agent(engine, a)
+    if cmd == "serve":
+        from .server import serve
+
+        return serve(engine, a)
     if cmd == "probes":
         from .diagnostics import probes
 

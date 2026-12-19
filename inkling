@@ -1,6 +1,15 @@
 #!/bin/sh
 set -eu
-ROOT=$(CDPATH='' cd -- "$(dirname -- "$0")" && pwd)
+SCRIPT="$0"
+while [ -L "$SCRIPT" ]; do
+    DIR=$(CDPATH='' cd -- "$(dirname -- "$SCRIPT")" && pwd)
+    TARGET=$(readlink "$SCRIPT")
+    case "$TARGET" in
+        /*) SCRIPT="$TARGET" ;;
+        *) SCRIPT="$DIR/$TARGET" ;;
+    esac
+done
+ROOT=$(CDPATH='' cd -- "$(dirname -- "$SCRIPT")" && pwd)
 export PYTHONPATH="$ROOT/src:$ROOT/.local/upstream"
 export HF_HUB_OFFLINE=1 TOKENIZERS_PARALLELISM=false
 exec "$ROOT/.venv/bin/python" -m inkbench.cli "$@"

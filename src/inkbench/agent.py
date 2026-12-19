@@ -1,0 +1,1132 @@
+"""Native Inkling-2-Mini tool-calling protocol and interactive terminal coding agent.
+
+Inkling-2-Mini's `chat_template.jinja` natively supports OpenAI-style function
+definitions (`tools=...`), configurable `reasoning_effort`, and dedicated
+special tokens for thinking, visible text, and structured JSON tool invocations:
+  - `<|message_model|><|content_thinking|>...<|end_message|>`
+  - `<|message_model|><|content_text|>...<|end_message|>`
+  - `<|message_model|><tool_name><|content_invoke_tool_json|>{"name":...,"args":...}<|end_message|>`
+  - `<|content_model_end_sampling|>` (EOS)
+
+`InklingStreamParser` parses those channels incrementally across arbitrary
+speculative token chunks, and `run_agent` wraps a resident `Engine` (defaulting
+to `fast-m5`) in a safe, workspace-scoped coding loop.
+"""
+
+from __future__ import annotations
+
+import difflib
+import json
+import os
+import re
+import subprocess
+import sys
+import time
+import uuid
+from dataclasses import dataclass, field
+from pathlib import Path
+from typing import Any, Callable, Sequence
+
+# Exact special token IDs from `.local/weights/tokenizer_config.json`.
+TOK_USER = 200000
+TOK_MODEL = 200001
+TOK_SYSTEM = 200002
+TOK_TOOL = 200003
+TOK_TEXT = 200004
+TOK_IMAGE = 200005
+TOK_END_SAMPLING = 200006
+TOK_THINKING = 200008
+TOK_END = 200010
+TOK_TOOL_ERROR = 200022
+TOK_XML = 200024
+TOK_INVOKE_JSON = 200049
+TOK_INVOKE_TEXT = 200057
+FIRST_SPECIAL = 199998
+
+EFFORT_CHOICES = ("none", "minimal", "low", "medium", "high", "xhigh")
+
+IGNORED_DIRS = frozenset(
+    {
+        ".git",
+        ".hg",
+        ".svn",
+        ".venv",
+        "venv",
+        "node_modules",
+        "__pycache__",
+        ".mypy_cache",
+        ".pytest_cache",
+        ".ruff_cache",
+        ".local",
+        "dist",
+        "build",
+        ".next",
+        ".cache",
+    }
+)
+
+DEFAULT_SYSTEM_PROMPT = """You are Inkling, a fast local coding agent running directly on the user's Mac.
+You have tools to inspect, search, edit, write files, and run terminal commands inside the user's workspace.
+
+Guidelines:
+- Always read relevant files before editing them.
+- Prefer targeted `edit_file` changes over rewriting entire files with `write_file`.
+- After editing code, run relevant tests or checks with `run_command` when appropriate.
+- Keep responses concise, accurate, and grounded in what you actually read from files and tool output.
+- Never fabricate file contents or command results."""
+
+
+# ---------------------------------------------------------------------------
+# Native Inkling-2-Mini Message Encoding & Streaming Token Parser
+# ---------------------------------------------------------------------------
+
+
+def _parse_json_object(raw: Any) -> dict[str, Any]:
+    """Canonicalize tool call arguments into a Python dict (required by Inkling's jinja)."""
+    if raw is None or raw == "":
+        return {}
+    if isinstance(raw, dict):
+        return raw
+    if isinstance(raw, str):
+        text = raw.strip()
+        if not text:
+            return {}
+        try:
+            parsed = json.loads(text)
+            if isinstance(parsed, dict):
+                return parsed
+            return {"_value": parsed}
+        except json.JSONDecodeError:
+            return {"_raw": text}
+    return {"_value": raw}
+
+
+def normalize_messages_for_template(
+    messages: Sequence[dict[str, Any]],
+) -> list[dict[str, Any]]:
+    """Convert OpenAI-style messages into the exact schema Inkling's jinja expects.
+
+    Key requirement from `chat_template.jinja`:
+    `assistant.tool_calls[i].function.arguments` MUST be a parsed dict, NOT a JSON string.
+    """
+    out: list[dict[str, Any]] = []
+    for msg in messages:
+        role = msg.get("role", "user")
+        if role == "developer":
+            role = "system"
+        clean: dict[str, Any] = {"role": role}
+        if msg.get("name"):
+            clean["name"] = str(msg["name"])
+        if msg.get("tool_call_id"):
+            clean["tool_call_id"] = str(msg["tool_call_id"])
+        if msg.get("reasoning_content"):
+            clean["reasoning_content"] = str(msg["reasoning_content"])
+
+        content = msg.get("content")
+        if content is None:
+            clean["content"] = ""
+        elif isinstance(content, (str, list)):
+            clean["content"] = content
+        else:
+            clean["content"] = str(content)
+
+        raw_tcs = msg.get("tool_calls")
+        if role == "assistant" and raw_tcs:
+            norm_tcs = []
+            for idx, tc in enumerate(raw_tcs):
+                fn = tc.get("function") or {}
+                fn_name = str(fn.get("name") or tc.get("name") or "")
+                fn_args = _parse_json_object(fn.get("arguments", tc.get("arguments")))
+                norm_tcs.append(
+                    {
+                        "id": str(tc.get("id") or f"call_{idx}"),
+                        "type": "function",
+                        "function": {"name": fn_name, "arguments": fn_args},
+                    }
+                )
+            clean["tool_calls"] = norm_tcs
+        out.append(clean)
+    return out
+
+
+def encode_agent_messages(
+    tokenizer,
+    messages: Sequence[dict[str, Any]],
+    *,
+    tools: Sequence[dict[str, Any]] | None = None,
+    reasoning_effort: str | float | None = "low",
+) -> list[int]:
+    """Encode messages + optional OpenAI tool specs using Inkling's native chat template."""
+    norm = normalize_messages_for_template(messages)
+    kwargs: dict[str, Any] = {
+        "tokenize": True,
+        "add_generation_prompt": True,
+    }
+    if tools:
+        kwargs["tools"] = list(tools)
+    if reasoning_effort is not None:
+        kwargs["reasoning_effort"] = reasoning_effort
+
+    try:
+        encoded = tokenizer.apply_chat_template(norm, **kwargs)
+    except TypeError:
+        kwargs.pop("reasoning_effort", None)
+        if not tools:
+            kwargs.pop("tools", None)
+        encoded = tokenizer.apply_chat_template(norm, **kwargs)
+
+    if hasattr(encoded, "input_ids"):
+        encoded = encoded.input_ids
+    elif isinstance(encoded, dict) and "input_ids" in encoded:
+        encoded = encoded["input_ids"]
+    elif isinstance(encoded, str):
+        encoded = tokenizer.encode(encoded)
+    if encoded and isinstance(encoded[0], (list, tuple)):
+        encoded = encoded[0]
+    return [int(x) for x in encoded]
+
+
+def fit_agent_messages(
+    messages: Sequence[dict[str, Any]],
+    encode_fn: Callable[[Sequence[dict[str, Any]]], list[int]],
+    budget: int,
+) -> tuple[list[dict[str, Any]], list[int], int]:
+    """Keep `messages` within `budget` tokens while preserving the system prompt & latest turn.
+
+    Strategy:
+    1. Try full history first.
+    2. If over budget, truncate large historical `tool` outputs (except the latest 2 messages).
+    3. If still over budget, drop oldest non-system conversational turns until it fits.
+    """
+    msgs = [dict(m) for m in messages]
+    ids = encode_fn(msgs)
+    if len(ids) <= budget:
+        return msgs, ids, 0
+
+    # Pass 1: compact older tool results before dropping turns.
+    if len(msgs) > 3:
+        compacted = [dict(m) for m in msgs]
+        changed = False
+        for i in range(len(compacted) - 2):
+            if compacted[i].get("role") == "tool" and isinstance(compacted[i].get("content"), str):
+                text = compacted[i]["content"]
+                if len(text) > 1200:
+                    compacted[i]["content"] = (
+                        text[:600] + "\n... [earlier tool output truncated to fit context] ...\n" + text[-400:]
+                    )
+                    changed = True
+        if changed:
+            ids = encode_fn(compacted)
+            if len(ids) <= budget:
+                return compacted, ids, 0
+            msgs = compacted
+
+    # Pass 2: drop oldest non-system turns cleanly (keeping assistant+tool groups intact).
+    sys_prefix = []
+    rest = list(msgs)
+    while rest and rest[0].get("role") == "system":
+        sys_prefix.append(rest.pop(0))
+
+    dropped = 0
+    while len(rest) > 1:
+        # Remove the oldest turn (user turn + any following assistant/tool messages before next user).
+        cut = 1
+        while cut < len(rest) and rest[cut].get("role") != "user":
+            cut += 1
+        if cut >= len(rest):
+            # Only one user turn left — drop oldest assistant/tool step inside it if needed.
+            if len(rest) > 2:
+                rest.pop(1)
+                dropped += 1
+            else:
+                break
+        else:
+            rest = rest[cut:]
+            dropped += 1
+        cand = [*sys_prefix, *rest]
+        ids = encode_fn(cand)
+        if len(ids) <= budget:
+            return cand, ids, dropped
+
+    # Last resort: truncate the newest tool/user payload if a single message exceeds budget.
+    cand = [*sys_prefix, *rest]
+    ids = encode_fn(cand)
+    if len(ids) > budget and cand:
+        last = dict(cand[-1])
+        if isinstance(last.get("content"), str) and len(last["content"]) > 400:
+            ratio = max(0.15, (budget * 0.8) / max(len(ids), 1))
+            keep = max(256, int(len(last["content"]) * ratio))
+            last["content"] = last["content"][:keep] + "\n... [truncated to fit input budget]"
+            cand[-1] = last
+            ids = encode_fn(cand)
+    if len(ids) > budget:
+        raise ValueError(
+            f"Current prompt ({len(ids)} tokens) exceeds --history-tokens budget ({budget})."
+        )
+    return cand, ids, dropped
+
+
+@dataclass
+class ParsedToolCall:
+    id: str
+    name: str
+    arguments: dict[str, Any]
+    raw_arguments: str = ""
+
+    def to_openai(self) -> dict[str, Any]:
+        return {
+            "id": self.id,
+            "type": "function",
+            "function": {
+                "name": self.name,
+                "arguments": json.dumps(self.arguments, ensure_ascii=False),
+            },
+        }
+
+
+@dataclass
+class ParsedTurn:
+    thinking: str = ""
+    text: str = ""
+    tool_calls: list[ParsedToolCall] = field(default_factory=list)
+
+
+class InklingStreamParser:
+    """Incremental parser for Inkling-2-Mini native output channels.
+
+    Handles arbitrary chunk boundaries from speculative decoding (`fast-m5`, `exact-m5`,
+    or `serial`). Call `feed(token_ids)` for each yielded chunk and `finish()` at end
+    of generation. Returns a list of `(event_type, payload)` events:
+      - `("thinking", str)` — incremental thinking text delta
+      - `("text", str)` — incremental visible assistant text delta
+      - `("tool_call", ParsedToolCall)` — completed native tool invocation
+    """
+
+    def __init__(self, tokenizer, *, call_id_prefix: str | None = None):
+        self.tokenizer = tokenizer
+        self._prefix = call_id_prefix or f"call_{uuid.uuid4().hex[:8]}"
+        self._call_seq = 0
+
+        self._state = "idle"  # idle | header | thinking | text | tool_json | tool_text
+        self._header_ids: list[int] = []
+        self._think_ids: list[int] = []
+        self._think_emitted = 0
+        self._text_ids: list[int] = []
+        self._text_emitted = 0
+        self._tool_ids: list[int] = []
+
+        self.thinking_parts: list[str] = []
+        self.text_parts: list[str] = []
+        self.tool_calls: list[ParsedToolCall] = []
+
+    def _decode(self, ids: Sequence[int]) -> str:
+        if not ids:
+            return ""
+        return self.tokenizer.decode(list(ids), skip_special_tokens=True)
+
+    def _flush_channel(self, events: list[tuple[str, Any]]) -> None:
+        if self._state == "thinking":
+            full = self._decode(self._think_ids)
+            if len(full) > self._think_emitted:
+                delta = full[self._think_emitted :]
+                self._think_emitted = len(full)
+                events.append(("thinking", delta))
+            if full:
+                self.thinking_parts.append(full)
+            self._think_ids.clear()
+            self._think_emitted = 0
+        elif self._state == "text":
+            full = self._decode(self._text_ids)
+            if len(full) > self._text_emitted:
+                delta = full[self._text_emitted :]
+                self._text_emitted = len(full)
+                events.append(("text", delta))
+            if full:
+                self.text_parts.append(full)
+            self._text_ids.clear()
+            self._text_emitted = 0
+        elif self._state in ("tool_json", "tool_text"):
+            raw = self._decode(self._tool_ids).strip()
+            header_name = self._decode(self._header_ids).strip()
+            tc = self._build_tool_call(header_name, raw)
+            if tc is not None:
+                self.tool_calls.append(tc)
+                events.append(("tool_call", tc))
+            self._tool_ids.clear()
+        self._header_ids.clear()
+        self._state = "idle"
+
+    def _build_tool_call(self, header_name: str, raw: str) -> ParsedToolCall | None:
+        name = header_name
+        args: dict[str, Any] = {}
+        if raw:
+            try:
+                obj = json.loads(raw)
+                if isinstance(obj, dict):
+                    if isinstance(obj.get("name"), str) and obj["name"]:
+                        name = obj["name"]
+                    if "args" in obj:
+                        args = _parse_json_object(obj["args"])
+                    elif "arguments" in obj:
+                        args = _parse_json_object(obj["arguments"])
+                    else:
+                        args = {k: v for k, v in obj.items() if k != "name"}
+                else:
+                    args = {"_value": obj}
+            except json.JSONDecodeError:
+                args = {"_raw": raw}
+        if not name:
+            return None
+        tc = ParsedToolCall(
+            id=f"{self._prefix}_{self._call_seq}",
+            name=name,
+            arguments=args,
+            raw_arguments=raw,
+        )
+        self._call_seq += 1
+        return tc
+
+    def _emit_incremental(self, events: list[tuple[str, Any]]) -> None:
+        if self._state == "thinking" and self._think_ids:
+            full = self._decode(self._think_ids)
+            # Avoid emitting a trailing replacement char from a split multi-byte UTF-8 sequence.
+            safe_len = len(full) - 1 if full.endswith("\ufffd") else len(full)
+            if safe_len > self._think_emitted:
+                events.append(("thinking", full[self._think_emitted : safe_len]))
+                self._think_emitted = safe_len
+        elif self._state == "text" and self._text_ids:
+            full = self._decode(self._text_ids)
+            safe_len = len(full) - 1 if full.endswith("\ufffd") else len(full)
+            if safe_len > self._text_emitted:
+                events.append(("text", full[self._text_emitted : safe_len]))
+                self._text_emitted = safe_len
+
+    def feed(self, chunk: Sequence[int]) -> list[tuple[str, Any]]:
+        events: list[tuple[str, Any]] = []
+        for raw_tok in chunk:
+            tok = int(raw_tok)
+            if tok == TOK_MODEL:
+                if self._state != "idle":
+                    self._flush_channel(events)
+                self._state = "header"
+                self._header_ids.clear()
+            elif tok == TOK_THINKING:
+                if self._state not in ("idle", "header"):
+                    self._flush_channel(events)
+                self._state = "thinking"
+                self._think_ids.clear()
+                self._think_emitted = 0
+            elif tok == TOK_TEXT:
+                if self._state not in ("idle", "header"):
+                    self._flush_channel(events)
+                self._state = "text"
+                self._text_ids.clear()
+                self._text_emitted = 0
+            elif tok == TOK_INVOKE_JSON:
+                self._state = "tool_json"
+                self._tool_ids.clear()
+            elif tok == TOK_INVOKE_TEXT:
+                self._state = "tool_text"
+                self._tool_ids.clear()
+            elif tok in (TOK_END, TOK_END_SAMPLING) or tok >= FIRST_SPECIAL:
+                if self._state != "idle":
+                    self._flush_channel(events)
+            else:
+                if self._state == "header":
+                    self._header_ids.append(tok)
+                elif self._state == "thinking":
+                    self._think_ids.append(tok)
+                elif self._state == "text":
+                    self._text_ids.append(tok)
+                elif self._state in ("tool_json", "tool_text"):
+                    self._tool_ids.append(tok)
+                else:
+                    # Fallback if generation started directly in text channel.
+                    self._state = "text"
+                    self._text_ids.append(tok)
+        self._emit_incremental(events)
+        return events
+
+    def finish(self) -> tuple[list[tuple[str, Any]], ParsedTurn]:
+        events: list[tuple[str, Any]] = []
+        if self._state != "idle":
+            self._flush_channel(events)
+        return events, ParsedTurn(
+            thinking="\n".join(self.thinking_parts),
+            text="".join(self.text_parts),
+            tool_calls=list(self.tool_calls),
+        )
+
+
+# ---------------------------------------------------------------------------
+# Workspace-Scoped Safe Coding Tools
+# ---------------------------------------------------------------------------
+
+CODING_TOOLS_SCHEMA: list[dict[str, Any]] = [
+    {
+        "type": "function",
+        "function": {
+            "name": "list_files",
+            "description": "List files and folders inside the workspace (skips .git, .venv, node_modules, build artifacts).",
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "path": {
+                        "type": "string",
+                        "description": "Relative directory path from workspace root (default '.').",
+                    },
+                    "max_depth": {
+                        "type": "integer",
+                        "description": "Maximum recursion depth (default 3, max 6).",
+                    },
+                },
+            },
+        },
+    },
+    {
+        "type": "function",
+        "function": {
+            "name": "read_file",
+            "description": "Read lines from a text file in the workspace with line numbers.",
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "path": {"type": "string", "description": "Relative file path."},
+                    "start_line": {
+                        "type": "integer",
+                        "description": "1-based first line to read (default 1).",
+                    },
+                    "end_line": {
+                        "type": "integer",
+                        "description": "1-based last line to read inclusive (default start_line + 249).",
+                    },
+                },
+                "required": ["path"],
+            },
+        },
+    },
+    {
+        "type": "function",
+        "function": {
+            "name": "grep_search",
+            "description": "Search for a text or regex pattern across workspace files and return matching lines.",
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "pattern": {"type": "string", "description": "Regex or literal substring to search for."},
+                    "path": {
+                        "type": "string",
+                        "description": "Relative file or directory to search (default '.').",
+                    },
+                    "max_results": {
+                        "type": "integer",
+                        "description": "Maximum matches to return (default 50).",
+                    },
+                },
+                "required": ["pattern"],
+            },
+        },
+    },
+    {
+        "type": "function",
+        "function": {
+            "name": "edit_file",
+            "description": "Replace an exact unique substring in an existing workspace file.",
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "path": {"type": "string", "description": "Relative path to an existing file."},
+                    "old_text": {
+                        "type": "string",
+                        "description": "Exact existing text to replace (must match uniquely).",
+                    },
+                    "new_text": {"type": "string", "description": "Replacement text."},
+                },
+                "required": ["path", "old_text", "new_text"],
+            },
+        },
+    },
+    {
+        "type": "function",
+        "function": {
+            "name": "write_file",
+            "description": "Create a new file or replace the full contents of a file in the workspace.",
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "path": {"type": "string", "description": "Relative file path."},
+                    "content": {"type": "string", "description": "Full text contents to write."},
+                },
+                "required": ["path", "content"],
+            },
+        },
+    },
+    {
+        "type": "function",
+        "function": {
+            "name": "run_command",
+            "description": "Run a shell command in the workspace root (e.g. pytest, git status, build) and return exit code + output.",
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "command": {"type": "string", "description": "Shell command to execute."},
+                    "timeout": {
+                        "type": "integer",
+                        "description": "Timeout in seconds (default 60, max 300).",
+                    },
+                },
+                "required": ["command"],
+            },
+        },
+    },
+]
+
+
+class WorkspaceTools:
+    """Safe, workspace-confined tool executor with interactive approval prompts."""
+
+    MAX_OUTPUT_CHARS = 8000
+
+    def __init__(
+        self,
+        workdir: Path,
+        *,
+        auto_approve_edits: bool = False,
+        auto_approve_commands: bool = False,
+        confirm_fn: Callable[[str], str] | None = None,
+    ):
+        self.root = Path(workdir).resolve()
+        self.auto_approve_edits = bool(auto_approve_edits)
+        self.auto_approve_commands = bool(auto_approve_commands)
+        self._confirm_fn = confirm_fn
+
+    def resolve_path(self, rel: str, *, allow_missing: bool = False) -> Path:
+        raw = str(rel or ".").strip() or "."
+        p = Path(raw)
+        cand = (p if p.is_absolute() else (self.root / p)).resolve()
+        try:
+            cand.relative_to(self.root)
+        except ValueError:
+            raise ValueError(
+                f"Path '{rel}' resolves outside workspace root '{self.root}'."
+            ) from None
+        if not allow_missing and not cand.exists():
+            raise FileNotFoundError(f"Path not found: {rel}")
+        return cand
+
+    def _ask(self, prompt: str, *, kind: str) -> bool:
+        if kind == "edit" and self.auto_approve_edits:
+            return True
+        if kind == "command" and self.auto_approve_commands:
+            return True
+        if self._confirm_fn is not None:
+            ans = self._confirm_fn(prompt).strip().lower()
+        elif sys.stdin.isatty():
+            ans = input(prompt).strip().lower()
+        else:
+            return False
+        if ans in ("a", "all"):
+            if kind == "edit":
+                self.auto_approve_edits = True
+            return True
+        return ans in ("y", "yes")
+
+    def execute(self, name: str, arguments: dict[str, Any]) -> str:
+        if "_raw" in arguments and len(arguments) == 1:
+            return f"Error: invalid JSON arguments for {name}: {arguments['_raw']}"
+        try:
+            if name == "list_files":
+                return self.list_files(
+                    path=arguments.get("path", "."),
+                    max_depth=int(arguments.get("max_depth", 3)),
+                )
+            if name == "read_file":
+                return self.read_file(
+                    path=str(arguments["path"]),
+                    start_line=int(arguments.get("start_line", 1)),
+                    end_line=(
+                        int(arguments["end_line"])
+                        if arguments.get("end_line") is not None
+                        else None
+                    ),
+                )
+            if name == "grep_search":
+                return self.grep_search(
+                    pattern=str(arguments["pattern"]),
+                    path=str(arguments.get("path", ".")),
+                    max_results=int(arguments.get("max_results", 50)),
+                )
+            if name == "edit_file":
+                return self.edit_file(
+                    path=str(arguments["path"]),
+                    old_text=str(arguments["old_text"]),
+                    new_text=str(arguments["new_text"]),
+                )
+            if name == "write_file":
+                return self.write_file(
+                    path=str(arguments["path"]),
+                    content=str(arguments["content"]),
+                )
+            if name == "run_command":
+                return self.run_command(
+                    command=str(arguments["command"]),
+                    timeout=int(arguments.get("timeout", 60)),
+                )
+            return f"Error: unknown tool '{name}'."
+        except KeyError as exc:
+            return f"Error: missing required argument {exc} for tool '{name}'."
+        except Exception as exc:
+            return f"Error in {name}: {exc}"
+
+    def list_files(self, path: str = ".", max_depth: int = 3) -> str:
+        base = self.resolve_path(path)
+        max_depth = max(1, min(int(max_depth), 6))
+        if base.is_file():
+            return str(base.relative_to(self.root))
+        lines: list[str] = []
+        limit = 200
+
+        def walk(cur: Path, depth: int) -> None:
+            if len(lines) >= limit or depth > max_depth:
+                return
+            try:
+                entries = sorted(
+                    cur.iterdir(), key=lambda p: (not p.is_dir(), p.name.lower())
+                )
+            except PermissionError:
+                return
+            for entry in entries:
+                if len(lines) >= limit:
+                    return
+                if entry.name in IGNORED_DIRS:
+                    continue
+                rel = entry.relative_to(self.root).as_posix()
+                if entry.is_dir():
+                    lines.append(rel + "/")
+                    if depth < max_depth:
+                        walk(entry, depth + 1)
+                else:
+                    lines.append(rel)
+
+        walk(base, 1)
+        if not lines:
+            return "(empty directory)"
+        suffix = f"\n... (truncated at {limit} entries)" if len(lines) >= limit else ""
+        return "\n".join(lines) + suffix
+
+    def read_file(
+        self, path: str, start_line: int = 1, end_line: int | None = None
+    ) -> str:
+        target = self.resolve_path(path)
+        if target.is_dir():
+            return f"Error: '{path}' is a directory; use list_files instead."
+        raw = target.read_bytes()
+        if b"\x00" in raw[:4096]:
+            return f"Error: '{path}' appears to be a binary file ({len(raw)} bytes)."
+        lines = raw.decode("utf-8", errors="replace").splitlines()
+        total = len(lines)
+        start = max(1, int(start_line))
+        end = min(total, start + 249 if end_line is None else int(end_line))
+        if total == 0:
+            return f"{path} (0 lines, empty file)"
+        if start > total:
+            return f"{path}: start_line={start} exceeds total lines ({total})."
+        numbered = [f"{i:5d} | {lines[i - 1]}" for i in range(start, end + 1)]
+        header = f"{path} (lines {start}-{end} of {total}):"
+        text = header + "\n" + "\n".join(numbered)
+        if len(text) > self.MAX_OUTPUT_CHARS:
+            text = text[: self.MAX_OUTPUT_CHARS] + "\n... [output truncated]"
+        return text
+
+    def grep_search(
+        self, pattern: str, path: str = ".", max_results: int = 50
+    ) -> str:
+        base = self.resolve_path(path)
+        max_results = max(1, min(int(max_results), 200))
+        try:
+            rx = re.compile(pattern)
+        except re.error:
+            rx = re.compile(re.escape(pattern))
+
+        hits: list[str] = []
+
+        def scan_file(fp: Path) -> None:
+            if len(hits) >= max_results:
+                return
+            try:
+                if fp.stat().st_size > 2_000_000:
+                    return
+                raw = fp.read_bytes()
+            except OSError:
+                return
+            if b"\x00" in raw[:2048]:
+                return
+            rel = fp.relative_to(self.root).as_posix()
+            for lineno, line in enumerate(
+                raw.decode("utf-8", errors="replace").splitlines(), 1
+            ):
+                if rx.search(line):
+                    hits.append(f"{rel}:{lineno}: {line[:240]}")
+                    if len(hits) >= max_results:
+                        return
+
+        if base.is_file():
+            scan_file(base)
+        else:
+            for cur_root, dirnames, filenames in os.walk(base):
+                dirnames[:] = sorted(d for d in dirnames if d not in IGNORED_DIRS)
+                for fn in sorted(filenames):
+                    scan_file(Path(cur_root) / fn)
+                    if len(hits) >= max_results:
+                        break
+                if len(hits) >= max_results:
+                    break
+
+        if not hits:
+            return f"No matches for pattern {pattern!r} in {path}."
+        out = "\n".join(hits)
+        if len(hits) >= max_results:
+            out += f"\n... (capped at {max_results} matches)"
+        if len(out) > self.MAX_OUTPUT_CHARS:
+            out = out[: self.MAX_OUTPUT_CHARS] + "\n... [output truncated]"
+        return out
+
+    def edit_file(self, path: str, old_text: str, new_text: str) -> str:
+        target = self.resolve_path(path)
+        if not old_text:
+            return "Error: old_text must be non-empty."
+        before = target.read_text(encoding="utf-8", errors="replace")
+        count = before.count(old_text)
+        if count == 0:
+            return f"Error: old_text not found in {path}. Read the file again and match whitespace exactly."
+        if count > 1:
+            return (
+                f"Error: old_text matched {count} places in {path}; include more surrounding context so it matches uniquely."
+            )
+        after = before.replace(old_text, new_text, 1)
+        diff = "".join(
+            difflib.unified_diff(
+                before.splitlines(keepends=True),
+                after.splitlines(keepends=True),
+                fromfile=f"a/{path}",
+                tofile=f"b/{path}",
+                n=2,
+            )
+        )
+        _print_diff(diff)
+        if not self._ask(f"Apply edit to {path}? [y/N/a(ll edits)] ", kind="edit"):
+            return f"User declined edit to {path}."
+        target.write_text(after, encoding="utf-8")
+        return f"Edited {path} successfully."
+
+    def write_file(self, path: str, content: str) -> str:
+        target = self.resolve_path(path, allow_missing=True)
+        existed = target.exists()
+        if existed:
+            before = target.read_text(encoding="utf-8", errors="replace")
+            diff = "".join(
+                difflib.unified_diff(
+                    before.splitlines(keepends=True),
+                    content.splitlines(keepends=True),
+                    fromfile=f"a/{path}",
+                    tofile=f"b/{path}",
+                    n=2,
+                )
+            )
+            _print_diff(diff or f"(no changes to {path})\n")
+            prompt = f"Overwrite {path} ({len(content)} bytes)? [y/N/a(ll edits)] "
+        else:
+            preview = "\n".join(content.splitlines()[:20])
+            print(f"\033[32m+++ new file {path} ({len(content.splitlines())} lines)\033[0m", file=sys.stderr)
+            if preview:
+                print(preview, file=sys.stderr)
+            prompt = f"Create {path} ({len(content)} bytes)? [y/N/a(ll edits)] "
+        if not self._ask(prompt, kind="edit"):
+            return f"User declined writing {path}."
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.write_text(content, encoding="utf-8")
+        return f"{'Updated' if existed else 'Created'} {path} ({len(content)} bytes)."
+
+    def run_command(self, command: str, timeout: int = 60) -> str:
+        timeout = max(1, min(int(timeout), 300))
+        print(f"\033[33m$ {command}\033[0m  (in {self.root})", file=sys.stderr)
+        if not self._ask("Run this command? [y/N] ", kind="command"):
+            return "User declined running command."
+        try:
+            proc = subprocess.run(
+                command,
+                shell=True,
+                cwd=self.root,
+                capture_output=True,
+                text=True,
+                timeout=timeout,
+            )
+        except subprocess.TimeoutExpired:
+            return f"Error: command timed out after {timeout}s."
+        out = ""
+        if proc.stdout:
+            out += proc.stdout
+        if proc.stderr:
+            if out and not out.endswith("\n"):
+                out += "\n"
+            out += proc.stderr
+        if len(out) > self.MAX_OUTPUT_CHARS:
+            out = out[:4000] + "\n... [output truncated] ...\n" + out[-3500:]
+        return f"exit_code={proc.returncode}\n{out or '(no output)'}"
+
+
+def _print_diff(diff: str) -> None:
+    lines = diff.splitlines()
+    for line in lines[:80]:
+        if line.startswith("+") and not line.startswith("+++"):
+            print(f"\033[32m{line}\033[0m", file=sys.stderr)
+        elif line.startswith("-") and not line.startswith("---"):
+            print(f"\033[31m{line}\033[0m", file=sys.stderr)
+        elif line.startswith("@@"):
+            print(f"\033[36m{line}\033[0m", file=sys.stderr)
+        else:
+            print(line, file=sys.stderr)
+    if len(lines) > 80:
+        print(f"... ({len(lines) - 80} more diff lines)", file=sys.stderr)
+
+
+# ---------------------------------------------------------------------------
+# Interactive Terminal Coding Agent Loop
+# ---------------------------------------------------------------------------
+
+
+def _format_tool_call(tc: ParsedToolCall) -> str:
+    parts = []
+    for k, v in tc.arguments.items():
+        s = repr(v)
+        if len(s) > 70:
+            s = s[:67] + "..."
+        parts.append(f"{k}={s}")
+    return f"{tc.name}({', '.join(parts)})"
+
+
+def run_agent_turn(
+    engine,
+    tools: WorkspaceTools,
+    history: list[dict[str, Any]],
+    *,
+    mode: str,
+    max_tokens: int = 1024,
+    history_tokens: int = 6144,
+    effort: str = "low",
+    max_steps: int = 16,
+    show_thinking: bool = False,
+) -> list[dict[str, Any]]:
+    """Execute one full multi-step coding-agent turn (model -> tools -> ... -> final answer)."""
+    tok = engine.rt.tokenizer
+
+    def encode(msgs):
+        return encode_agent_messages(
+            tok, msgs, tools=CODING_TOOLS_SCHEMA, reasoning_effort=effort
+        )
+
+    messages = list(history)
+    for step in range(1, max_steps + 1):
+        messages, ids, dropped = fit_agent_messages(messages, encode, history_tokens)
+        if dropped:
+            print(
+                f"\033[2m[context compacted: dropped {dropped} older turn(s)]\033[0m",
+                file=sys.stderr,
+            )
+
+        parser = InklingStreamParser(tok)
+        t_start = time.perf_counter()
+        t_first = None
+        n_gen = 0
+        saw_think = False
+        think_open = False
+        text_started = False
+
+        try:
+            for chunk in engine.stream(ids, max_tokens, mode):
+                if not chunk:
+                    continue
+                if t_first is None:
+                    t_first = time.perf_counter()
+                n_gen += len(chunk)
+                for ev, payload in parser.feed(chunk):
+                    if ev == "thinking":
+                        if show_thinking:
+                            if not think_open:
+                                print("\033[2m<thinking>\n", end="", file=sys.stderr, flush=True)
+                                think_open = True
+                            print(payload, end="", file=sys.stderr, flush=True)
+                        elif not saw_think:
+                            print("\033[2mthinking...\033[0m", end="", file=sys.stderr, flush=True)
+                            saw_think = True
+                    elif ev == "text":
+                        if think_open:
+                            print("\n</thinking>\033[0m\n", end="", file=sys.stderr, flush=True)
+                            think_open = False
+                        elif saw_think and not text_started:
+                            print("\r\033[K", end="", file=sys.stderr, flush=True)
+                        text_started = True
+                        print(payload, end="", flush=True)
+            rem_events, turn = parser.finish()
+            for ev, payload in rem_events:
+                if ev == "thinking" and show_thinking:
+                    print(payload, end="", file=sys.stderr, flush=True)
+                elif ev == "text":
+                    if think_open:
+                        print("\n</thinking>\033[0m\n", end="", file=sys.stderr, flush=True)
+                        think_open = False
+                    elif saw_think and not text_started:
+                        print("\r\033[K", end="", file=sys.stderr, flush=True)
+                    text_started = True
+                    print(payload, end="", flush=True)
+        except KeyboardInterrupt:
+            print("\n\033[33m[interrupted]\033[0m", file=sys.stderr)
+            return messages
+
+        if think_open:
+            print("\n</thinking>\033[0m", file=sys.stderr)
+        elif saw_think and not text_started:
+            print("\r\033[K", end="", file=sys.stderr, flush=True)
+        if text_started:
+            print(flush=True)
+
+        t_end = time.perf_counter()
+        ttft = (t_first - t_start) if t_first is not None else (t_end - t_start)
+        dec_s = max(t_end - (t_first or t_start), 1e-6)
+        tps = max(n_gen - 1, 0) / dec_s if n_gen > 1 else (n_gen / dec_s)
+        print(
+            f"\033[2m[{mode} · {tps:.1f} tok/s · TTFT {ttft:.2f}s · {len(ids)} in / {n_gen} out]\033[0m",
+            file=sys.stderr,
+        )
+
+        assistant_msg: dict[str, Any] = {"role": "assistant", "content": turn.text}
+        if turn.thinking:
+            assistant_msg["reasoning_content"] = turn.thinking
+        if turn.tool_calls:
+            assistant_msg["tool_calls"] = [tc.to_openai() for tc in turn.tool_calls]
+        messages.append(assistant_msg)
+
+        if not turn.tool_calls:
+            return messages
+
+        for tc in turn.tool_calls:
+            print(f"\033[36m▸ {_format_tool_call(tc)}\033[0m", file=sys.stderr)
+            result = tools.execute(tc.name, tc.arguments)
+            first_line = (result.splitlines() or [""])[0][:120]
+            print(
+                f"\033[2m  ↳ {first_line} ({len(result)} chars)\033[0m",
+                file=sys.stderr,
+            )
+            messages.append(
+                {
+                    "role": "tool",
+                    "tool_call_id": tc.id,
+                    "name": tc.name,
+                    "content": result,
+                }
+            )
+
+    print(
+        f"\033[33m[stopped after max_steps={max_steps}; ask me to continue if needed]\033[0m",
+        file=sys.stderr,
+    )
+    return messages
+
+
+def run_agent(engine, args) -> None:
+    """Interactive (or one-shot `--prompt`) coding agent CLI."""
+    workdir = Path(args.workdir).resolve()
+    tools = WorkspaceTools(
+        workdir,
+        auto_approve_edits=bool(args.yes),
+        auto_approve_commands=bool(args.yes),
+    )
+    effort = args.effort
+    show_thinking = bool(args.show_thinking)
+    max_tokens = args.tokens or 1024
+    history_tokens = args.history_tokens if args.history_tokens != 2048 else 6144
+    max_steps = args.max_steps
+
+    sys_msg = {
+        "role": "system",
+        "content": f"{DEFAULT_SYSTEM_PROMPT}\nWorkspace root: {workdir}",
+    }
+    history: list[dict[str, Any]] = [sys_msg]
+
+    # Quick warmup so Metal pipelines & DynamicShortlist are hot before turn 1.
+    print(
+        f"Loading & warming {args.mode} in {workdir} (effort={effort})...",
+        file=sys.stderr,
+    )
+    warm_ids = encode_agent_messages(
+        engine.rt.tokenizer,
+        [sys_msg, {"role": "user", "content": "hi"}],
+        tools=CODING_TOOLS_SCHEMA,
+        reasoning_effort="none",
+    )
+    for _ in engine.stream(warm_ids, 4, args.mode):
+        pass
+
+    if getattr(args, "agent_prompt", None):
+        history.append({"role": "user", "content": args.agent_prompt})
+        run_agent_turn(
+            engine,
+            tools,
+            history,
+            mode=args.mode,
+            max_tokens=max_tokens,
+            history_tokens=history_tokens,
+            effort=effort,
+            max_steps=max_steps,
+            show_thinking=show_thinking,
+        )
+        return
+
+    print(
+        f"Inkling Coding Agent ready ({args.mode}, workdir={workdir}).\n"
+        "Commands: /clear  /effort none|low|medium|high  /thinking  /yes  /quit",
+        file=sys.stderr,
+    )
+    while True:
+        try:
+            prompt = input("\nYou › " if sys.stdin.isatty() else "").strip()
+        except (EOFError, KeyboardInterrupt):
+            print(file=sys.stderr)
+            break
+        if not prompt:
+            continue
+        if prompt in ("/quit", "/exit"):
+            break
+        if prompt == "/clear":
+            history = [sys_msg]
+            print("Conversation cleared.", file=sys.stderr)
+            continue
+        if prompt == "/thinking":
+            show_thinking = not show_thinking
+            print(f"show_thinking = {show_thinking}", file=sys.stderr)
+            continue
+        if prompt == "/yes":
+            tools.auto_approve_edits = not tools.auto_approve_edits
+            print(f"auto_approve_edits = {tools.auto_approve_edits}", file=sys.stderr)
+            continue
+        if prompt.startswith("/effort"):
+            parts = prompt.split()
+            if len(parts) == 2 and parts[1] in EFFORT_CHOICES:
+                effort = parts[1]
+                print(f"effort = {effort}", file=sys.stderr)
+            else:
+                print(f"Usage: /effort {'|'.join(EFFORT_CHOICES)}", file=sys.stderr)
+            continue
+
+        history.append({"role": "user", "content": prompt})
+        history = run_agent_turn(
+            engine,
+            tools,
+            history,
+            mode=args.mode,
+            max_tokens=max_tokens,
+            history_tokens=history_tokens,
+            effort=effort,
+            max_steps=max_steps,
+            show_thinking=show_thinking,
+        )

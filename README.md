@@ -37,6 +37,28 @@ PYTHONPATH=src:.local/upstream .venv/bin/python -m inkbench.fast_repack --moe-co
 ./inkling generate --mode fast-m5 --tokens 512 --prompt "Explain the Euclidean algorithm."
 ```
 
+## Use as a local coding agent
+
+Inkling-2-Mini has native tool-calling tokens built into its chat template (`<|content_invoke_tool_json|>`). Two commands expose `fast-m5` (auto-selected when `.local/weights_fast` exists, otherwise `exact-m5`) as a local coding agent on your Mac:
+
+1. **Built-in terminal coding agent (`./inkling agent`)** — works in any project directory with workspace-confined tools (`list_files`, `read_file`, `grep_search`, `edit_file`, `write_file`, `run_command`), colored diff previews, and interactive approval prompts:
+   ```sh
+   ./inkling agent --workdir /path/to/your/project
+   # Optional one-shot task or symlink so `inkling` works from any folder:
+   ln -sf "$(pwd)/inkling" ~/.local/bin/inkling
+   inkling agent --prompt "Find and fix the failing unit test"
+   ```
+   Use `--effort none|low|medium|high` (default `low`), `--show-thinking`, `--yes` (auto-approve edits/commands), and in-session commands `/clear`, `/effort`, `/thinking`, `/yes`, `/quit`.
+
+2. **OpenAI-compatible local API server (`./inkling serve`)** — keeps the model hot in RAM and translates OpenAI `tools`, streaming SSE `tool_calls`, and `reasoning_content` for **Cline, Roo Code, OpenCode, Aider, Continue.dev**, or any OpenAI SDK:
+   ```sh
+   ./inkling serve --port 8080
+   # Point your coding client to:
+   #   Base URL: http://127.0.0.1:8080/v1
+   #   API Key:  local
+   #   Model:    inkling-2-mini
+   ```
+
 For a resident session with serial decoding, use `./inkling chat --drafter none --tokens 512`. This is the reference path for exact greedy output. Type `/clear` to start over or `/quit` to exit.
 
 Use `./inkling chat --mode exact-m5 --tokens 512` for the M5-Air-calibrated pipelined exact decoder (compiled 16K-shortlist linear chain + wide direct-L1 exact verifier), `--mode exact-linear4` for a fixed four-position verification block, or `--mode exact-upstream` for adaptive EAGLE-2 trees and suffix copying.
