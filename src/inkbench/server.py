@@ -197,9 +197,19 @@ class StopFilter:
 class _Generation:
     """Runs one engine stream through the parser + stop filter, yielding OpenAI deltas."""
 
-    def __init__(self, engine, ids: list[int], *, max_tokens: int, mode: str, stops: Sequence[str]):
+    def __init__(
+        self,
+        engine,
+        ids: list[int],
+        *,
+        max_tokens: int,
+        mode: str,
+        stops: Sequence[str],
+        prefix=None,
+    ):
         self.engine = engine
         self.ids = ids
+        self.prefix = prefix
         self.max_tokens = max_tokens
         self.mode = mode
         self.parser = InklingStreamParser(engine.rt.tokenizer)
@@ -248,7 +258,10 @@ class _Generation:
 
     def run(self):
         """Yield OpenAI `delta` dicts until EOS, `max_tokens`, or a stop sequence."""
-        stream = self.engine.stream(self.ids, self.max_tokens, self.mode)
+        if self.prefix is not None:
+            stream = self.engine.stream(self.ids, self.max_tokens, self.mode, prefix=self.prefix)
+        else:
+            stream = self.engine.stream(self.ids, self.max_tokens, self.mode)
         try:
             for chunk in stream:
                 if not chunk:
@@ -285,12 +298,20 @@ class _Generation:
             return "stop"
         return "length" if self.n_gen >= self.max_tokens else "stop"
 
-    def usage(self) -> dict[str, int]:
-        return {
+    @property
+    def cached_tokens(self) -> int:
+        p = self.prefix
+        return int(p.last_reused) if p is not None and p.last_source is not None else 0
+
+    def usage(self) -> dict[str, Any]:
+        out: dict[str, Any] = {
             "prompt_tokens": len(self.ids),
             "completion_tokens": self.n_gen,
             "total_tokens": len(self.ids) + self.n_gen,
         }
+        if self.prefix is not None:
+            out["prompt_tokens_details"] = {"cached_tokens": self.cached_tokens}
+        return out
 
     def stats(self) -> tuple[float, float]:
         end = self.t_end or time.perf_counter()
@@ -319,6 +340,9 @@ class _InklingServer(HTTPServer):
     default_effort: str | float
     quiet: bool
     gen_lock: threading.Lock
+    # One prefix KV session shared by every request (guarded by `gen_lock`):
+    # consecutive turns of a client's conversation reuse its prefilled prompt.
+    prefix: Any
 
 
 class InklingRequestHandler(BaseHTTPRequestHandler):
@@ -458,7 +482,10 @@ class InklingRequestHandler(BaseHTTPRequestHandler):
 
         completion_id = f"chatcmpl-{uuid.uuid4().hex[:24]}"
         created = int(time.time())
-        gen = _Generation(srv.engine, ids, max_tokens=max_tokens, mode=srv.mode, stops=stops)
+        gen = _Generation(
+            srv.engine, ids, max_tokens=max_tokens, mode=srv.mode, stops=stops,
+            prefix=getattr(srv, "prefix", None),
+        )
 
         with srv.gen_lock:
             if stream:
@@ -475,6 +502,8 @@ class InklingRequestHandler(BaseHTTPRequestHandler):
 
         tps, ttft = gen.stats()
         compacted = f" dropped={dropped}" if dropped else ""
+        if gen.cached_tokens:
+            compacted += f" cached={gen.cached_tokens}"
         self._log(
             f"POST {path} stream={str(stream).lower()} {tps:.1f} tok/s TTFT {ttft:.2f}s "
             f"{len(ids)} in / {gen.n_gen} out finish={gen.finish_reason} "
@@ -576,6 +605,7 @@ def create_server(
     history_tokens: int = 6144,
     default_effort: str = "low",
     quiet: bool = False,
+    prefix_cache: bool = True,
 ) -> HTTPServer:
     """Bind (but do not start) an OpenAI-compatible server around a resident engine."""
     srv = _InklingServer((host, port), InklingRequestHandler)
@@ -586,6 +616,8 @@ def create_server(
     srv.default_effort = _resolve_effort(default_effort, "low")
     srv.quiet = bool(quiet)
     srv.gen_lock = threading.Lock()
+    make_session = getattr(engine, "prefix_session", None)
+    srv.prefix = make_session() if callable(make_session) and prefix_cache else None
     return srv
 
 
@@ -633,4 +665,6 @@ def serve(engine, args) -> None:
     except KeyboardInterrupt:
         print("\nShutting down.", file=sys.stderr)
     finally:
+        if srv.prefix is not None:
+            srv.prefix.close()
         srv.server_close()

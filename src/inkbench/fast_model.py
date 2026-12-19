@@ -690,6 +690,294 @@ def softcapped_swiglu_f16(y_gu, gate_cap: float = 4.0, up_cap: float = 25.0):
     )[0]
 
 
+# ---------------------------------------------------------------------------
+# Prefill-only (T > 32) LM2 / LM3 MoE on M5 neural accelerators.
+#
+# The grouped `c1..c8` ALU kernels already run the MoE near the FP32 ALU peak
+# (~1.4 TFLOPS on the 8-core M5 Air), so an FP32 `simdgroup_matrix` tile cannot
+# beat them; Metal 4 `matmul2d` FP16 x FP16 -> FP32 on the GPU neural
+# accelerators can. Decode / verify (T <= 32) never reaches these kernels, so
+# the bit-exact reduction order there stays untouched. Prefill buckets every
+# (token, slot) assignment of the chunk by expert; each threadgroup stages a
+# 128-row tile of exact FP16 codebook levels per 32-wide K step ONCE and
+# multiplies it against up to `MMA_UNIT` assignments.
+# ---------------------------------------------------------------------------
+
+MMA_UNIT = 32  # assignments per work unit (two 16-row matmul2d tiles)
+NAX_ROWS = 128  # output rows per threadgroup (4 simdgroups x 32)
+MMA_MIN_T = 64  # FastMoE dispatches the tiled path for 64 <= T <= 256
+
+
+def mma_max_units(ns: int, unit: int = MMA_UNIT, n_experts: int = 128) -> int:
+    """Upper bound of `sum_e ceil(c_e / unit)` over `ns` assignments."""
+    return min(ns, n_experts + (ns + unit - 1) // unit)
+
+
+@lru_cache(maxsize=4)
+def _make_expert_bucket_plan_kernel(unit: int = MMA_UNIT, max_ns: int = 2048):
+    """1-threadgroup expert bucketing: slots sorted by (expert, slot) + work units.
+
+    Outputs `plan = [n_units, eid[MU], start[MU], cnt[MU]]` and `sorted_slots[ns]`
+    (slot indices of expert `e` contiguous, ascending: deterministic)."""
+    import mlx.core as mx
+
+    src = f"""
+    const uint e = thread_position_in_threadgroup.x;   // one thread per expert
+    const uint ns = meta[0], MU = meta[1];
+    threadgroup uint tg_eids[{max_ns}];
+    threadgroup uint tg_cnt[128];
+    threadgroup uint tg_off[128];
+    threadgroup uint tg_uoff[128];
+    for (uint s = e; s < ns; s += 128u) tg_eids[s] = eids[s];
+    threadgroup_barrier(mem_flags::mem_threadgroup);
+    uint c = 0;
+    for (uint s = 0; s < ns; s++) c += (tg_eids[s] == e) ? 1u : 0u;
+    tg_cnt[e] = c;
+    threadgroup_barrier(mem_flags::mem_threadgroup);
+    if (e == 0u) {{
+        uint a = 0, b = 0;
+        for (uint i = 0; i < 128u; i++) {{
+            tg_off[i] = a; tg_uoff[i] = b;
+            a += tg_cnt[i]; b += (tg_cnt[i] + {unit - 1}u) / {unit}u;
+        }}
+        plan[0] = b;
+    }}
+    threadgroup_barrier(mem_flags::mem_threadgroup);
+    uint w = tg_off[e];
+    for (uint s = 0; s < ns; s++) {{
+        if (tg_eids[s] == e) {{ sorted_slots[w] = s; w++; }}
+    }}
+    uint uo = tg_uoff[e];
+    for (uint k = 0; k < c; k += {unit}u) {{
+        plan[1u + uo] = e;
+        plan[1u + MU + uo] = tg_off[e] + k;
+        plan[1u + 2u * MU + uo] = min({unit}u, c - k);
+        uo++;
+    }}
+    """
+    return mx.fast.metal_kernel(
+        name=f"ink_expert_bucket_plan_u{unit}_n{max_ns}",
+        input_names=["eids", "meta"],
+        output_names=["plan", "sorted_slots"],
+        source=src,
+    )
+
+
+def expert_bucket_plan(eids_flat, unit: int = MMA_UNIT):
+    """`(plan, sorted_slots, max_units)` for `eids_flat[ns]` (ns <= 2048)."""
+    _ensure_upstream()
+    import mlx.core as mx
+    from runtime_mlx.inkling import fast_kernels as fk
+
+    ns = int(eids_flat.shape[0])
+    if ns > 2048:
+        raise ValueError(f"expert_bucket_plan supports up to 2048 assignments, got {ns}")
+    mu = mma_max_units(ns, unit)
+    plan, sorted_slots = _make_expert_bucket_plan_kernel(unit)(
+        inputs=[eids_flat.reshape(-1), fk._u32(ns, mu)],
+        grid=(128, 1, 1),
+        threadgroup=(128, 1, 1),
+        output_shapes=[(1 + 3 * mu,), (ns,)],
+        output_dtypes=[mx.uint32, mx.uint32],
+        init_value=0,
+    )
+    return plan, sorted_slots, mu
+
+
+def nax_available() -> bool:
+    """M5-class GPUs (Apple GPU family 17+) expose Metal 4 `matmul2d` neural accelerators."""
+    import re
+
+    import mlx.core as mx
+
+    try:
+        arch = str(mx.device_info().get("architecture", ""))
+    except Exception:  # pragma: no cover - no Metal device
+        return False
+    hit = re.match(r"applegpu_g(\d+)", arch)
+    return bool(hit) and int(hit.group(1)) >= 17
+
+
+_NAX_HEADER = """
+#include <MetalPerformancePrimitives/MetalPerformancePrimitives.h>
+// Lane -> (col, row) of the first element of a 16x16 cooperative-tensor fragment;
+// element i*4+j sits at (row + 8*i, col + j) (same layout as MLX steel NAX).
+inline short2 nax_coord(ushort lane) {
+    const short qid = lane >> 2;
+    return short2{(short)(((qid & 2) | (lane & 1)) * 4), (short)((qid & 4) | ((lane >> 1) & 3))};
+}
+"""
+
+
+def _nax_level_lines(codec: str) -> list[str]:
+    """Thread writes the 32 FP16 codebook levels of row `r`, chunk `c` into `B_tg` (no scale)."""
+    if codec == "lm2":
+        out = [
+            "const uint2 ww = *(const device uint2*)(w_row + c * 2u);",
+            "const uchar4 b0 = as_type<uchar4>(ww.x), b1 = as_type<uchar4>(ww.y);",
+            "threadgroup half4* bp = (threadgroup half4*)(B_tg + r * BS);",
+        ]
+        for q, b in enumerate(("b0.x", "b0.y", "b0.z", "b0.w", "b1.x", "b1.y", "b1.z", "b1.w")):
+            out.append(f"bp[{q}] = kLM2_BYTE[{b}];")
+        return out
+    out = [
+        "const device uint* wp = w_row + c * 3u;",
+        "const uint w0 = wp[0], w1 = wp[1], w2 = wp[2];",
+        "threadgroup half4* bp = (threadgroup half4*)(B_tg + r * BS);",
+    ]
+    for q in range(8):
+        pairs = []
+        for p in range(2):
+            bit0 = (q * 4 + 2 * p) * 3
+            wi, off = divmod(bit0, 32)
+            if off + 6 <= 32:
+                idx = f"((w{wi} >> {off}u) & 63u)" if off > 0 else f"(w{wi} & 63u)"
+            else:
+                idx = f"(((w{wi} >> {off}u) | (w{wi + 1} << {32 - off}u)) & 63u)"
+            pairs.append(f"kLM3_PAIR[{idx}]")
+        out.append(f"bp[{q}] = half4({pairs[0]}, {pairs[1]});")
+    return out
+
+
+@lru_cache(maxsize=8)
+def make_nax_lm_mix_kernel(n: int, lm2_gs: int = 64, lm3_gs: int = 128):
+    """Prefill-only mixed LM2/LM3 grouped MoE side on M5 neural accelerators.
+
+    Grid `(ceil(m / 128) * 128, max_units, 1)`, threadgroup 128 (4 simdgroups,
+    each 32 output rows x up to 32 assignments). Per 32-wide K chunk the
+    threadgroup stages FP16 activations and the exact FP16 codebook levels of
+    128 weight rows, runs `matmul2d(16, 32, 16)` into a per-scale-group FP32
+    accumulator, and folds each closed group in with its FP32 row scale:
+    `y[slot, row] = sum_g sc[row, g] * sum_{k in g} level[row, k] * x[slot / x_div, k]`."""
+    import mlx.core as mx
+
+    if n % 128 != 0 or lm2_gs not in (32, 64, 128) or lm3_gs not in (32, 64, 128):
+        raise ValueError("make_nax_lm_mix_kernel: n % 128 == 0 and gs in {32, 64, 128}")
+    wpr2, spr2 = n // 16, n // lm2_gs
+    wpr3, spr3 = (3 * n) // 32, n // lm3_gs
+    gch2, gch3 = lm2_gs // 32, lm3_gs // 32
+    header = lm_tables_header() + _NAX_HEADER
+    lines = [
+        "const uint tid = thread_position_in_threadgroup.x;",
+        "const uint sg = simdgroup_index_in_threadgroup;",
+        "const ushort lane = thread_index_in_simdgroup;",
+        "const uint rb = threadgroup_position_in_grid.x, u = threadgroup_position_in_grid.y;",
+        "if (u >= plan[0]) return;",
+        "const uint m_rows = meta[0], x_div = meta[1], MU = meta[2];",
+        "const uint eid = plan[1u + u], start = plan[1u + MU + u], cnt = plan[1u + 2u * MU + u];",
+        "const uint meta_e = exp_meta[eid], is_lm3 = meta_e & 1u, loc = meta_e >> 1u;",
+        f"const uint row0 = rb * {NAX_ROWS}u;",
+        "const bool two = cnt > 16u;",
+        "constexpr uint AS = 40u, BS = 40u;",
+        f"threadgroup half A_tg[{MMA_UNIT} * 40];",
+        f"threadgroup half B_tg[{NAX_ROWS} * 40];",
+        # A loader: thread -> (assignment a_ld, 8 columns at k8).
+        "const uint a_ld = tid >> 2, k8 = (tid & 3u) * 8u;",
+        "const bool a_ok = a_ld < cnt;",
+        "uint a_src = 0u;",
+        "if (a_ok) { const uint s = sorted_slots[start + a_ld]; a_src = (x_div == 8u) ? (s >> 3) : (s / x_div); }",
+        f"const device half* xa = x + (ulong)a_src * {n}u + k8;",
+        # B loader: thread -> weight row r (all 32 levels of the chunk).
+        "const uint r = tid;",
+        "const uint wrow = min(row0 + r, m_rows - 1u);",
+        f"const device uint* w_row = is_lm3 ? (lm3_wq + ((ulong)loc * m_rows + wrow) * {wpr3}u)"
+        f" : (lm2_wq + ((ulong)loc * m_rows + wrow) * {wpr2}u);",
+        f"const uint gch = is_lm3 ? {gch3}u : {gch2}u;",
+        f"const uint spr = is_lm3 ? {spr3}u : {spr2}u;",
+        "const device half* sc_base = is_lm3 ? lm3_sc : lm2_sc;",
+        # This lane's 8 output rows (cols of the 16x32 C tile) and their scale rows.
+        "const short2 cc = nax_coord(lane);",
+        "const device half* s_rows[8];",
+        "for (short j = 0; j < 4; j++) {",
+        "    const uint n0 = min(row0 + sg * 32u + cc.x + j, m_rows - 1u);",
+        "    const uint n1 = min(row0 + sg * 32u + 16u + cc.x + j, m_rows - 1u);",
+        "    s_rows[j] = sc_base + ((ulong)loc * m_rows + n0) * spr;",
+        "    s_rows[4 + j] = sc_base + ((ulong)loc * m_rows + n1) * spr;",
+        "}",
+        "constexpr auto desc = mpp::tensor_ops::matmul2d_descriptor(16, 32, 16, false, false, true,",
+        "    mpp::tensor_ops::matmul2d_descriptor::mode::multiply_accumulate);",
+        "mpp::tensor_ops::matmul2d<desc, metal::execution_simdgroup> op;",
+        "auto ct_a = op.template get_left_input_cooperative_tensor<half, half, float>();",
+        "auto ct_b = op.template get_right_input_cooperative_tensor<half, half, float>();",
+        "auto t0 = op.template get_destination_cooperative_tensor<decltype(ct_a), decltype(ct_b), float>();",
+        "auto t1 = op.template get_destination_cooperative_tensor<decltype(ct_a), decltype(ct_b), float>();",
+        "float acc0[16], acc1[16];",
+        "for (short i = 0; i < 16; i++) { acc0[i] = 0.0f; acc1[i] = 0.0f; }",
+        "#pragma clang loop unroll(disable)",
+        f"for (uint c = 0; c < {n // 32}u; c++) {{",
+        "    {",
+        "        half4 v0 = half4(0.0h), v1 = half4(0.0h);",
+        "        if (a_ok) { v0 = *(const device half4*)(xa + c * 32u); v1 = *(const device half4*)(xa + c * 32u + 4u); }",
+        "        *(threadgroup half4*)(A_tg + a_ld * AS + k8) = v0;",
+        "        *(threadgroup half4*)(A_tg + a_ld * AS + k8 + 4u) = v1;",
+        "    }",
+        "    if (is_lm3) {",
+        *("        " + ln for ln in _nax_level_lines("lm3")),
+        "    } else {",
+        *("        " + ln for ln in _nax_level_lines("lm2")),
+        "    }",
+        "    threadgroup_barrier(mem_flags::mem_threadgroup);",
+        "    if (c % gch == 0u) {",
+        "        for (short i = 0; i < 16; i++) { t0[i] = 0.0f; t1[i] = 0.0f; }",
+        "    }",
+        "    #pragma unroll",
+        "    for (uint ks = 0; ks < 2u; ks++) {",
+        "        for (short i = 0; i < 2; i++) for (short j = 0; j < 4; j++) {",
+        "            const uint k = ks * 16u + cc.y + 8 * i, nn = sg * 32u + cc.x + j;",
+        "            ct_b[i * 4 + j] = B_tg[nn * BS + k];",
+        "            ct_b[8 + i * 4 + j] = B_tg[(nn + 16u) * BS + k];",
+        "        }",
+        "        for (short i = 0; i < 2; i++) for (short j = 0; j < 4; j++)",
+        "            ct_a[i * 4 + j] = A_tg[(cc.y + 8 * i) * AS + ks * 16u + cc.x + j];",
+        "        op.run(ct_a, ct_b, t0);",
+        "        if (two) {",
+        "            for (short i = 0; i < 2; i++) for (short j = 0; j < 4; j++)",
+        "                ct_a[i * 4 + j] = A_tg[(16 + cc.y + 8 * i) * AS + ks * 16u + cc.x + j];",
+        "            op.run(ct_a, ct_b, t1);",
+        "        }",
+        "    }",
+        "    if (c % gch == gch - 1u) {",
+        "        const uint g = c / gch;",
+        "        for (short j = 0; j < 4; j++) {",
+        "            const float s0 = (float)s_rows[j][g], s1 = (float)s_rows[4 + j][g];",
+        "            for (short i = 0; i < 2; i++) {",
+        "                acc0[i * 4 + j] = fma(t0[i * 4 + j], s0, acc0[i * 4 + j]);",
+        "                acc0[8 + i * 4 + j] = fma(t0[8 + i * 4 + j], s1, acc0[8 + i * 4 + j]);",
+        "                acc1[i * 4 + j] = fma(t1[i * 4 + j], s0, acc1[i * 4 + j]);",
+        "                acc1[8 + i * 4 + j] = fma(t1[8 + i * 4 + j], s1, acc1[8 + i * 4 + j]);",
+        "            }",
+        "        }",
+        "    }",
+        "    threadgroup_barrier(mem_flags::mem_threadgroup);",
+        "}",
+        # Scatter: lane element (i, j) of frag f is C[m = cc.y + 8i][n = 16f + cc.x + j].
+        "for (short i = 0; i < 2; i++) {",
+        "    const uint m0 = cc.y + 8 * i, m1 = 16u + cc.y + 8 * i;",
+        "    const uint nb = row0 + sg * 32u + cc.x;",
+        "    if (m0 < cnt) {",
+        "        device float* yp = y + (ulong)sorted_slots[start + m0] * m_rows + nb;",
+        "        for (short j = 0; j < 4; j++) {",
+        "            if (nb + j < m_rows) yp[j] = acc0[i * 4 + j];",
+        "            if (nb + 16u + j < m_rows) yp[16 + j] = acc0[8 + i * 4 + j];",
+        "        }",
+        "    }",
+        "    if (m1 < cnt) {",
+        "        device float* yp = y + (ulong)sorted_slots[start + m1] * m_rows + nb;",
+        "        for (short j = 0; j < 4; j++) {",
+        "            if (nb + j < m_rows) yp[j] = acc1[i * 4 + j];",
+        "            if (nb + 16u + j < m_rows) yp[16 + j] = acc1[8 + i * 4 + j];",
+        "        }",
+        "    }",
+        "}",
+    ]
+    return mx.fast.metal_kernel(
+        name=f"ink_nax_lm_mix_n{n}_g{lm2_gs}_{lm3_gs}",
+        input_names=["x", "lm2_wq", "lm2_sc", "lm3_wq", "lm3_sc", "exp_meta", "plan", "sorted_slots", "meta"],
+        output_names=["y"],
+        header=header,
+        source="\n".join(lines),
+    )
+
 @lru_cache(maxsize=2)
 def _make_gated_sigmoid_f16_kernel():
     """1-launch zero-RHT `attn_out * sigmoid(o_gate_raw)` -> `float16[T, 3072]`."""
@@ -2218,6 +2506,8 @@ class FastMoE:
 
     LM_RPS = 2
     LM_SG = 4
+    # Neural-accelerator prefill for 64 <= T <= 256 lm_mix chunks (class-wide A/B switch).
+    use_mma_prefill = True
     Q3_RPS = 4
     Q3_SG = 8
 
@@ -2283,6 +2573,10 @@ class FastMoE:
             self._t1_dn, rpt_dn = make_t1_lm_mix_kernel(1152, **g)
             self._grp_gu, _ = make_grouped_lm_mix_kernel(2304, **g, max_c=8)
             self._grp_dn, _ = make_grouped_lm_mix_kernel(1152, **g, max_c=8)
+            self._mma_gu = self._mma_dn = None
+            if nax_available():
+                self._mma_gu = make_nax_lm_mix_kernel(2304, self.lm2_gs, self.lm3_gs)
+                self._mma_dn = make_nax_lm_mix_kernel(1152, self.lm2_gs, self.lm3_gs)
         else:
             self.gu_wq = arrays["moe.gu.wq"]
             self.gu_sc = arrays["moe.gu.sc"]
@@ -2355,6 +2649,36 @@ class FastMoE:
         y_dn = side(self._grp_dn, self._ntg_dn, act_f16, self._dn_w, 1)
         return y_dn, w_norm
 
+    def _mma_prefill(self, h_f16, logits_f16, T: int):
+        """Router -> expert-bucketed plan -> NAX gu -> SwiGLU -> NAX dn (`64 <= T <= 256`).
+
+        Routing is `sigmoid_top8_norm_fast`, the arithmetic the grouped plan
+        kernel shares, so `w_norm` and every expert choice match the 32-token
+        path; only the expert matmul reduction order differs (FP16 x FP16
+        products accumulated in FP32 per scale group, then scaled in FP32)."""
+        import mlx.core as mx
+        from runtime_mlx.inkling import fast_kernels as fk
+
+        eids_flat, w_norm = fk.sigmoid_top8_norm_fast(
+            logits_f16, self.router_bias, self.cfg.route_scale
+        )
+        plan, sorted_slots, mu = expert_bucket_plan(eids_flat)
+        ns = T * 8
+
+        def side(kern, x, weights, x_div):
+            return kern(
+                inputs=[x.reshape(-1), *weights, plan, sorted_slots, fk._u32(2304, x_div, mu)],
+                grid=((2304 // NAX_ROWS) * 128, mu, 1),
+                threadgroup=(128, 1, 1),
+                output_shapes=[(ns, 2304)],
+                output_dtypes=[mx.float32],
+            )[0]
+
+        y_gu = side(self._mma_gu, h_f16, self._gu_w, 8)
+        act_f16 = softcapped_swiglu_f16(y_gu, self.cfg.mlp_gate_softcap, self.cfg.mlp_up_softcap)
+        y_dn = side(self._mma_dn, act_f16, self._dn_w, 1)
+        return y_dn, w_norm
+
     def forward_fast(
         self,
         h_mlp_f16,
@@ -2384,6 +2708,14 @@ class FastMoE:
             y_dn = self._t1_side(self._t1_dn, self._ntg_dn, act_f16, self._dn_w, eids_flat, 1)
         elif fast_kernels and 2 <= T <= 32:
             y_dn, w_norm = self._grouped(h_mlp_f16, logits_f16, T)
+        elif (
+            self._use_lm_mix
+            and self.use_mma_prefill
+            and self._mma_gu is not None
+            and MMA_MIN_T <= T <= 256
+        ):
+            # Prefill: bucket the chunk's assignments by expert, tiled FP32 MMA.
+            y_dn, w_norm = self._mma_prefill(h_mlp_f16, logits_f16, T)
         elif self._use_lm_mix:
             # Prefill (T > 32): no gather_qmm for LM codecs -> 32-token grouped slices.
             y_parts, w_parts = [], []

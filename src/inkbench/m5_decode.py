@@ -46,6 +46,9 @@ DYN_EXTRA_CAP = 512
 DYN_SHORTLIST_GS = 128
 DYN_SHORTLIST_BITS = 4
 _NEG = -1e30
+# Token placed between seeded copy sources so no n-gram spans two of them
+# (the reserved padding id; never produced by greedy decoding of real text).
+SEED_SEPARATOR = 0
 
 # Base 8-core M5 Air exact-verifier cost curve (ms, sg8 + c8 + lut8 + s8l1) with
 # conservative deep-block risk weighting for autoregressive step-confidence decay.
@@ -959,6 +962,8 @@ def stream(
     dynamic_shortlist: bool = False,
     allow_d2: bool = False,
     adaptive_curve: bool = False,
+    prompt_cache=None,
+    extra_copy_tokens: Sequence[Sequence[int]] | None = None,
 ) -> Iterator[list[int]]:
     """Exact greedy decoding loop tuned for base 8-core Apple M5 Air.
 
@@ -970,7 +975,14 @@ def stream(
     `compiled_dual_rollout` and scores every `DUAL_TREE_SHAPES` tree.
     `dynamic_shortlist` (heads exposing `extract_shortlist_rows`) replaces the
     static shortlist with a fixed-shape `DynamicShortlist` that absorbs prompt
-    and generated tokens. `allow_d2` enables the depth-2 draft tier."""
+    and generated tokens. `allow_d2` enables the depth-2 draft tier.
+
+    `prompt_cache` (an `inkbench.prefix_cache.PrefixSession`, or the pinned
+    runtime's `PromptCache`) reuses prefilled state from earlier turns; a
+    session with `offer_live` also receives the final cache. `None` (every
+    benchmark) keeps the fresh-cache path unchanged. `extra_copy_tokens` seeds
+    the exact suffix-copy index with other token sequences (e.g. workspace
+    files) before the prompt; copies are verified like any draft."""
     import mlx.core as mx
     from runtime_mlx.inkling.generate import _prefill_prompt, _unwrap_model
     from runtime_mlx.inkling_codec import SuffixCopyIndex
@@ -1079,17 +1091,22 @@ def stream(
                     tree_specs[p] = fast_kernels.make_tree_spec(p)
     copy_idx = SuffixCopyIndex(min_ngram=min_ngram) if min_ngram > 0 else None
     if copy_idx is not None:
+        for seq in extra_copy_tokens or ():
+            if len(seq) >= min_ngram + 1:
+                copy_idx.ingest(seq)
+                copy_idx.ingest([SEED_SEPARATOR] * min_ngram)
         copy_idx.ingest(prompt_ids)
 
     old_wire = mx.set_wired_limit(mx.device_info()["max_recommended_working_set_size"])
     cache = None
+    emitted_ids: list[int] = []
     try:
         first_mx, cache, taps, taps_start, _ = _prefill_prompt(
             m,
             prompt_ids,
             ordered=False,
             prefill_chunk=prefill_chunk,
-            prompt_cache=None,
+            prompt_cache=prompt_cache,
             tap_visits=tap_ids,
             drafter=drafter,
         )
@@ -1147,6 +1164,7 @@ def stream(
 
         if emitted_total < max_tokens and anchor not in eos:
             pending = _submit_next_async(anchor, max_tokens - emitted_total)
+        emitted_ids.append(first)
         yield [first]
 
         while emitted_total < max_tokens and anchor not in eos:
@@ -1316,6 +1334,7 @@ def stream(
                             verify_commit_ms=1000 * (tend - tv0),
                         )
                     )
+                emitted_ids.append(nxt)
                 yield [nxt]
                 continue
 
@@ -1399,8 +1418,15 @@ def stream(
                     )
                 )
             if chunk:
+                emitted_ids.extend(chunk)
                 yield chunk
     finally:
-        if cache is not None and hasattr(cache, "close"):
+        kept = False
+        if cache is not None and emitted_ids and hasattr(prompt_cache, "offer_live"):
+            # The cache holds the prompt and every emitted token but the last.
+            kept = prompt_cache.offer_live(
+                [*prompt_ids, *emitted_ids[:-1]], cache, drafter
+            )
+        if not kept and cache is not None and hasattr(cache, "close"):
             cache.close()
         mx.set_wired_limit(old_wire)

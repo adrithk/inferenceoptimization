@@ -103,6 +103,29 @@ def _parse_json_object(raw: Any) -> dict[str, Any]:
     return {"_value": raw}
 
 
+# History compaction replaces large `write_file` payloads already on disk with a
+# short marker. Models sometimes copy that marker back as file content, which
+# would clobber the file, so the tools refuse any content containing one.
+_PLACEHOLDER_RE = re.compile(
+    r"<\d+ bytes written to disk; use read_file to inspect>"
+    r"|\[omitted from history: \d+ bytes already saved to disk[^\]]*\]"
+)
+PLACEHOLDER_REFUSAL = (
+    "Error: refused to write {path}: the content contains a history placeholder "
+    "(an earlier write omitted from the conversation), not real file contents. "
+    "The file on disk still holds that earlier version: call read_file on it if "
+    "you need it, then send the complete real contents."
+)
+
+
+def compaction_placeholder(n_bytes: int) -> str:
+    return f"[omitted from history: {n_bytes} bytes already saved to disk; call read_file to view]"
+
+
+def is_compaction_placeholder(text: Any) -> bool:
+    return isinstance(text, str) and _PLACEHOLDER_RE.search(text) is not None
+
+
 def normalize_messages_for_template(
     messages: Sequence[dict[str, Any]],
 ) -> list[dict[str, Any]]:
@@ -805,6 +828,8 @@ class WorkspaceTools:
         return out
 
     def edit_file(self, path: str, old_text: str, new_text: str) -> str:
+        if is_compaction_placeholder(new_text):
+            return PLACEHOLDER_REFUSAL.format(path=path)
         target = self.resolve_path(path)
         if not old_text:
             return "Error: old_text must be non-empty."
@@ -833,6 +858,8 @@ class WorkspaceTools:
         return f"Edited {path} successfully."
 
     def write_file(self, path: str, content: str) -> str:
+        if is_compaction_placeholder(content):
+            return PLACEHOLDER_REFUSAL.format(path=path)
         target = self.resolve_path(path, allow_missing=True)
         existed = target.exists()
         if existed:
@@ -931,6 +958,54 @@ def _has_repetition_loop(ids: Sequence[int], *, min_p: int = 12, max_p: int = 80
     return False
 
 
+class CopySeed:
+    """Token sequences of files the agent wrote or edited, for the exact
+    suffix-copy drafter (`Engine.stream(copy_seed=...)`).
+
+    History compacts large `write_file` payloads, so later edits of those files
+    have nothing to copy from in the prompt. Each file is seeded both as raw
+    text (quoted in prose or code blocks) and JSON-escaped (inside tool-call
+    arguments). Every copied draft is verified by the target model, so seeding
+    can only change speed, never output."""
+
+    def __init__(self, tokenizer, *, max_files: int = 8, max_tokens: int = 24576):
+        self.tokenizer = tokenizer
+        self.max_files = max_files
+        self.max_tokens = max_tokens
+        self._files: dict[str, list[list[int]]] = {}
+
+    def clear(self) -> None:
+        self._files.clear()
+
+    def note_file(self, tools: "WorkspaceTools", path: Any) -> None:
+        if not isinstance(path, str) or not path:
+            return
+        try:
+            fp = tools.resolve_path(path)
+            if fp.stat().st_size > 256_000:
+                return
+            text = fp.read_text(encoding="utf-8")
+        except (OSError, UnicodeDecodeError, ValueError, PermissionError):
+            return
+        escaped = json.dumps(text, ensure_ascii=False)[1:-1]
+        seqs = [list(self.tokenizer.encode(text))]
+        if escaped != text:
+            seqs.append(list(self.tokenizer.encode(escaped)))
+        self._files.pop(path, None)
+        self._files[path] = seqs
+        while len(self._files) > self.max_files or (
+            len(self._files) > 1 and self._total() > self.max_tokens
+        ):
+            self._files.pop(next(iter(self._files)))
+
+    def _total(self) -> int:
+        return sum(len(q) for seqs in self._files.values() for q in seqs)
+
+    def sequences(self) -> list[list[int]] | None:
+        out = [q for seqs in self._files.values() for q in seqs]
+        return out or None
+
+
 def run_agent_turn(
     engine,
     tools: WorkspaceTools,
@@ -940,10 +1015,16 @@ def run_agent_turn(
     max_tokens: int = 4096,
     history_tokens: int = 6144,
     effort: str = "low",
-    max_steps: int = 16,
+    max_steps: int = 64,
     show_thinking: bool = False,
+    prefix=None,
+    copy_seed: "CopySeed | None" = None,
 ) -> list[dict[str, Any]]:
-    """Execute one full multi-step coding-agent turn (model -> tools -> ... -> final answer)."""
+    """Execute one full multi-step coding-agent turn (model -> tools -> ... -> final answer).
+
+    `prefix` (from `engine.prefix_session()`) carries prefilled KV across steps
+    and turns so each step prefills only the messages it adds. `copy_seed`
+    feeds files the agent wrote or edited to the exact suffix-copy drafter."""
     tok = engine.rt.tokenizer
     eos_ids = {int(x) for x in getattr(engine, "eos", (TOK_END_SAMPLING,))} | {TOK_END_SAMPLING}
 
@@ -951,7 +1032,9 @@ def run_agent_turn(
     step_effort: str = effort
     think_cut_retried = False
 
-    for step in range(1, max_steps + 1):
+    step = 0
+    while max_steps <= 0 or step < max_steps:
+        step += 1
         def encode(msgs, _eff=step_effort):
             return encode_agent_messages(
                 tok, msgs, tools=CODING_TOOLS_SCHEMA, reasoning_effort=_eff
@@ -959,6 +1042,8 @@ def run_agent_turn(
 
         messages, ids, dropped = fit_agent_messages(messages, encode, history_tokens)
         if dropped:
+            if prefix is not None:
+                prefix.clear()
             print(
                 f"\033[2m[context compacted: dropped {dropped} older turn(s)]\033[0m",
                 file=sys.stderr,
@@ -978,7 +1063,16 @@ def run_agent_turn(
         last_tool_print = 0.0
 
         try:
-            stream = engine.stream(ids, max_tokens, mode)
+            if prefix is not None:
+                stream = engine.stream(
+                    ids,
+                    max_tokens,
+                    mode,
+                    prefix=prefix,
+                    copy_seed=copy_seed.sequences() if copy_seed is not None else None,
+                )
+            else:
+                stream = engine.stream(ids, max_tokens, mode)
             try:
                 for chunk in stream:
                     if not chunk:
@@ -1065,8 +1159,11 @@ def run_agent_turn(
         tps = max(n_gen - 1, 0) / dec_s if n_gen > 1 else (n_gen / dec_s)
         hit_limit = n_gen >= max_tokens and not saw_eos
         lim_note = " · REPETITION LOOP" if hit_loop else (" · HIT TOKEN LIMIT" if hit_limit else "")
+        prefix_note = ""
+        if prefix is not None and prefix.last_source is not None:
+            prefix_note = f" ({prefix.last_reused} cached)"
         print(
-            f"\033[2m[{mode} · {tps:.1f} tok/s · TTFT {ttft:.2f}s · {len(ids)} in / {n_gen} out{lim_note}]\033[0m",
+            f"\033[2m[{mode} · {tps:.1f} tok/s · TTFT {ttft:.2f}s · {len(ids)} in{prefix_note} / {n_gen} out{lim_note}]\033[0m",
             file=sys.stderr,
         )
 
@@ -1108,6 +1205,8 @@ def run_agent_turn(
         for idx, tc in enumerate(turn.tool_calls):
             print(f"\033[36m▸ {_format_tool_call(tc)}\033[0m", file=sys.stderr)
             result = tools.execute(tc.name, tc.arguments)
+            if copy_seed is not None and tc.name in ("write_file", "edit_file"):
+                copy_seed.note_file(tools, tc.arguments.get("path"))
             first_line = (result.splitlines() or [""])[0][:120]
             print(
                 f"\033[2m  ↳ {first_line} ({len(result)} chars)\033[0m",
@@ -1123,7 +1222,7 @@ def run_agent_turn(
             ):
                 compact_args = {
                     "path": tc.arguments.get("path", ""),
-                    "content": f"<{len(tc.arguments['content'])} bytes written to disk; use read_file to inspect>",
+                    "content": compaction_placeholder(len(tc.arguments["content"])),
                 }
                 assistant_msg["tool_calls"][idx] = {
                     "id": tc.id,
@@ -1183,6 +1282,26 @@ def run_agent(engine, args) -> None:
     for _ in engine.stream(warm_ids, 4, args.mode):
         pass
 
+    make_session = getattr(engine, "prefix_session", None)
+    prefix = make_session() if callable(make_session) else None
+    copy_seed = CopySeed(engine.rt.tokenizer) if prefix is not None else None
+    try:
+        _agent_loop(
+            engine, args, tools, history, sys_msg, workdir,
+            effort=effort, show_thinking=show_thinking, max_tokens=max_tokens,
+            history_tokens=history_tokens, max_steps=max_steps,
+            prefix=prefix, copy_seed=copy_seed,
+        )
+    finally:
+        if prefix is not None:
+            prefix.close()
+
+
+def _agent_loop(
+    engine, args, tools, history, sys_msg, workdir, *, effort, show_thinking, max_tokens,
+    history_tokens, max_steps, prefix, copy_seed,
+) -> None:
+    """One-shot `--prompt` turn or the interactive REPL of `run_agent`."""
     if getattr(args, "agent_prompt", None):
         history.append({"role": "user", "content": args.agent_prompt})
         run_agent_turn(
@@ -1195,6 +1314,8 @@ def run_agent(engine, args) -> None:
             effort=effort,
             max_steps=max_steps,
             show_thinking=show_thinking,
+            prefix=prefix,
+            copy_seed=copy_seed,
         )
         return
 
@@ -1215,6 +1336,10 @@ def run_agent(engine, args) -> None:
             break
         if prompt == "/clear":
             history = [sys_msg]
+            if prefix is not None:
+                prefix.clear()
+            if copy_seed is not None:
+                copy_seed.clear()
             print("Conversation cleared.", file=sys.stderr)
             continue
         if prompt == "/thinking":
@@ -1266,4 +1391,6 @@ def run_agent(engine, args) -> None:
             effort=effort,
             max_steps=max_steps,
             show_thinking=show_thinking,
+            prefix=prefix,
+            copy_seed=copy_seed,
         )

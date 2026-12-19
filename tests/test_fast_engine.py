@@ -1046,6 +1046,80 @@ class MetalKernelExactness(unittest.TestCase):
             self.assertLess(rel, tol)
         return singles
 
+    def test_metal_mma_prefill_moe_matches_reference(self):
+        """Expert bucketing plan + neural-accelerator prefill MoE (T > 32) vs an FP64 dequant reference."""
+        np, mx, fm, fr = self.np, self.mx, self.fm, self.fr
+        if not fm.nax_available():
+            self.skipTest("Metal 4 matmul2d neural accelerators need an M5-class GPU")
+        from runtime_mlx.inkling import fast_kernels as fk
+
+        n_exp, m = 128, 128
+        is_lm3 = [(e * 7) % 3 == 0 for e in range(n_exp)]
+        lm2_ids = [e for e in range(n_exp) if not is_lm3[e]]
+        lm3_ids = [e for e in range(n_exp) if is_lm3[e]]
+        exp_meta = np.zeros(n_exp, dtype=np.uint32)
+        for loc, e in enumerate(lm2_ids):
+            exp_meta[e] = loc << 1
+        for loc, e in enumerate(lm3_ids):
+            exp_meta[e] = (loc << 1) | 1
+        for n, x_div in ((2304, 8), (1152, 1)):
+            c2 = self.rng.integers(0, 4, size=(len(lm2_ids), m, n), dtype=np.uint8)
+            c3 = self.rng.integers(0, 8, size=(len(lm3_ids), m, n), dtype=np.uint8)
+            lm2_wq, lm3_wq = fr.pack_lm2_codes(c2), fr.pack_lm3_codes(c3)
+            lm2_sc = self.rng.uniform(0.005, 0.02, size=(len(lm2_ids), m, n // 64)).astype(np.float16)
+            lm3_sc = self.rng.uniform(0.005, 0.02, size=(len(lm3_ids), m, n // 128)).astype(np.float16)
+            dense = np.zeros((n_exp, m, n), dtype=np.float64)
+            for loc, e in enumerate(lm2_ids):
+                dense[e] = fr.lm_dequant_np(lm2_wq[loc], lm2_sc[loc], n, "lm2")
+            for loc, e in enumerate(lm3_ids):
+                dense[e] = fr.lm_dequant_np(lm3_wq[loc], lm3_sc[loc], n, "lm3")
+            weights = [
+                mx.array(lm2_wq.reshape(-1)), mx.array(lm2_sc.reshape(-1)),
+                mx.array(lm3_wq.reshape(-1)), mx.array(lm3_sc.reshape(-1)), mx.array(exp_meta),
+            ]
+            mma = fm.make_nax_lm_mix_kernel(n)
+            for T in (64, 128, 256):
+                ns = T * 8
+                # Skewed routing: a few hot experts (> 32 slots -> several units) and a cold tail.
+                hot = self.rng.choice(n_exp, size=6, replace=False)
+                eids = np.empty((T, 8), dtype=np.uint32)
+                for t in range(T):
+                    pool = np.concatenate([hot, self.rng.choice(n_exp, size=16, replace=False)])
+                    eids[t] = np.unique(pool)[self.rng.permutation(len(np.unique(pool)))[:8]]
+                eids_flat = eids.reshape(-1)
+                plan, sorted_slots, mu = fm.expert_bucket_plan(mx.array(eids_flat))
+                p, srt = np.asarray(plan), np.asarray(sorted_slots)
+                n_units = int(p[0])
+                self.assertLessEqual(n_units, mu)
+                seen = []
+                for uu in range(n_units):
+                    e, st, c = int(p[1 + uu]), int(p[1 + mu + uu]), int(p[1 + 2 * mu + uu])
+                    self.assertTrue(1 <= c <= fm.MMA_UNIT)
+                    slots = srt[st : st + c]
+                    self.assertTrue(np.all(eids_flat[slots] == e))
+                    seen.extend(slots.tolist())
+                self.assertEqual(sorted(seen), list(range(ns)))
+                if T >= 128:  # hot experts split into several full units
+                    self.assertGreater(sum(int(p[1 + 2 * mu + uu]) == fm.MMA_UNIT for uu in range(n_units)), 0)
+
+                X = self._x_f16(ns // x_div, n)
+                y = mma(
+                    inputs=[mx.array(X.reshape(-1)), *weights, plan, sorted_slots, fk._u32(m, x_div, mu)],
+                    grid=(((m + fm.NAX_ROWS - 1) // fm.NAX_ROWS) * 128, mu, 1),
+                    threadgroup=(128, 1, 1),
+                    output_shapes=[(ns, m)],
+                    output_dtypes=[mx.float32],
+                )[0]
+                y = self._np(y).astype(np.float64)
+                src = np.arange(ns) // x_div
+                ref = np.einsum("smn,sn->sm", dense[eids_flat], X[src].astype(np.float64))
+                with self.subTest(n=n, T=T):
+                    self.assertTrue(np.all(np.isfinite(y)))
+                    rel = float(np.max(np.abs(y - ref)) / np.max(np.abs(ref)))
+                    self.assertLess(rel, 1e-5)
+                    cos = float(np.sum(y * ref) / (np.linalg.norm(y) * np.linalg.norm(ref)))
+                    self.assertGreater(cos, 0.999999)
+
     def test_metal_hacc_dense_row_exact(self):
         """Q4 / Q3 / LM2 `hacc` dense kernels: T=1 vs T=2..12 to the bit, close to fp64 reference."""
         np, mx, fm = self.np, self.mx, self.fm

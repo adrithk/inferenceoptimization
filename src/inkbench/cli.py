@@ -8,6 +8,15 @@ from .engine import Engine, fast_mode, write
 from .prompts import suite
 
 # Commands that construct the Engine with the CLI's backend options.
+FAST_INTERACTIVE_CHUNK = 128
+
+
+def _fast_prefill_available() -> bool:
+    from .fast_model import nax_available
+
+    return nax_available()
+
+
 FAST_COMMANDS = ("generate", "chat", "agent", "serve", "benchmark", "feasibility", "profile", "soak", "limits")
 
 
@@ -139,8 +148,8 @@ def _main():
     parser.add_argument(
         "--max-steps",
         type=int,
-        default=16,
-        help="Agent: max tool-calling steps per user request (default 16)",
+        default=64,
+        help="Agent: max tool-calling steps per user request (default 64; 0 = no limit)",
     )
     parser.add_argument(
         "--yes",
@@ -244,6 +253,11 @@ def _main():
             )
             else 256
         )
+        if use_fast and not exact and cmd in ("agent", "serve") and _fast_prefill_available():
+            # Interactive FastModel prefill runs on the M5 neural accelerators in
+            # 128-token chunks (~2.3x the 32-token path; 256 exceeds the 10.5 GB
+            # peak budget at 3.5K context); benchmarks stay at 32.
+            a.chunk = FAST_INTERACTIVE_CHUNK
     if a.mode is None:
         a.mode = "linear4" if cmd == "chat" and a.drafter != "none" else "serial"
         if use_fast:

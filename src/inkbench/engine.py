@@ -314,7 +314,35 @@ class Engine:
             self._exact_model = build(self.rt.model, self.mx)
         return self._exact_model
 
-    def stream(self, ids, n, mode, profile=None, trace=None, synthetic=None):
+    def prefix_session(self, max_context=None):
+        """A `PrefixSession` for multi-turn reuse (FastModel only), or None.
+
+        Reuse reproduces a fresh prefill exactly: chunks <= 32 are bit-exact
+        anywhere, larger chunks snapshot on the chunk grid. Packed LAMQ is not
+        covered."""
+        if self.backend != "fast" or not 1 <= self.chunk <= 256:
+            return None
+        from .prefix_cache import DEFAULT_MAX_CONTEXT, PrefixSession
+
+        return PrefixSession(max_context=max_context or DEFAULT_MAX_CONTEXT)
+
+    def stream(
+        self,
+        ids,
+        n,
+        mode,
+        profile=None,
+        trace=None,
+        synthetic=None,
+        *,
+        prefix=None,
+        copy_seed=None,
+    ):
+        """Token-chunk iterator for `ids`.
+
+        `prefix` (from `prefix_session()`) and `copy_seed` (token sequences for
+        the exact suffix-copy drafter) apply to FastModel modes only; the
+        defaults leave every benchmark path unchanged."""
         from runtime_mlx.inkling.generate import (
             _unwrap_model,
             stream_dspark,
@@ -325,7 +353,11 @@ class Engine:
         target = self.target(mode)
         opts = dict(max_tokens=n, eos_ids=self.eos, prefill_chunk=self.chunk)
         if mode.startswith("fast-"):
-            return self._stream_fast(mode, ids, opts, trace, synthetic)
+            if prefix is not None and not prefix.admit(len(ids), n):
+                prefix = None
+            return self._stream_fast(
+                mode, ids, opts, trace, synthetic, prefix=prefix, copy_seed=copy_seed
+            )
         mode = mode.removeprefix("exact-")
         if mode == "serial":
             return stream_serial(rt.model, ids, **opts)
@@ -381,13 +413,15 @@ class Engine:
             enable_wide_copy=mode != "nocopy",
         )
 
-    def _stream_fast(self, mode, ids, opts, trace, synthetic):
+    def _stream_fast(self, mode, ids, opts, trace, synthetic, *, prefix=None, copy_seed=None):
         from runtime_mlx.inkling.generate import stream_dspark, stream_serial
 
         rt = self.rt
         base = fast_mode(mode)
         if synthetic is not None:
             raise ValueError("synthetic drafts are only supported on packed LAMQ modes")
+        if prefix is not None:
+            opts = dict(opts, prompt_cache=prefix)
         if base == "serial":
             return stream_serial(rt.model, ids, **opts)
         if rt.drafter is None:
@@ -409,6 +443,7 @@ class Engine:
                 enable_dual_tree=True,
                 allow_d2=True,
                 adaptive_curve=True,
+                extra_copy_tokens=copy_seed,
                 **opts,
             )
         width = int(base[6:])
