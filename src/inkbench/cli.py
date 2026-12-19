@@ -532,7 +532,7 @@ def _main():
             a.contexts = [0]
     if a.tokens is None:
         a.tokens = (
-            1024
+            4096
             if cmd in ("agent", "serve")
             else 256
             if cmd in ("feasibility", "generate", "chat") or a.suite == "held"

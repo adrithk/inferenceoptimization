@@ -204,6 +204,49 @@ class AgentProtocolTests(unittest.TestCase):
         events, turn = parse_all(visible("ok") + [FIRST_SPECIAL + 5] + [TOK_END_SAMPLING], 1)
         self.assertEqual(turn.text, "ok")
 
+    def test_active_tool_progress_and_thinking_cutoff_recovery(self):
+        from inkbench.agent import InklingStreamParser, run_agent_turn
+
+        tok = ByteTokenizer()
+        p = InklingStreamParser(tok)
+        self.assertIsNone(p.active_tool)
+        p.feed([TOK_MODEL] + b("write_file") + [TOK_INVOKE_JSON] + b('{"name":"write_file"'))
+        self.assertEqual(p.active_tool, ("write_file", len(b('{"name":"write_file"'))))
+        p.feed(b(',"args":{"path":"a.txt","content":"hi"}}') + [TOK_END])
+        self.assertIsNone(p.active_tool)
+
+        # Simulate step 1 hitting max_tokens inside <thinking>, followed by auto-retry with effort='none'
+        with tempfile.TemporaryDirectory() as tmp:
+            eng = FakeEngine(chunk_size=4)
+            scripts = [
+                [TOK_MODEL, TOK_THINKING] + b("long unfinished plan " * 8),  # truncated at max_tokens=100
+                tool("write_file", {"path": "hi.txt", "content": "hello"}) + [TOK_END_SAMPLING],
+                visible("Created hi.txt.") + [TOK_END_SAMPLING],
+            ]
+            efforts = []
+            orig_apply = eng.rt.tokenizer.apply_chat_template
+
+            def track_apply(*a, **kw):
+                efforts.append(kw.get("reasoning_effort"))
+                return orig_apply(*a, **kw)
+
+            eng.rt.tokenizer.apply_chat_template = track_apply
+            call_i = {"n": 0}
+
+            def scripted_stream(ids, max_tokens, mode):
+                eng.script = scripts[min(call_i["n"], len(scripts) - 1)]
+                call_i["n"] += 1
+                yield from FakeEngine.stream(eng, ids, max_tokens, mode)
+
+            eng.stream = scripted_stream
+            ws = WorkspaceTools(Path(tmp), auto_approve_edits=True)
+            hist = [{"role": "system", "content": "sys"}, {"role": "user", "content": "make hi.txt"}]
+            with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()):
+                out = run_agent_turn(eng, ws, hist, mode="fast-m5", max_tokens=100, effort="low")
+            self.assertEqual(efforts[:3], ["low", "none", "low"])
+            self.assertEqual((Path(tmp) / "hi.txt").read_text(), "hello")
+            self.assertEqual(out[-1]["content"], "Created hi.txt.")
+
     def test_normalize_messages_for_template(self):
         msgs = [
             {"role": "developer", "content": "Be terse."},
@@ -612,7 +655,7 @@ class OpenAIServerTests(unittest.TestCase):
         self.assertEqual(body["choices"][0]["finish_reason"], "stop")
         self.assertEqual(body["choices"][0]["message"]["content"], "done")
         self.assertNotIn("reasoning_content", body["choices"][0]["message"])
-        self.assertEqual(self.engine.calls[-1][1], 1024)  # default_max_tokens
+        self.assertEqual(self.engine.calls[-1][1], 4096)  # default_max_tokens
 
     def test_chat_stop_string_trims_and_halts(self):
         text = "Hello world STOP and lots of extra text that should never be generated"

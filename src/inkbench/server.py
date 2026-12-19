@@ -572,7 +572,7 @@ def create_server(
     mode: str,
     host: str = "127.0.0.1",
     port: int = 8080,
-    default_max_tokens: int = 1024,
+    default_max_tokens: int = 4096,
     history_tokens: int = 6144,
     default_effort: str = "low",
     quiet: bool = False,
@@ -610,7 +610,7 @@ def serve(engine, args) -> None:
         mode=mode,
         host=host,
         port=port,
-        default_max_tokens=getattr(args, "tokens", None) or 1024,
+        default_max_tokens=getattr(args, "tokens", None) or 4096,
         history_tokens=args.history_tokens,
         default_effort=effort,
     )

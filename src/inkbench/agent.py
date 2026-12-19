@@ -69,10 +69,12 @@ DEFAULT_SYSTEM_PROMPT = """You are Inkling, a fast local coding agent running di
 You have tools to inspect, search, edit, write files, and run terminal commands inside the user's workspace.
 
 Guidelines:
-- Always read relevant files before editing them.
+- Keep internal thinking concise and take action promptly by calling tools.
+- Always read relevant existing files before editing them.
 - Prefer targeted `edit_file` changes over rewriting entire files with `write_file`.
+- When building a larger app or game, split it cleanly into modular files (e.g., `index.html`, `style.css`, `app.js`) and write one file per tool call so each call stays compact and complete.
 - After editing code, run relevant tests or checks with `run_command` when appropriate.
-- Keep responses concise, accurate, and grounded in what you actually read from files and tool output.
+- Keep final responses concise, accurate, and grounded in what you actually created or read.
 - Never fabricate file contents or command results."""
 
 
@@ -447,6 +449,13 @@ class InklingStreamParser:
         self._emit_incremental(events)
         return events
 
+    @property
+    def active_tool(self) -> tuple[str, int] | None:
+        if self._state in ("tool_json", "tool_text"):
+            name = self._decode(self._header_ids).strip() or "tool"
+            return name, len(self._tool_ids)
+        return None
+
     def finish(self) -> tuple[list[tuple[str, Any]], ParsedTurn]:
         events: list[tuple[str, Any]] = []
         if self._state != "idle":
@@ -633,7 +642,11 @@ class WorkspaceTools:
 
     def execute(self, name: str, arguments: dict[str, Any]) -> str:
         if "_raw" in arguments and len(arguments) == 1:
-            return f"Error: invalid JSON arguments for {name}: {arguments['_raw']}"
+            return (
+                f"Error: invalid or truncated JSON arguments for {name}. "
+                "If writing a large file, split the code into smaller modular files "
+                "(e.g. index.html, style.css, app.js) and write one file per call."
+            )
         try:
             if name == "list_files":
                 return self.list_files(
@@ -911,7 +924,7 @@ def run_agent_turn(
     history: list[dict[str, Any]],
     *,
     mode: str,
-    max_tokens: int = 1024,
+    max_tokens: int = 4096,
     history_tokens: int = 6144,
     effort: str = "low",
     max_steps: int = 16,
@@ -919,14 +932,18 @@ def run_agent_turn(
 ) -> list[dict[str, Any]]:
     """Execute one full multi-step coding-agent turn (model -> tools -> ... -> final answer)."""
     tok = engine.rt.tokenizer
-
-    def encode(msgs):
-        return encode_agent_messages(
-            tok, msgs, tools=CODING_TOOLS_SCHEMA, reasoning_effort=effort
-        )
+    eos_ids = {int(x) for x in getattr(engine, "eos", (TOK_END_SAMPLING,))} | {TOK_END_SAMPLING}
 
     messages = list(history)
+    step_effort: str = effort
+    think_cut_retried = False
+
     for step in range(1, max_steps + 1):
+        def encode(msgs, _eff=step_effort):
+            return encode_agent_messages(
+                tok, msgs, tools=CODING_TOOLS_SCHEMA, reasoning_effort=_eff
+            )
+
         messages, ids, dropped = fit_agent_messages(messages, encode, history_tokens)
         if dropped:
             print(
@@ -938,9 +955,12 @@ def run_agent_turn(
         t_start = time.perf_counter()
         t_first = None
         n_gen = 0
+        saw_eos = False
         saw_think = False
         think_open = False
         text_started = False
+        tool_status_shown = False
+        last_tool_print = 0.0
 
         try:
             for chunk in engine.stream(ids, max_tokens, mode):
@@ -949,6 +969,8 @@ def run_agent_turn(
                 if t_first is None:
                     t_first = time.perf_counter()
                 n_gen += len(chunk)
+                if any(int(t) in eos_ids for t in chunk):
+                    saw_eos = True
                 for ev, payload in parser.feed(chunk):
                     if ev == "thinking":
                         if show_thinking:
@@ -963,10 +985,30 @@ def run_agent_turn(
                         if think_open:
                             print("\n</thinking>\033[0m\n", end="", file=sys.stderr, flush=True)
                             think_open = False
-                        elif saw_think and not text_started:
+                        elif (saw_think or tool_status_shown) and not text_started:
                             print("\r\033[K", end="", file=sys.stderr, flush=True)
+                            tool_status_shown = False
                         text_started = True
                         print(payload, end="", flush=True)
+                    elif ev == "tool_call" and tool_status_shown:
+                        print("\r\033[K", end="", file=sys.stderr, flush=True)
+                        tool_status_shown = False
+                active = parser.active_tool
+                if active is not None:
+                    now = time.perf_counter()
+                    if think_open:
+                        print("\n</thinking>\033[0m", file=sys.stderr, flush=True)
+                        think_open = False
+                    if (not tool_status_shown) or (now - last_tool_print >= 0.2):
+                        tname, ttoks = active
+                        print(
+                            f"\r\033[K\033[36mpreparing {tname}...\033[0m \033[2m({ttoks} tokens)\033[0m",
+                            end="",
+                            file=sys.stderr,
+                            flush=True,
+                        )
+                        tool_status_shown = True
+                        last_tool_print = now
             rem_events, turn = parser.finish()
             for ev, payload in rem_events:
                 if ev == "thinking" and show_thinking:
@@ -975,8 +1017,9 @@ def run_agent_turn(
                     if think_open:
                         print("\n</thinking>\033[0m\n", end="", file=sys.stderr, flush=True)
                         think_open = False
-                    elif saw_think and not text_started:
+                    elif (saw_think or tool_status_shown) and not text_started:
                         print("\r\033[K", end="", file=sys.stderr, flush=True)
+                        tool_status_shown = False
                     text_started = True
                     print(payload, end="", flush=True)
         except KeyboardInterrupt:
@@ -985,7 +1028,7 @@ def run_agent_turn(
 
         if think_open:
             print("\n</thinking>\033[0m", file=sys.stderr)
-        elif saw_think and not text_started:
+        elif (saw_think or tool_status_shown) and not text_started:
             print("\r\033[K", end="", file=sys.stderr, flush=True)
         if text_started:
             print(flush=True)
@@ -994,22 +1037,48 @@ def run_agent_turn(
         ttft = (t_first - t_start) if t_first is not None else (t_end - t_start)
         dec_s = max(t_end - (t_first or t_start), 1e-6)
         tps = max(n_gen - 1, 0) / dec_s if n_gen > 1 else (n_gen / dec_s)
+        hit_limit = n_gen >= max_tokens and not saw_eos
+        lim_note = " · HIT TOKEN LIMIT" if hit_limit else ""
         print(
-            f"\033[2m[{mode} · {tps:.1f} tok/s · TTFT {ttft:.2f}s · {len(ids)} in / {n_gen} out]\033[0m",
+            f"\033[2m[{mode} · {tps:.1f} tok/s · TTFT {ttft:.2f}s · {len(ids)} in / {n_gen} out{lim_note}]\033[0m",
             file=sys.stderr,
         )
 
+        # If the model spent the entire token budget inside <thinking> with no
+        # answer or tool call, auto-recover once with thinking disabled so it
+        # immediately executes the tools instead of silently stopping.
+        if hit_limit and not turn.tool_calls and not turn.text.strip():
+            if not think_cut_retried:
+                think_cut_retried = True
+                step_effort = "none"
+                print(
+                    f"\033[33m[hit --tokens {max_tokens} while thinking — retrying directly with effort=none]\033[0m",
+                    file=sys.stderr,
+                )
+                continue
+            print(
+                f"\033[33m[stopped at --tokens {max_tokens} limit with no output; try /tokens 8192 or /effort minimal]\033[0m",
+                file=sys.stderr,
+            )
+            return messages
+
+        step_effort = effort
+        # Omit stale reasoning_content from multi-step history so subsequent
+        # steps don't re-prefill old thinking blocks.
         assistant_msg: dict[str, Any] = {"role": "assistant", "content": turn.text}
-        if turn.thinking:
-            assistant_msg["reasoning_content"] = turn.thinking
         if turn.tool_calls:
             assistant_msg["tool_calls"] = [tc.to_openai() for tc in turn.tool_calls]
         messages.append(assistant_msg)
 
         if not turn.tool_calls:
+            if hit_limit:
+                print(
+                    f"\033[33m[reached --tokens {max_tokens} limit; type 'continue' or raise with /tokens 8192]\033[0m",
+                    file=sys.stderr,
+                )
             return messages
 
-        for tc in turn.tool_calls:
+        for idx, tc in enumerate(turn.tool_calls):
             print(f"\033[36m▸ {_format_tool_call(tc)}\033[0m", file=sys.stderr)
             result = tools.execute(tc.name, tc.arguments)
             first_line = (result.splitlines() or [""])[0][:120]
@@ -1017,6 +1086,26 @@ def run_agent_turn(
                 f"\033[2m  ↳ {first_line} ({len(result)} chars)\033[0m",
                 file=sys.stderr,
             )
+            # Compact large successful write_file payloads in history so later
+            # steps stay fast (file is on disk and readable via read_file).
+            if (
+                tc.name == "write_file"
+                and (result.startswith("Created ") or result.startswith("Updated "))
+                and isinstance(tc.arguments.get("content"), str)
+                and len(tc.arguments["content"]) > 600
+            ):
+                compact_args = {
+                    "path": tc.arguments.get("path", ""),
+                    "content": f"<{len(tc.arguments['content'])} bytes written to disk; use read_file to inspect>",
+                }
+                assistant_msg["tool_calls"][idx] = {
+                    "id": tc.id,
+                    "type": "function",
+                    "function": {
+                        "name": tc.name,
+                        "arguments": json.dumps(compact_args, ensure_ascii=False),
+                    },
+                }
             messages.append(
                 {
                     "role": "tool",
@@ -1043,7 +1132,7 @@ def run_agent(engine, args) -> None:
     )
     effort = args.effort
     show_thinking = bool(args.show_thinking)
-    max_tokens = args.tokens or 1024
+    max_tokens = args.tokens or 4096
     history_tokens = args.history_tokens if args.history_tokens != 2048 else 6144
     max_steps = args.max_steps
 
@@ -1055,7 +1144,7 @@ def run_agent(engine, args) -> None:
 
     # Quick warmup so Metal pipelines & DynamicShortlist are hot before turn 1.
     print(
-        f"Loading & warming {args.mode} in {workdir} (effort={effort})...",
+        f"Loading & warming {args.mode} in {workdir} (effort={effort}, tokens={max_tokens})...",
         file=sys.stderr,
     )
     warm_ids = encode_agent_messages(
@@ -1083,8 +1172,8 @@ def run_agent(engine, args) -> None:
         return
 
     print(
-        f"Inkling Coding Agent ready ({args.mode}, workdir={workdir}).\n"
-        "Commands: /clear  /effort none|low|medium|high  /thinking  /yes  /quit",
+        f"Inkling Coding Agent ready ({args.mode}, workdir={workdir}, tokens={max_tokens}).\n"
+        "Commands: /clear  /effort none|minimal|low|medium|high  /tokens N  /thinking  /yes  /quit",
         file=sys.stderr,
     )
     while True:
@@ -1107,7 +1196,28 @@ def run_agent(engine, args) -> None:
             continue
         if prompt == "/yes":
             tools.auto_approve_edits = not tools.auto_approve_edits
-            print(f"auto_approve_edits = {tools.auto_approve_edits}", file=sys.stderr)
+            print(
+                f"auto_approve_edits = {tools.auto_approve_edits} "
+                "(shell commands still prompt; use /yes-all to approve both)",
+                file=sys.stderr,
+            )
+            continue
+        if prompt == "/yes-all":
+            nxt = not (tools.auto_approve_edits and tools.auto_approve_commands)
+            tools.auto_approve_edits = nxt
+            tools.auto_approve_commands = nxt
+            print(
+                f"auto_approve_edits = {nxt}, auto_approve_commands = {nxt}",
+                file=sys.stderr,
+            )
+            continue
+        if prompt.startswith("/tokens"):
+            parts = prompt.split()
+            if len(parts) == 2 and parts[1].isdigit() and int(parts[1]) >= 64:
+                max_tokens = int(parts[1])
+                print(f"max_tokens = {max_tokens}", file=sys.stderr)
+            else:
+                print(f"Usage: /tokens <N> (current: {max_tokens})", file=sys.stderr)
             continue
         if prompt.startswith("/effort"):
             parts = prompt.split()
