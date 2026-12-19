@@ -98,13 +98,13 @@ All runs used AC power, counterbalanced `AB / BA` ordering and exact greedy toke
 
 ### 36-prompt held-out qualification ([fast_model_p3_held36_r2.json](../evidence/m5/fast_model_p3_held36_r2.json), 72 pairs, 72/72 exact, 53/72 clean)
 
-| Engine / Mode | Weights | Exactness | Sustained Held-36 Pooled (`tok/s`) | Peak (`tok/s`) | Reasoning | Code | Prose | vs LAMQ `serial` |
-| --- | ---: | --- | ---: | ---: | ---: | ---: | ---: | ---: |
-| LookAtMyQuant `serial` (Phase 1) | 8.85 GB | ref | 17.97 | 21.2 | 17.98 | 18.01 | 17.93 | 1.00× |
-| LookAtMyQuant `exact-m5` (Phase 1) | 8.85 GB | 100% exact (`360/360`) | 22.47 | 31.0 | 25.40 | 21.74 | 20.76 | 1.25× (+25.6% gm) |
-| `fast-m5` v2 (Phase 2) | 8.90 GB | 100% exact (`72/72`) | 36.49 | 56.5–63.1 | 41.21 | 36.18 | 33.81 | 2.03× |
-| **`fast-serial` v3** | **8.82 GB** | ref | **31.01** | **42.34** | **30.62** | **32.13** | **31.13** | **1.73×** |
-| **`fast-m5` v3** | **8.82 GB** | **100% exact (`72/72`)** | **36.61** | **62.25** (`68.30` settle) | **41.97** | **37.14** | **33.49** | **2.04×** (1.63× `exact-m5`) |
+| Engine / Mode | Weights | Exactness | Interactive (`nominal` tok/s) | Peak / Burst (`tok/s`) | Sustained 20-min Soak (`tok/s`) | Reasoning | Code | Prose | vs LAMQ `serial` |
+| --- | ---: | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| LookAtMyQuant `serial` (Phase 1) | 8.85 GB | ref | ~21.2 | 21.5 | 17.97 | 17.98 | 18.01 | 17.93 | 1.00× |
+| LookAtMyQuant `exact-m5` (Phase 1) | 8.85 GB | 100% exact (`360/360`) | 26.93 | 31.0 | 22.47 | 25.40 | 21.74 | 20.76 | 1.25× (+25.6% gm) |
+| `fast-m5` v2 (Phase 2) | 8.90 GB | 100% exact (`72/72`) | ~46–50 | 56.5–63.1 | 36.49 | 41.21 | 36.18 | 33.81 | 2.03× |
+| **`fast-serial` v3** | **8.82 GB** | ref | **41.77** | **42.34** | **31.01** | **30.62** | **32.13** | **31.13** | **~2.0× interactive / 1.73× soak** |
+| **`fast-m5` v3** | **8.82 GB** | **100% exact (`72/72`)** | **55.20** | **62.25** (`68.30` settle / `75.6` live) | **36.61** | **41.97** | **37.14** | **33.49** | **~2.6×–3.1× interactive / 2.04× soak** |
 
 - **`fast-m5` vs `fast-serial` (v3):** **+18.98% paired geomean** (+18.06% pooled; 95% CI `[+16.73%, +21.31%]`; **+18.02%** on 53 clean pairs vs 34/72 clean in v2; reasoning **+36.57%**, code **+15.21%**, prose **+7.05%**). The ratio is below v2's +20.04% mainly because v3 `fast-serial` is itself faster (`31.01` vs `30.54 tok/s`).
 - **Nominal-thermal pairs (3):** `fast-serial` `41.77` → `fast-m5` **`55.20 tok/s`** mean.

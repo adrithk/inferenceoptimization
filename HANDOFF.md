@@ -30,5 +30,7 @@ INK_METAL_TEST=1 scripts/test.sh
 PYTHONPATH=src:.local/upstream .venv/bin/python -m inkbench.fast_repack --moe-codec lm_mix --verify --out .local/weights_fast
 ./inkling generate --mode fast-m5 --tokens 512 --prompt "Explain the Euclidean algorithm."
 ./inkling chat --mode fast-m5 --tokens 512
+./inkling agent --workdir /path/to/your/project
+./inkling serve --port 8080
 open evidence/index.html
 ```
