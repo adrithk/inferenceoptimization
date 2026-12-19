@@ -1,0 +1,116 @@
+{
+  "format": "inkling2-fast-lm-v3",
+  "weights_disk_gb": 8.82,
+  "lamq_reference_gb": 8.85,
+  "architecture": {
+    "moe_allocation": "Loop-Aware zero-RHT LM2_gs64 / LM3_gs128 (L06..L17 thresh 2.25, outer thresh 2.50)",
+    "dense_attention": "Q4_gs128 pure-ALU half4-FMA (hacc), 1-launch fused 8576-row split-QKV",
+    "lm_head": "Tiered frequency-ordered Q4_gs128 (buckets 0..3) / Q3_gs128 (bucket 4) / LM2_gs64 (buckets 5..7) + 1-launch fused LM_HEAD+argmax",
+    "conv_rollback": "Zero-copy hist[1, 3+T, C] Metal kernels for all 5 speculative conv paths (0.88ms -> 0.006ms)",
+    "speculative_decoder": "Fixed-shape 12288+512 Q4_gs128 single-slab DynamicShortlist (zero-copy Tier-0 base, min_batch=16 online ingest) + B=2 dual-branch 10-shape trees + AdaptiveVerifyCost online thermal curve"
+  },
+  "repack_verification": {
+    "layers_verified": 24,
+    "pre_quant_rht_fold_cos": 1.0,
+    "bit_pack_exact_rate": 1.0,
+    "qkv_q4_gs128_cos_range": [
+      0.994,
+      0.9957
+    ],
+    "o_q4_gs128_cos_range": [
+      0.9942,
+      0.995
+    ],
+    "lm3_roundtrip_cos_range": [
+      0.9787,
+      0.9833
+    ],
+    "lm2_roundtrip_cos_range": [
+      0.938,
+      0.9421
+    ]
+  },
+  "bit_exact_verify_parity": {
+    "t4_vs_t1_max_logit_diff": 0.0,
+    "t8_vs_t1_max_logit_diff": 0.0,
+    "t4_argmax_exact": true,
+    "t8_argmax_exact": true,
+    "total_official_exact_pairs": "111/111 (72 held + 12 long-ctx + 27 dev)"
+  },
+  "verify_curve_ms_nominal": {
+    "1": 23.78,
+    "2": 32.55,
+    "3": 40.91,
+    "4": 46.46,
+    "5": 50.63,
+    "6": 56.49,
+    "7": 61.64,
+    "8": 66.78
+  },
+  "verify_curve_ms_deep_fair": {
+    "1": 31.11,
+    "2": 41.52,
+    "3": 52.42,
+    "4": 66.7,
+    "5": 78.48,
+    "6": 86.3,
+    "7": 92.75,
+    "8": 102.38
+  },
+  "quality_vs_lamq_dev9_1152_tok": {
+    "prompts": 9,
+    "tokens_per_prompt": 128,
+    "total_tokens": 1152,
+    "top1_agreement_pct": 85.94,
+    "top1_hits": 990,
+    "top5_hit_rate_pct": 98.87,
+    "top5_hits": 1139,
+    "mean_kl_nats": 0.1272,
+    "teacher_forced_ppl_ratio": 1.1801,
+    "lamq_nll": 0.3263,
+    "fast_nll": 0.4919,
+    "by_category": {
+      "code": {
+        "top1_pct": 86.5,
+        "top5_pct": 99.0,
+        "kl_nats": 0.1275
+      },
+      "reasoning": {
+        "top1_pct": 91.1,
+        "top5_pct": 99.5,
+        "kl_nats": 0.088
+      },
+      "prose": {
+        "top1_pct": 80.2,
+        "top5_pct": 98.2,
+        "kl_nats": 0.1661
+      }
+    }
+  },
+  "checkpoint_ablation_vs_q3_and_v2": {
+    "v2_q4_gs64_canon": {
+      "disk_gb": 8.9,
+      "top1_pct": 86.02,
+      "top5_pct": 98.96,
+      "kl_nats": 0.1263,
+      "deep_fair_t5_ms": 94.02,
+      "held36_sustained_tps": 36.49
+    },
+    "v3_q3_gs128_tiered": {
+      "disk_gb": 8.74,
+      "top1_pct": 84.03,
+      "top5_pct": 98.96,
+      "kl_nats": 0.1853,
+      "deep_fair_t5_ms": 89.29,
+      "held36_sustained_tps": 35.32
+    },
+    "v3_q4_gs128_tiered_winner": {
+      "disk_gb": 8.82,
+      "top1_pct": 85.94,
+      "top5_pct": 98.87,
+      "kl_nats": 0.1272,
+      "deep_fair_t5_ms": 78.48,
+      "held36_sustained_tps": 36.61
+    }
+  }
+}

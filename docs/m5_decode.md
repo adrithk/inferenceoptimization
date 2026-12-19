@@ -54,7 +54,14 @@ Upstream's speculative decoder assumes M5 Max verification ratios (where `T=8` i
 - **Zero-copy GPU draft buffer + single-buffer async pipelining + no skip-cooldown:** Because the compiled 16K drafter costs only `2.6–3.4 ms`, skipping drafts on low-confidence spans lost `-3.1%` to `-6.4%` across `code` and `prose` by missing immediate recovery spans.
 
 - **Zero-extra-draft `F3`/`F4` micro-forks (`v3_fork`):** Extracts the step-1 runner-up `(top2_tok, top2_prob)` directly from the already-computed step-1 shortlist logits (zero extra matmul) and promotes uncertain rounds to a 3-node (`(-1, 0, 0)`) or DFS 4-node (`(-1, 0, 1, 0)`) causal tree verified via `make_tree_spec` + `commit_tree_verify`. Beat linear-only `exact-m5` on 6/6 dev prompts (`+0.65%` geomean, 100% fork hit rate) and scored **+26.87% geomean** (`+39.73%` reasoning, `+25.71%` code, `+16.25%` prose) on quiet `dev[:9]` × 2 ([lamq_v3fork_and_adapter_dev9.json](../evidence/m5/lamq_v3fork_and_adapter_dev9.json)) with **0 / 765** 200K-vocab score mismatches.
-- **Pluggable cost tables (`linear_short` / `linear_long`):** Allows [FastModel](fast_model.md) (`fast-m5`) to reuse the exact same compiled speculative engine with its own calibrated `24.41–60.98 ms` verify curve and `24K` shortlist (`FAST_SHORTLIST_LIMIT = 24576`).
+- **Pluggable cost tables (`linear_short` / `linear_long`):** Allows [FastModel](fast_model.md) (`fast-m5`) to reuse the same compiled speculative engine with its own measured Phase 3 curve (`FAST_M5_LINEAR_SHORT`, `23.78–66.78 ms`; Phase 2 used `24.41–60.98 ms`).
+- **`fast-m5`-only decoder extensions (Phase 3, `inkling2-fast-lm-v3`):** `stream(...)` accepts `dynamic_shortlist`, `enable_dual_tree`, `allow_d2` and `adaptive_curve`. `fast-m5` turns all four on:
+  - a fixed-shape 12,288 + 512-row `Q4_gs128` `DynamicShortlist` with batched `ingest(..., min_batch=16)`;
+  - `B=2` `compiled_dual_rollout` with the 10-shape `DUAL_TREE_SHAPES` catalog;
+  - draft depths `2/3/4/5/7`;
+  - `AdaptiveVerifyCost`, which tracks `nominal → fair` throttling and caps `effective_max_T()` at `5`.
+
+  `exact-m5` passes `enable_dual_tree=False` and keeps the static 16K shortlist with linear + `F3`/`F4` micro-forks, which measured faster on LAMQ's static 16K head.
 - **Negative findings confirmed on M5 Air:**
   - `specialist` drafter (`mtp_4bit_8p9gb_v2`) underperformed `default` (`mtp_4bit`) across all 3 domains (`2.65` vs `2.84` committed tok/round on matched 32K shortlists, and `2.13` vs `2.31` `ar_accept` on `32K` LAMQ traces; it also omits `shortlist_ids`, causing a `125K`-row head fallback unless sliced).
   - Full branching EAGLE-2 trees (`br > 0`) and zero-sync `DynBeam` both underperformed `exact-m5`'s linear + surgical `F3`/`F4` micro-fork schedule on the 8-core M5 Air.
@@ -67,7 +74,7 @@ Upstream's speculative decoder assumes M5 Max verification ratios (where `T=8` i
 ### Bit-exact 200K-vocab score parity
 - **`ctx=0` (`dev[:3]`, 256 tokens)** ([exact-m5-parity.jsonl](../evidence/m5/exact-m5-parity.jsonl)): **0 / 2,295** unequal 200,058-vocab raw score vectors across `exact-m5`, `exact-upstream`, and `exact-linear4`.
 - **`ctx=1280` (`code-0`, 64 tokens across the 1024-token sliding-window + split-K boundary)** ([exact-m5-parity-1280.jsonl](../evidence/m5/exact-m5-parity-1280.jsonl)): **0 / 126** unequal score rows across `exact-m5` and `exact-upstream`.
-- **Full Metal test suite (`INK_METAL_TEST=1 scripts/test.sh`):** **161 / 161** tests passing (including `v3_fork` proposal/tree commit tests and `FastModel` Metal bit-exactness tests).
+- **Full Metal test suite (`INK_METAL_TEST=1 scripts/test.sh`):** **186 / 186** tests passing (including `v3_fork` proposal/tree commit tests and `FastModel` Metal bit-exactness tests).
 - **Updated `v3_fork` parity (`ctx=0`, `dev[:3]`, 256 tokens):** **0 / 765** unequal 200,058-vocab score rows with `F3`/`F4` micro-forks active.
 
 ### Quiet-machine development split (`dev[:9]`, 54 runs, 100% exact)

@@ -1,0 +1,91 @@
+{
+  "suite": "dev[:3]",
+  "tokens": 256,
+  "reps": 2,
+  "backend": "fast",
+  "format": "inkling2-fast-lm-v3",
+  "weights_gb": 8.82,
+  "started_in_thermal": "fair (immediately after 19.5-min held-36 soak)",
+  "contexts": {
+    "512": {
+      "base_mode": "fast-serial",
+      "candidate_mode": "fast-m5",
+      "pairs": 6,
+      "unique_prompts": 3,
+      "exact_pairs": 6,
+      "clean_zero_issue_pairs": 4,
+      "base_pooled_tps": 30.04,
+      "candidate_pooled_tps": 38.687,
+      "pooled_gain_pct": 28.78,
+      "geomean_gain_pct": 30.48,
+      "prompt_level_ci95_pct": [
+        13.82,
+        53.92
+      ],
+      "clean_geomean_gain_pct": 25.41,
+      "peak_base_tps": 36.03,
+      "peak_candidate_tps": 49.06,
+      "peak_metal_mb": 9567.2,
+      "by_category": {
+        "code": {
+          "pairs": 2,
+          "base_mean_tps": 32.32,
+          "candidate_mean_tps": 41.27,
+          "geomean_gain_pct": 26.79
+        },
+        "prose": {
+          "pairs": 2,
+          "base_mean_tps": 28.06,
+          "candidate_mean_tps": 31.94,
+          "geomean_gain_pct": 13.82
+        },
+        "reasoning": {
+          "pairs": 2,
+          "base_mean_tps": 30.59,
+          "candidate_mean_tps": 47.01,
+          "geomean_gain_pct": 53.92
+        }
+      }
+    },
+    "1280": {
+      "base_mode": "fast-serial",
+      "candidate_mode": "fast-m5",
+      "pairs": 6,
+      "unique_prompts": 3,
+      "exact_pairs": 6,
+      "clean_zero_issue_pairs": 1,
+      "base_pooled_tps": 26.168,
+      "candidate_pooled_tps": 32.906,
+      "pooled_gain_pct": 25.75,
+      "geomean_gain_pct": 25.66,
+      "prompt_level_ci95_pct": [
+        13.91,
+        35.01
+      ],
+      "clean_geomean_gain_pct": 14.8,
+      "peak_base_tps": 27.45,
+      "peak_candidate_tps": 34.8,
+      "peak_metal_mb": 9867.9,
+      "by_category": {
+        "code": {
+          "pairs": 2,
+          "base_mean_tps": 25.19,
+          "candidate_mean_tps": 33.88,
+          "geomean_gain_pct": 35.01
+        },
+        "prose": {
+          "pairs": 2,
+          "base_mean_tps": 27.01,
+          "candidate_mean_tps": 30.77,
+          "geomean_gain_pct": 13.91
+        },
+        "reasoning": {
+          "pairs": 2,
+          "base_mean_tps": 26.61,
+          "candidate_mean_tps": 34.33,
+          "geomean_gain_pct": 29.03
+        }
+      }
+    }
+  }
+}

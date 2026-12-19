@@ -8,20 +8,25 @@ by processing ONE physical layer (`0..23`) at a time (keeping peak RAM < 2 GB):
     (`fid == 7`) are already unrotated and skip both RHT folds. With the default
     `--moe-codec lm_mix`, each expert becomes zero-bias Lloyd-Max LM2_gs64 (2.25 bpw)
     or LM3_gs128 (3.125 bpw) chosen per expert from its original LAMQ bpw and whether
-    its layer is a loop layer (`--lm-loop-thresh` / `--lm-once-thresh`; ~8.81 GB
+    its layer is a loop layer (`--lm-loop-thresh` / `--lm-once-thresh`; ~8.82 GB
     total). `--moe-codec q3` keeps the original `mx.quantize(..., group_size=moe_gs,
     bits=moe_bits)` affine experts (default `3-bit, gs=128` -> ~9.94 GB).
   - Attention linears (`qkv_stage`: `[q, k, v, rel, o_gate]` and `o_stage`): GPU
-    dequantized, folded (`signs_in` + `signs_out`), and quantized to `Q4 (gs=64)`.
-  - `lm_head`: GPU dequantized in 2048-row tiles, `signs_in` folded per bucket,
-    quantized to `Q4 (gs=64)`, and un-permuted back to canonical vocab order
-    `[0..200057]` (plus frequency `bucket_order` for fast draft shortlist slicing).
+    dequantized, folded (`signs_in` + `signs_out`), and quantized to
+    `Q{--attn-bits}_gs{--attn-gs}` (default pure-ALU `Q4_gs128`; `--attn-bits 3`
+    enables compact `Q3_gs128` and `--attn-bits 4 --attn-gs 64` reproduces v1/v2).
+  - `lm_head`: GPU dequantized in 2048-row tiles, `signs_in` folded per bucket. Default
+    `--head-codec tiered` keeps frequency (`bucket_order`) rows split into Q4_gs128
+    (buckets 0..3), Q3_gs128 (bucket 4) and LM2_gs64 (buckets 5..7) slabs plus
+    `lm_head.order` / `inv_order` / `tier_ends`; `--head-codec q4` quantizes to
+    `Q{--head-bits}_gs{--head-gs}` and un-permutes back to canonical vocab order.
   - `embed` & global steering (`final_in_q`, `final_norm_w`, `message_in_q`):
     saved bit-exact into `base.safetensors`.
 
 CLI usage:
     python -m inkbench.fast_repack --out .local/weights_fast_lm          # lm_mix
     python -m inkbench.fast_repack --moe-codec q3 --moe-bits 3 --moe-gs 128 --out .local/weights_fast
+    python -m inkbench.fast_repack --attn-bits 4 --attn-gs 64 --head-codec q4 --out ...  # v2 layout
 """
 
 from __future__ import annotations
@@ -44,18 +49,26 @@ from . import LOCAL
 
 FORMAT_VERSION = "inkling2-fast-alu-v1"
 FORMAT_VERSION_LM = "inkling2-fast-lm-v2"
+FORMAT_VERSION_V3 = "inkling2-fast-lm-v3"
 MOE_CODECS = ("lm_mix", "q3")
 DEFAULT_MOE_CODEC = "lm_mix"
+HEAD_CODECS = ("tiered", "q4")
+DEFAULT_HEAD_CODEC = "tiered"
 DEFAULT_LM_LOOP_THRESH = 2.25
 DEFAULT_LM_ONCE_THRESH = 2.50
 DEFAULT_MOE_BITS = 3
 DEFAULT_MOE_GS = 128
 DEFAULT_ATTN_BITS = 4
-DEFAULT_ATTN_GS = 64
+DEFAULT_ATTN_GS = 128
 DEFAULT_HEAD_BITS = 4
-DEFAULT_HEAD_GS = 64
+DEFAULT_HEAD_GS = 128
 DEFAULT_EXPERT_CHUNK = 16
 DEFAULT_HEAD_TILE = 2048
+
+# Tiered lm_head (rows in frequency `bucket_order`): Q4_gs128 | Q3_gs128 | LM2_gs64.
+HEAD_T0_BITS, HEAD_T0_GS = 4, 128
+HEAD_T1_BITS, HEAD_T1_GS = 3, 128
+HEAD_T2_GS = 64
 
 QKV_SLICES: dict[str, tuple[int, int]] = {
     "q": (0, 3072),
@@ -292,12 +305,54 @@ def lm_dequant_np(wq_u32: np.ndarray, sc_f16: np.ndarray, n: int, codec: str) ->
     return lev[codes] * sc
 
 
-def _safetensors_keys(path: Path) -> set[str]:
-    """Tensor names in a safetensors file (header-only read, no tensor data)."""
+def lm2_dequant_mx(wq, sc, gs: int = LM2_GS):
+    """MLX LM2 dequant `uint32[..., m, n/16]` -> `float16[..., m, n]` as the kernels read it
+    (`fp16 level * fp16 scale`, rounded to fp16)."""
+    import mlx.core as mx
+
+    shifts = mx.array(np.arange(0, 32, 2, dtype=np.uint32))
+    codes = (wq[..., None] >> shifts) & 3
+    n = int(wq.shape[-1]) * 16
+    codes = codes.reshape(*wq.shape[:-1], n).astype(mx.int32)
+    lev = mx.array(np.asarray(LM2_LEVELS, dtype=np.float16))
+    return lev[codes] * mx.repeat(sc.astype(mx.float16), gs, axis=-1)
+
+
+def head_tier_ends(bucket_ends, vocab_size: int) -> tuple[int, int, int]:
+    """`(t0_end, t1_end, V)` of the tiered lm_head in frequency (`bucket_order`) rows.
+
+    With LookAtMyQuant's 8 buckets, Tier 0 = buckets 0..3 (Q4_gs128), Tier 1 = bucket 4
+    (Q3_gs128), Tier 2 = buckets 5..7 (LM2_gs64). Fewer buckets fall back to `V // 2` and
+    `V // 8` rows. Any tier may be empty for tiny synthetic heads.
+    """
+    V = int(vocab_size)
+    ends = [int(e) for e in bucket_ends]
+    t0 = ends[3] if len(ends) >= 5 else V // 2
+    t1 = ends[4] if len(ends) >= 6 else min(V, t0 + V // 8)
+    t0 = max(0, min(t0, V))
+    t1 = max(t0, min(t1, V))
+    return t0, t1, V
+
+
+def format_version(moe_codec: str, head_codec: str = "q4", attn_bits: int = 4) -> str:
+    """Checkpoint format tag: v3 for a tiered head or Q3 attention, else the v1/v2 tags."""
+    if head_codec == "tiered" or int(attn_bits) == 3:
+        return FORMAT_VERSION_V3
+    return FORMAT_VERSION_LM if moe_codec == "lm_mix" else FORMAT_VERSION
+
+
+def _safetensors_header(path: Path) -> dict[str, Any]:
+    """Tensor header of a safetensors file (header-only read, no tensor data)."""
     with open(path, "rb") as f:
         hlen = int.from_bytes(f.read(8), "little")
         header = json.loads(f.read(hlen))
-    return {k for k in header if k != "__metadata__"}
+    header.pop("__metadata__", None)
+    return header
+
+
+def _safetensors_keys(path: Path) -> set[str]:
+    """Tensor names in a safetensors file (header-only read, no tensor data)."""
+    return set(_safetensors_header(path))
 
 
 def _ensure_upstream() -> None:
@@ -936,6 +991,15 @@ def repack_layer(
     tensors["qkv.bi"] = mx.concatenate(qkv_bis, axis=0)
     mx.eval(tensors["qkv.wq"], tensors["qkv.sc"], tensors["qkv.bi"])
     del qkv_wqs, qkv_scs, qkv_bis
+    if verify:
+        # End-to-end: reference (rotated LAMQ) vs the quantized Q{attn_bits}_gs{attn_gs} slab.
+        y_q = mx.quantized_matmul(
+            x_t, tensors["qkv.wq"], tensors["qkv.sc"], tensors["qkv.bi"],
+            transpose=True, group_size=attn_gs, bits=attn_bits,
+        )
+        mx.eval(y_q)
+        vstats["qkv_q_cos"], vstats["qkv_q_rel"] = _cos_and_rel(y_ref, y_q)
+        del y_ref, y_fold, y_q
 
     # 2. O projection (`[2304, 3072]`)
     w_o_rot = layer.o_stage.dequant_f16().astype(mx.float32)
@@ -956,6 +1020,13 @@ def repack_layer(
         w_o_fold.astype(mx.float16), group_size=attn_gs, bits=attn_bits
     )
     mx.eval(tensors["o.wq"], tensors["o.sc"], tensors["o.bi"])
+    if verify:
+        y_o_q = mx.quantized_matmul(
+            x_o, tensors["o.wq"], tensors["o.sc"], tensors["o.bi"],
+            transpose=True, group_size=attn_gs, bits=attn_bits,
+        )
+        mx.eval(y_o_q)
+        vstats["o_q_cos"], vstats["o_q_rel"] = _cos_and_rel(y_o_ref, y_o_q)
     del w_o_fold
     mx.clear_cache()
 
@@ -1090,10 +1161,16 @@ def repack_base(
     head_gs: int = DEFAULT_HEAD_GS,
     head_tile: int = DEFAULT_HEAD_TILE,
     verify: bool = False,
+    head_codec: str = "q4",
 ) -> dict[str, Any]:
-    """Repack `lm_head` (tiled 2048-row dequant + RHT fold + canonical vocab un-permute + Q4),
-    `embed` (bit-exact GPU arrays), and global steering tensors into `base.safetensors`.
+    """Repack `lm_head` (tiled 2048-row dequant + RHT fold), `embed` (bit-exact GPU arrays),
+    and global steering tensors into `base.safetensors`.
+
+    `head_codec='q4'`: canonical vocab order Q{head_bits}_gs{head_gs} (`lm_head.wq/sc/bi`).
+    `head_codec='tiered'`: frequency-order Q4_gs128 / Q3_gs128 / LM2_gs64 slabs (`lm_head.t*`).
     """
+    if head_codec not in HEAD_CODECS:
+        raise ValueError(f"head_codec must be one of {HEAD_CODECS}, got {head_codec!r}")
     _ensure_upstream()
     import mlx.core as mx
     from runtime_mlx.inkling.fast_kernels import rht_out_2304_fast
@@ -1147,70 +1224,35 @@ def repack_base(
     dims = stage.dims.reshape(-1, 8).tolist()
     tile = copy.copy(stage)
     tile.n_mats = 1
-
-    wqs, scs, bis = [], [], []
-    bucket_ends: list[int] = []
-    for bi, (lo, hi) in enumerate(stage.slices):
-        bucket_ends.append(int(hi))
-        signs_b = stage.signs_in[bi : bi + 1]
-        for begin in range(lo, hi, head_tile):
-            end = min(begin + head_tile, hi)
-            cnt = end - begin
-            spec = rebase(dims[bi], begin - lo, cnt)
-            tile.dims = mx.array(spec, dtype=mx.uint32)
-            tile.total_out = cnt
-            w_tile = tile.dequant_f16()
-            w_fold = rht_out_2304_fast(
-                w_tile.astype(mx.float32),
-                signs_b,
-                mx.zeros((cnt,), dtype=mx.uint32),
-            )
-            wq, sc, bi_q = mx.quantize(
-                w_fold.astype(mx.float16), group_size=head_gs, bits=head_bits
-            )
-            mx.eval(wq, sc, bi_q)
-            wqs.append(wq)
-            scs.append(sc)
-            bis.append(bi_q)
-            del w_tile, w_fold
-        mx.clear_cache()
-
-    wq_ord = mx.concatenate(wqs, axis=0)
-    sc_ord = mx.concatenate(scs, axis=0)
-    bi_ord = mx.concatenate(bis, axis=0)
-    mx.eval(wq_ord, sc_ord, bi_ord)
-    del wqs, scs, bis
-
-    # Un-permute rows back to canonical vocab order `[0..200057]`!
-    # `head.inv_order[v] = o` where `head.order_np[o] == v`.
-    inv_order = head.inv_order
-    wq_canon = wq_ord[inv_order]
-    sc_canon = sc_ord[inv_order]
-    bi_canon = bi_ord[inv_order]
-    mx.eval(wq_canon, sc_canon, bi_canon)
-    del wq_ord, sc_ord, bi_ord
-
-    if verify:
-        mx.random.seed(999)
-        x_h = mx.random.normal((1, 1, cfg.hidden_size)).astype(mx.float32)
-        y_ref = head.ordered_logits(x_h)[0, 0][inv_order]
-        y_q = mx.quantized_matmul(
-            x_h.reshape(1, cfg.hidden_size).astype(mx.float16),
-            wq_canon,
-            sc_canon,
-            bi_canon,
-            transpose=True,
-            group_size=head_gs,
-            bits=head_bits,
-        )[0].astype(mx.float32)
-        mx.eval(y_ref, y_q)
-        vstats["lm_head_q_cos"], vstats["lm_head_q_rel"] = _cos_and_rel(y_ref, y_q)
-
-    tensors["lm_head.wq"] = wq_canon
-    tensors["lm_head.sc"] = sc_canon
-    tensors["lm_head.bi"] = bi_canon
-    tensors["lm_head.bucket_order"] = head.order_mx
+    bucket_ends = [int(hi) for _, hi in stage.slices]
     vocab_size = int(head.vocab_size)
+
+    def folded_tiles():
+        """Yield `(begin, end, w_fold float32[end - begin, H])` in frequency (ordered) rows."""
+        for b, (lo, hi) in enumerate(stage.slices):
+            signs_b = stage.signs_in[b : b + 1]
+            for begin in range(lo, hi, head_tile):
+                end = min(begin + head_tile, hi)
+                cnt = end - begin
+                tile.dims = mx.array(rebase(dims[b], begin - lo, cnt), dtype=mx.uint32)
+                tile.total_out = cnt
+                w_tile = tile.dequant_f16()
+                w_fold = rht_out_2304_fast(
+                    w_tile.astype(mx.float32), signs_b, mx.zeros((cnt,), dtype=mx.uint32)
+                )
+                mx.eval(w_fold)
+                del w_tile
+                yield begin, end, w_fold
+            mx.clear_cache()
+
+    if head_codec == "tiered":
+        head_report = _repack_head_tiered(
+            tensors, vstats, head, folded_tiles(), bucket_ends, vocab_size, cfg.hidden_size, verify
+        )
+    else:
+        head_report = _repack_head_q4(
+            tensors, vstats, head, folded_tiles(), cfg.hidden_size, head_bits, head_gs, verify
+        )
     del head, stage, tile
     gc.collect()
     mx.clear_cache()
@@ -1229,6 +1271,158 @@ def repack_base(
         "lm_head_vocab_size": vocab_size,
         "lm_head_bucket_ends": bucket_ends,
         "verify": vstats,
+        **head_report,
+    }
+
+
+def _repack_head_q4(tensors, vstats, head, tiles, hidden: int, head_bits: int, head_gs: int, verify: bool) -> dict:
+    """Legacy canonical-order affine lm_head (`lm_head.wq/sc/bi` + `lm_head.bucket_order`)."""
+    import mlx.core as mx
+
+    wqs, scs, bis = [], [], []
+    for _, _, w_fold in tiles:
+        wq, sc, bi_q = mx.quantize(w_fold.astype(mx.float16), group_size=head_gs, bits=head_bits)
+        mx.eval(wq, sc, bi_q)
+        wqs.append(wq)
+        scs.append(sc)
+        bis.append(bi_q)
+        del w_fold
+
+    wq_ord = mx.concatenate(wqs, axis=0)
+    sc_ord = mx.concatenate(scs, axis=0)
+    bi_ord = mx.concatenate(bis, axis=0)
+    mx.eval(wq_ord, sc_ord, bi_ord)
+    del wqs, scs, bis
+
+    # Un-permute rows back to canonical vocab order `[0..200057]`!
+    # `head.inv_order[v] = o` where `head.order_np[o] == v`.
+    inv_order = head.inv_order
+    wq_canon = wq_ord[inv_order]
+    sc_canon = sc_ord[inv_order]
+    bi_canon = bi_ord[inv_order]
+    mx.eval(wq_canon, sc_canon, bi_canon)
+    del wq_ord, sc_ord, bi_ord
+
+    if verify:
+        mx.random.seed(999)
+        x_h = mx.random.normal((1, 1, hidden)).astype(mx.float32)
+        y_ref = head.ordered_logits(x_h)[0, 0][inv_order]
+        y_q = mx.quantized_matmul(
+            x_h.reshape(1, hidden).astype(mx.float16),
+            wq_canon,
+            sc_canon,
+            bi_canon,
+            transpose=True,
+            group_size=head_gs,
+            bits=head_bits,
+        )[0].astype(mx.float32)
+        mx.eval(y_ref, y_q)
+        vstats["lm_head_q_cos"], vstats["lm_head_q_rel"] = _cos_and_rel(y_ref, y_q)
+
+    tensors["lm_head.wq"] = wq_canon
+    tensors["lm_head.sc"] = sc_canon
+    tensors["lm_head.bi"] = bi_canon
+    tensors["lm_head.bucket_order"] = head.order_mx
+    return {"head_codec": "q4"}
+
+
+def _tier_placeholder(cols: int, dtype):
+    """1-row zero slab standing in for an empty tier (Metal never binds a 0-byte buffer)."""
+    import mlx.core as mx
+
+    return mx.zeros((1, cols), dtype=dtype)
+
+
+def _repack_head_tiered(tensors, vstats, head, tiles, bucket_ends, vocab_size: int, hidden: int, verify: bool) -> dict:
+    """Frequency-order tiered lm_head: rows `[0, t0)` Q4_gs128, `[t0, t1)` Q3_gs128, `[t1, V)` LM2_gs64."""
+    import mlx.core as mx
+
+    t0_end, t1_end, V = head_tier_ends(bucket_ends, vocab_size)
+    ends = (t0_end, t1_end, V)
+    specs = (  # (prefix, quantize fn, (wq cols, sc cols))
+        ("t0", lambda w: mx.quantize(w.astype(mx.float16), group_size=HEAD_T0_GS, bits=HEAD_T0_BITS),
+         (hidden * HEAD_T0_BITS // 32, hidden // HEAD_T0_GS)),
+        ("t1", lambda w: mx.quantize(w.astype(mx.float16), group_size=HEAD_T1_GS, bits=HEAD_T1_BITS),
+         (hidden * HEAD_T1_BITS // 32, hidden // HEAD_T1_GS)),
+        ("t2", lambda w: quantize_pack_lm2(w, HEAD_T2_GS), (hidden // 16, hidden // HEAD_T2_GS)),
+    )
+    parts: list[list[tuple]] = [[], [], []]
+    for begin, end, w_fold in tiles:
+        lo = 0
+        for ti, hi in enumerate(ends):  # split tiles that straddle a tier boundary
+            a, b = max(begin, lo), min(end, hi)
+            if a < b:
+                q = specs[ti][1](w_fold[a - begin : b - begin])
+                mx.eval(*q)
+                parts[ti].append(q)
+            lo = hi
+        del w_fold
+
+    tiers = []
+    for ti, (prefix, _, (wq_cols, sc_cols)) in enumerate(specs):
+        names = ("wq", "sc", "bi")[: 2 if prefix == "t2" else 3]
+        if parts[ti]:
+            arrs = tuple(mx.concatenate(g, axis=0) for g in zip(*parts[ti]))
+        else:
+            arrs = (_tier_placeholder(wq_cols, mx.uint32), *(_tier_placeholder(sc_cols, mx.float16) for _ in names[1:]))
+        mx.eval(*arrs)
+        rows = ends[ti] - (ends[ti - 1] if ti else 0)
+        if parts[ti] and int(arrs[0].shape[0]) != rows:
+            raise RuntimeError(f"lm_head {prefix} has {arrs[0].shape[0]} rows, expected {rows}")
+        for nm, arr in zip(names, arrs):
+            tensors[f"lm_head.{prefix}.{nm}"] = arr
+        tiers.append(arrs)
+    del parts
+
+    order = np.asarray(head.order_np, dtype=np.int32).reshape(-1)
+    if order.size != V:
+        raise RuntimeError(f"lm_head order has {order.size} rows, expected {V}")
+    inv = np.empty(V, dtype=np.int32)
+    inv[order] = np.arange(V, dtype=np.int32)
+    tensors["lm_head.order"] = mx.array(order)
+    tensors["lm_head.inv_order"] = mx.array(inv)
+    tensors["lm_head.bucket_order"] = mx.array(order)
+    tensors["lm_head.tier_ends"] = mx.array(np.asarray(ends, dtype=np.int32))
+
+    if verify:
+        mx.random.seed(999)
+        x_h = mx.random.normal((1, 1, hidden)).astype(mx.float32)
+        x16 = x_h.reshape(1, hidden).astype(mx.float16)
+        y_ref = head.ordered_logits(x_h)[0, 0].astype(mx.float32)
+        y_parts = []
+        for ti, arrs in enumerate(tiers):
+            lo, hi = (ends[ti - 1] if ti else 0), ends[ti]
+            if hi == lo:
+                continue
+            if ti < 2:
+                bits, gs = ((HEAD_T0_BITS, HEAD_T0_GS), (HEAD_T1_BITS, HEAD_T1_GS))[ti]
+                y_t = mx.quantized_matmul(x16, *arrs, transpose=True, group_size=gs, bits=bits)[0]
+            else:
+                y_t = (x16 @ lm2_dequant_mx(*arrs, gs=HEAD_T2_GS).T)[0]
+            y_t = y_t.astype(mx.float32)
+            mx.eval(y_t)
+            vstats[f"lm_head_t{ti}_cos"], vstats[f"lm_head_t{ti}_rel"] = _cos_and_rel(y_ref[lo:hi], y_t)
+            y_parts.append(y_t)
+        y_q = mx.concatenate(y_parts, axis=0)
+        mx.eval(y_ref, y_q)
+        vstats["lm_head_q_cos"], vstats["lm_head_q_rel"] = _cos_and_rel(y_ref, y_q)
+    return {"head_codec": "tiered", "head_tier_ends": list(ends)}
+
+
+def head_meta_fields(head_codec: str, head_bits: int, head_gs: int, tier_ends=None) -> dict[str, Any]:
+    """`meta.json` fields describing the lm_head codec."""
+    if head_codec == "q4":
+        return {"head_codec": "q4", "head_bits": int(head_bits), "head_gs": int(head_gs)}
+    return {
+        "head_codec": "tiered",
+        "head_bits": HEAD_T0_BITS,
+        "head_gs": HEAD_T0_GS,
+        "head_tier_ends": [int(e) for e in (tier_ends or [])],
+        "head_t0_bits": HEAD_T0_BITS,
+        "head_t0_gs": HEAD_T0_GS,
+        "head_t1_bits": HEAD_T1_BITS,
+        "head_t1_gs": HEAD_T1_GS,
+        "head_t2_gs": HEAD_T2_GS,
     }
 
 
@@ -1251,10 +1445,13 @@ def repack_all(
     moe_codec: str = "q3",
     lm_loop_thresh: float = DEFAULT_LM_LOOP_THRESH,
     lm_once_thresh: float = DEFAULT_LM_ONCE_THRESH,
+    head_codec: str = "q4",
 ) -> dict[str, Any]:
     """Stream-repack the full Inkling-2-Mini checkpoint into `out_dir`."""
     if moe_codec not in MOE_CODECS:
         raise ValueError(f"moe_codec must be one of {MOE_CODECS}, got {moe_codec!r}")
+    if head_codec not in HEAD_CODECS:
+        raise ValueError(f"head_codec must be one of {HEAD_CODECS}, got {head_codec!r}")
     _ensure_upstream()
     import mlx.core as mx
     from runtime_mlx.inkling.fast_kernels import build_fast_luts
@@ -1289,11 +1486,18 @@ def repack_all(
     for i in target_layers:
         lp = out_dir / f"layer_{i:02d}.safetensors"
         if resume and lp.exists() and lp.stat().st_size > 0:
-            has_lm = "moe.gu.exp_meta" in _safetensors_keys(lp)
+            hdr = _safetensors_header(lp)
+            has_lm = "moe.gu.exp_meta" in hdr
             if has_lm != (moe_codec == "lm_mix"):
                 raise RuntimeError(
                     f"--resume: {lp.name} was written with moe_codec="
                     f"{'lm_mix' if has_lm else 'q3'}, but this run uses {moe_codec!r}"
+                )
+            want = [cfg.hidden_size * attn_bits // 32, cfg.hidden_size // attn_gs]
+            got = [hdr.get(k, {}).get("shape", [0, 0])[-1] for k in ("qkv.wq", "qkv.sc")]
+            if got != want:
+                raise RuntimeError(
+                    f"--resume: {lp.name} qkv (wq, sc) cols {got} != {want} for attn Q{attn_bits}_gs{attn_gs}"
                 )
             sz = lp.stat().st_size
             total_layer_bytes += sz
@@ -1341,6 +1545,12 @@ def repack_all(
     base_report: dict[str, Any] = {}
     if not skip_base:
         if resume and base_path.exists() and base_path.stat().st_size > 0:
+            has_tiered = "lm_head.t0.wq" in _safetensors_keys(base_path)
+            if has_tiered != (head_codec == "tiered"):
+                raise RuntimeError(
+                    f"--resume: {base_path.name} was written with head_codec="
+                    f"{'tiered' if has_tiered else 'q4'}, but this run uses {head_codec!r}"
+                )
             head_meta = json.loads((weights_dir / "head_meta.json").read_text())
             ends = []
             acc = 0
@@ -1356,6 +1566,8 @@ def repack_all(
                 "lm_head_bucket_ends": ends,
                 "verify": {},
             }
+            if head_codec == "tiered":
+                base_report["head_tier_ends"] = list(head_tier_ends(ends, acc))
             print(f"[base] skipped (resume, {base_report['bytes'] / 1e6:.1f} MB)", flush=True)
         else:
             base_report = repack_base(
@@ -1369,6 +1581,7 @@ def repack_all(
                 head_gs=head_gs,
                 head_tile=head_tile,
                 verify=verify,
+                head_codec=head_codec,
             )
             vmsg = ""
             if base_report["verify"]:
@@ -1379,7 +1592,7 @@ def repack_all(
             )
 
     meta: dict[str, Any] = {
-        "format": FORMAT_VERSION_LM if moe_codec == "lm_mix" else FORMAT_VERSION,
+        "format": format_version(moe_codec, head_codec, attn_bits),
         "source_format": manifest.get("format", "unknown"),
         "source_weights_dir": str(weights_dir),
         "num_hidden_layers": cfg.num_hidden_layers,
@@ -1391,8 +1604,7 @@ def repack_all(
         "moe_gs": moe_gs,
         "attn_bits": attn_bits,
         "attn_gs": attn_gs,
-        "head_bits": head_bits,
-        "head_gs": head_gs,
+        **head_meta_fields(head_codec, head_bits, head_gs, base_report.get("head_tier_ends")),
         "embed_nb": base_report.get("embed_nb", 8),
         "lm_head_bucket_ends": base_report.get("lm_head_bucket_ends", []),
         "qkv_slices": {k: list(v) for k, v in QKV_SLICES.items()},
@@ -1459,8 +1671,17 @@ def main(argv: list[str] | None = None) -> None:
     parser.add_argument("--moe-gs", type=int, default=DEFAULT_MOE_GS, choices=(32, 64, 128))
     parser.add_argument("--attn-bits", type=int, default=DEFAULT_ATTN_BITS, choices=(2, 3, 4, 6, 8))
     parser.add_argument("--attn-gs", type=int, default=DEFAULT_ATTN_GS, choices=(32, 64, 128))
-    parser.add_argument("--head-bits", type=int, default=DEFAULT_HEAD_BITS, choices=(2, 3, 4, 6, 8))
-    parser.add_argument("--head-gs", type=int, default=DEFAULT_HEAD_GS, choices=(32, 64, 128))
+    parser.add_argument(
+        "--head-codec",
+        choices=list(HEAD_CODECS),
+        default=DEFAULT_HEAD_CODEC,
+        help="lm_head codec: 'tiered' (frequency-order Q4_gs128 / Q3_gs128 / LM2_gs64, default) "
+        "or 'q4' (canonical-order --head-bits/--head-gs, original format)",
+    )
+    parser.add_argument("--head-bits", type=int, default=DEFAULT_HEAD_BITS, choices=(2, 3, 4, 6, 8),
+                        help="--head-codec q4 only")
+    parser.add_argument("--head-gs", type=int, default=DEFAULT_HEAD_GS, choices=(32, 64, 128),
+                        help="--head-codec q4 only")
     parser.add_argument("--expert-chunk", type=int, default=DEFAULT_EXPERT_CHUNK)
     parser.add_argument("--head-tile", type=int, default=DEFAULT_HEAD_TILE)
     parser.add_argument(
@@ -1500,6 +1721,7 @@ def main(argv: list[str] | None = None) -> None:
         moe_codec=args.moe_codec,
         lm_loop_thresh=args.lm_loop_thresh,
         lm_once_thresh=args.lm_once_thresh,
+        head_codec=args.head_codec,
     )
 
 

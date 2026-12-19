@@ -349,7 +349,7 @@ class Engine:
             from . import m5_decode
 
             return m5_decode.stream(
-                target, rt.drafter, ids, trace=trace, **opts
+                target, rt.drafter, ids, trace=trace, enable_dual_tree=False, **opts
             )
         if mode == "upstream" and trace is None and synthetic is None:
             return stream_dspark(target, rt.drafter, ids, **opts)
@@ -403,6 +403,12 @@ class Engine:
                 shortlist_limit=m5_decode.FAST_SHORTLIST_LIMIT,
                 linear_short=m5_decode.FAST_M5_LINEAR_SHORT,
                 linear_long=m5_decode.FAST_M5_LINEAR_LONG,
+                draft_ms=m5_decode.FAST_M5_DRAFT_MS,
+                conf_scale=m5_decode.FAST_CONF_SCALE,
+                dynamic_shortlist=True,
+                enable_dual_tree=True,
+                allow_d2=True,
+                adaptive_curve=True,
                 **opts,
             )
         width = int(base[6:])

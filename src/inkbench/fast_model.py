@@ -12,9 +12,13 @@ in attention, MoE, or LM head:
     (`packed_uint3` + `fma(float4, sc, bi)`, `sg=8, rps=4`), with identical FP32 dot
     + shuffle reduction order across `T=1` and `T=2..32` (plus single-launch fused
     router+plan for homogeneous experts and `mx.gather_qmm` for `T > 32` prefill).
-  - MLX `mx.quantized_matmul(..., bits=4, group_size=64)` for `qkv`, `o`, and
-    `lm_head` (plus `exact_rows=True` pure-ALU Q4 dense kernel — half4 unpack,
-    adaptive `sg`/`rps` occupancy — for bit-exact `T=1` vs `T=2..32` parity).
+  - Row-exact `half4`-FMA ("hacc") dense kernels for Q4 / Q3 (`qkv`, `o`) and LM2: one
+    shared per-row dot (`_emit_hacc_fn`) so `T=1` and `T=2..32` agree to the bit; a
+    1-launch fused split-input QKV kernel; `mx.quantized_matmul` for `T > 32` prefill.
+  - `lm_head`: legacy canonical Q4 slab, or v3 tiered Q4_gs128 / Q3_gs128 / LM2_gs64 slabs
+    in frequency order, with a 1-launch LM head + argmax kernel and shortlist extraction.
+  - Speculative verify (`2 <= T <= 32`) conv kernels that emit `hist[1, 3+T, C]` directly
+    as `Inkling2Cache._spec_conv_full` (no concatenate on commit).
   - Exact `exact.matvec` for routers & message gates, and `inkbench.attention`
     for bit-exact linear and tree SDPA at `2 <= T <= 32`.
   - 1-launch `qkv_rel_prep_sliding_fused`, 1-launch `gated_sigmoid_f16`,
@@ -730,124 +734,259 @@ def q4_dense_occupancy(t_blk: int) -> tuple[int, int]:
     return 8, 1
 
 
-@lru_cache(maxsize=32)
-def make_alu_q4_dense_kernel(
-    n: int, gs: int = 64, t_blk: int = 1, sg: int | None = None, rps: int | None = None
-):
-    """Row-exact pure-ALU Q4 dense matmul (`x_f16[t_blk, n] @ W_q4^T -> float32[t_blk, m]`).
+def q3_dense_occupancy(t_blk: int) -> tuple[int, int]:
+    """`(sg, rps)` for the Q3 dense kernel: `(4, 1)` for every `t_blk = 1..8` (measured fastest)."""
+    return 4, 1
 
-    Each 4-weight group is unpacked as `float4(fma(half4(nibbles), sc_h, bi_h))`
-    (bit-identical for every `t_blk`), then accumulated with the exact same per-row
-    FP32 `dot` + `simd_shuffle_xor` order across `t_blk = 1..8`, reading each Q4 weight
-    row ONCE per tile of up to 8 tokens. `sg`/`rps` default to `q4_dense_occupancy`;
-    they only change which rows a simdgroup owns, never a row's reduction order.
-    """
-    import mlx.core as mx
 
-    d_sg, d_rps = q4_dense_occupancy(t_blk)
-    sg = d_sg if sg is None else int(sg)
-    rps = d_rps if rps is None else int(rps)
-    if n % 32 != 0 or gs % 32 != 0:
-        raise ValueError(f"Q4 dense kernel requires n ({n}) and gs ({gs}) divisible by 32")
+def lm2_dense_occupancy(t_blk: int) -> tuple[int, int]:
+    """`(sg, rps)` for the LM2 dense kernel."""
+    return 4, 1
+
+
+_DENSE_OCCUPANCY = {"q4": q4_dense_occupancy, "q3": q3_dense_occupancy, "lm2": lm2_dense_occupancy}
+_Q_CODEC = {3: "q3", 4: "q4"}
+_HACC_WPR = {"q4": (1, 8), "q3": (3, 32), "lm2": (1, 16)}  # uint32 words/row = n * a // b
+
+# Split-QKV row blocks of the fused [q | k | v | rel | o_gate] (8576-row) projection.
+QKV_ROWS = 8576
+K_ROWS = (3072, 4096)
+V_ROWS = (4096, 5120)
+
+
+def _hacc_geometry(codec: str, n: int, gs: int) -> tuple[int, int, int, int, int]:
+    """`(lpr, iters, wpr, spr, g_shift)` for one row of a `half4`-FMA dense kernel."""
+    if codec not in _HACC_WPR:
+        raise ValueError(f"unknown dense codec {codec!r}")
+    if n <= 0 or gs <= 0 or n % 32 != 0 or gs % 32 != 0:
+        raise ValueError(f"{codec} dense kernel requires n ({n}) and gs ({gs}) divisible by 32")
     g_ratio = gs // 32
-    if g_ratio < 1 or (g_ratio & (g_ratio - 1)) != 0:
+    if g_ratio & (g_ratio - 1):
         raise ValueError(f"gs/32 must be a power of 2, got gs={gs}")
     chunks32 = n // 32
     lpr = math.gcd(chunks32, 8)  # 8 for n=2304 (9 iters) and n=3072 (12 iters)
-    iters = chunks32 // lpr
-    groups_per_simd = 32 // lpr
-    shift_lane = int(round(math.log2(lpr)))
-    mask_lane = lpr - 1
-    wpr = n // 8  # uint32 words/row (4-bit => 8 weights/uint32; multiple of 4 => 16B aligned uint4)
-    spr = n // gs
-    g_shift = int(round(math.log2(g_ratio)))
-    rows_per_tg = sg * groups_per_simd * rps
+    a, b = _HACC_WPR[codec]
+    return lpr, chunks32 // lpr, n * a // b, n // gs, int(round(math.log2(g_ratio)))
 
-    L = [
-        "const uint tg = threadgroup_position_in_grid.x;",
-        f"const uint simd = simdgroup_index_in_threadgroup, lane = thread_index_in_simdgroup, hw = lane >> {shift_lane}u, hl = lane & {mask_lane}u;",
-        "const uint m_rows = meta[0];",
-        f"const uint r0 = ((tg * {sg}u + simd) * {groups_per_simd}u + hw) * {rps}u;",
-        "if (r0 >= m_rows) return;",
-    ]
-    a = L.append
 
-    def emit_q4_32(ind: str, hoisted: bool, r_idx: str) -> None:
-        a(f"{ind}const uint4 ww = *(const device uint4*)(w_row + c * 4u);")
-        a(f"{ind}const half sc_h = s_row[c >> {g_shift}u], bi_h = b_row[c >> {g_shift}u];")
-        comps = ("x", "y", "z", "w")
+def _hacc_vexprs(codec: str, g_shift: int) -> tuple[list[str], list[str]]:
+    """(prologue, 8 `half4` weight expressions) for the 32-weight chunk at index `c`."""
+    if codec == "lm2":
+        pro = [
+            "const uint2 ww = *(const device uint2*)(w_row + c * 2u);",
+            "const uchar4 b0 = as_type<uchar4>(ww.x), b1 = as_type<uchar4>(ww.y);",
+            f"const half sc_h = s_row[c >> {g_shift}u];",
+        ]
+        bytes_ = ("b0.x", "b0.y", "b0.z", "b0.w", "b1.x", "b1.y", "b1.z", "b1.w")
+        return pro, [f"kLM2_BYTE[{b}] * sc_h" for b in bytes_]
+    affine = f"const half sc_h = s_row[c >> {g_shift}u], bi_h = b_row[c >> {g_shift}u];"
+    vex = []
+    if codec == "q4":
+        pro = ["const uint4 ww = *(const device uint4*)(w_row + c * 4u);", affine]
         for q in range(8):
-            comp = comps[q // 2]
-            bsh = (q & 1) * 16
+            comp, bsh = "xyzw"[q // 2], (q & 1) * 16
             nib = ", ".join(
-                f"half((ww.{comp} >> {bsh + 4 * j}u) & 15u)"
-                if (bsh + 4 * j) > 0
-                else f"half(ww.{comp} & 15u)"
+                f"half((ww.{comp} >> {bsh + 4 * j}u) & 15u)" if bsh + 4 * j else f"half(ww.{comp} & 15u)"
                 for j in range(4)
             )
-            a(f"{ind}{{ const float4 vf = float4(fma(half4({nib}), sc_h, bi_h));")
-            for u in range(t_blk):
-                if hoisted:
-                    a(f"{ind}  acc{u}[{r_idx}] += dot(vf, xf{u}[{q}]);")
-                else:
-                    a(
-                        f"{ind}  acc{u} += dot(vf, float4(*(const device half4*)(x + {(u * n)}u + col0 + {q * 4}u)));"
-                    )
-            a(f"{ind}}}")
+            vex.append(f"fma(half4({nib}), sc_h, bi_h)")
+        return pro, vex
+    pro = [
+        "const uint3 ww = uint3(*(const device packed_uint3*)(w_row + c * 3u));",
+        "const uint w0 = ww.x, w1 = ww.y, w2 = ww.z;",
+        affine,
+    ]
+    for q in range(8):
+        ex = []
+        for j in range(4):
+            wi, off = divmod((q * 4 + j) * 3, 32)
+            if off + 3 <= 32:
+                ex.append(f"half((w{wi} >> {off}u) & 7u)")
+            else:
+                ex.append(f"half(((w{wi} >> {off}u) | (w{wi + 1} << {32 - off}u)) & 7u)")
+        vex.append(f"fma(half4({', '.join(ex)}), sc_h, bi_h)")
+    return pro, vex
 
-    if rps > 1 and t_blk <= 4:
-        # Hoist x across `rps` rows (same per-row dot order as the streaming branch).
-        for u in range(t_blk):
-            a(f"float acc{u}[{rps}]; for (uint r = 0; r < {rps}u; r++) acc{u}[r] = 0.0f;")
-        a(f"#pragma clang loop unroll(disable)\nfor (uint it = 0; it < {iters}u; it++) {{ const uint c = hl + {lpr}u * it, col0 = c * 32u;")
-        for u in range(t_blk):
-            a(f"    float4 xf{u}[8];")
-            for q in range(8):
-                a(
-                    f"    xf{u}[{q}] = float4(*(const device half4*)(x + {u * n}u + col0 + {q * 4}u));"
-                )
-        a(f"    #pragma unroll\n    for (uint r = 0; r < {rps}u; r++) {{ const uint row = min(r0 + r, m_rows - 1u);")
-        a(f"        const device uint* w_row = wq + (ulong)row * {wpr}u;")
-        a(f"        const device half* s_row = sc + (ulong)row * {spr}u;")
-        a(f"        const device half* b_row = bi + (ulong)row * {spr}u;")
-        emit_q4_32("        ", True, "r")
-        a("    } }")
-        a(f"#pragma unroll\nfor (uint r = 0; r < {rps}u; r++) {{")
-        for u in range(t_blk):
-            a(f"    float sv{u} = acc{u}[r];")
-            st = lpr // 2
-            while st >= 1:
-                a(f"    sv{u} += simd_shuffle_xor(sv{u}, {st}u);")
-                st //= 2
-            a(f"    if (hl == 0u && r0 + r < m_rows) y[(ulong){u}u * m_rows + r0 + r] = sv{u};")
-        a("}")
-    else:
-        # Stream x per row (rps rows owned by this lane group; rps == 1 by default).
-        a(f"for (uint r = 0; r < {rps}u; r++) {{ const uint row = r0 + r; if (row >= m_rows) break;")
-        for u in range(t_blk):
-            a(f"    float acc{u} = 0.0f;")
-        a(f"    const device uint* w_row = wq + (ulong)row * {wpr}u;")
-        a(f"    const device half* s_row = sc + (ulong)row * {spr}u;")
-        a(f"    const device half* b_row = bi + (ulong)row * {spr}u;")
-        a(f"    #pragma clang loop unroll(disable)\n    for (uint it = 0; it < {iters}u; it++) {{ const uint c = hl + {lpr}u * it, col0 = c * 32u;")
-        emit_q4_32("        ", False, "0")
-        a("    }")
-        for u in range(t_blk):
-            a(f"    float sv{u} = acc{u};")
-            st = lpr // 2
-            while st >= 1:
-                a(f"    sv{u} += simd_shuffle_xor(sv{u}, {st}u);")
-                st //= 2
-            a(f"    if (hl == 0u) y[(ulong){u}u * m_rows + row] = sv{u};")
-        a("}")
 
+def _emit_hacc_fn(ha, codec: str, n: int, gs: int, t_blk: int) -> str:
+    """Emit `inline void {codec}_n{n}_g{gs}_hacc{t_blk}(w_row, s_row, b_row, x, hl, sv)`.
+
+    THE single per-row dot used by every dense / split-QKV / LM-head-argmax kernel: per
+    32-weight chunk, 8 `hs = fma(vh, xh, hs)` on a fresh `half4`, folded ONCE into FP32
+    `acc += (hs.x + hs.y) + (hs.z + hs.w)`, then `simd_shuffle_xor` over the `lpr` lanes.
+    Each token's op sequence is independent of `t_blk`, so `T=1` and `T=2..8` are bit-identical.
+    """
+    lpr, iters, _, _, g_shift = _hacc_geometry(codec, n, gs)
+    name = f"{codec}_n{n}_g{gs}_hacc{t_blk}"
+    ha(
+        f"inline void {name}(const device uint* w_row, const device half* s_row, "
+        "const device half* b_row, const device half* x, uint hl, thread float* sv) {"
+    )
+    for u in range(t_blk):
+        ha(f"    float acc{u} = 0.0f;")
+    ha("    #pragma clang loop unroll(disable)")
+    ha(f"    for (uint it = 0; it < {iters}u; it++) {{ const uint c = hl + {lpr}u * it, col0 = c * 32u;")
+    pro, vex = _hacc_vexprs(codec, g_shift)
+    for line in pro:
+        ha(f"        {line}")
+    for u in range(t_blk):
+        ha(f"        half4 hs{u} = half4(0.0h);")
+    for q in range(8):
+        ha(f"        {{ const half4 vh = {vex[q]};")
+        for u in range(t_blk):
+            ha(f"          hs{u} = fma(vh, *(const device half4*)(x + {u * n}u + col0 + {q * 4}u), hs{u});")
+        ha("        }")
+    for u in range(t_blk):
+        ha(f"        acc{u} += (float(hs{u}.x) + float(hs{u}.y)) + (float(hs{u}.z) + float(hs{u}.w));")
+    ha("    }")
+    for u in range(t_blk):
+        st = lpr // 2
+        while st >= 1:
+            ha(f"    acc{u} += simd_shuffle_xor(acc{u}, {st}u);")
+            st //= 2
+        ha(f"    sv[{u}] = acc{u};")
+    ha("}")
+    return name
+
+
+def _lane_head(lpr: int) -> str:
+    shift = int(round(math.log2(lpr)))
+    return (
+        "const uint tg = threadgroup_position_in_grid.x;\n"
+        "const uint simd = simdgroup_index_in_threadgroup, lane = thread_index_in_simdgroup, "
+        f"hw = lane >> {shift}u, hl = lane & {lpr - 1}u;"
+    )
+
+
+def _w_args(codec: str, wq: str, sc: str, bi: str, row: str, wpr: int, spr: int) -> str:
+    s_row = f"{sc} + (ulong)({row}) * {spr}u"
+    b_row = s_row if codec == "lm2" else f"{bi} + (ulong)({row}) * {spr}u"
+    return f"{wq} + (ulong)({row}) * {wpr}u, {s_row}, {b_row}"
+
+
+@lru_cache(maxsize=64)
+def _make_hacc_dense_kernel(codec: str, n: int, gs: int, t_blk: int, sg: int, rps: int, split_qkv: bool = False):
+    """Row-exact `half4`-FMA dense matmul `x_f16[t_blk, n] @ W^T -> float32[t_blk, m]`.
+
+    `split_qkv=True` reads `xk` for rows 3072..4095, `xv` for 4096..5119 and `xq` otherwise
+    (contiguous row blocks -> no divergence inside a lane group), with the same per-row math.
+    """
+    import mlx.core as mx
+
+    if not 1 <= t_blk <= 8:
+        raise ValueError(f"t_blk must be in 1..8, got {t_blk}")
+    lpr, _, wpr, spr, _ = _hacc_geometry(codec, n, gs)
+    gps = 32 // lpr
+    header = [lm_tables_header()] if codec == "lm2" else []
+    fn = _emit_hacc_fn(header.append, codec, n, gs, t_blk)
+    L = [
+        _lane_head(lpr),
+        "const uint m_rows = meta[0];",
+        f"const uint r0 = ((tg * {sg}u + simd) * {gps}u + hw) * {rps}u;",
+        "if (r0 >= m_rows) return;",
+        f"for (uint r = 0; r < {rps}u; r++) {{ const uint row = r0 + r; if (row >= m_rows) break;",
+    ]
+    if split_qkv:
+        L.append(
+            f"    const device half* x = (row >= {K_ROWS[0]}u && row < {K_ROWS[1]}u) ? xk : "
+            f"((row >= {V_ROWS[0]}u && row < {V_ROWS[1]}u) ? xv : xq);"
+        )
+    L += [
+        f"    float sv[{t_blk}];",
+        f"    {fn}({_w_args(codec, 'wq', 'sc', 'bi', 'row', wpr, spr)}, x, hl, sv);",
+        f"    if (hl == 0u) {{ for (uint u = 0; u < {t_blk}u; u++) y[(ulong)u * m_rows + row] = sv[u]; }}",
+        "}",
+    ]
+    x_names = ["xq", "xk", "xv"] if split_qkv else ["x"]
+    w_names = ["wq", "sc"] if codec == "lm2" else ["wq", "sc", "bi"]
     kern = mx.fast.metal_kernel(
-        name=f"ink_alu_q4_dense_n{n}_gs{gs}_t{t_blk}_r{rps}_s{sg}",
-        input_names=["x", "wq", "sc", "bi", "meta"],
+        name=f"ink_hacc_{codec}_n{n}_gs{gs}_t{t_blk}_r{rps}_s{sg}_sp{int(split_qkv)}",
+        input_names=[*x_names, *w_names, "meta"],
         output_names=["y"],
+        header="\n".join(header),
         source="\n".join(L),
     )
-    return kern, rows_per_tg
+    return kern, sg * gps * rps
+
+
+def _occupancy(codec: str, t_blk: int, sg: int | None, rps: int | None) -> tuple[int, int]:
+    d_sg, d_rps = _DENSE_OCCUPANCY[codec](t_blk)
+    return (d_sg if sg is None else int(sg)), (d_rps if rps is None else int(rps))
+
+
+def make_alu_q4_dense_kernel(n: int, gs: int = 64, t_blk: int = 1, sg: int | None = None, rps: int | None = None):
+    """Row-exact pure-ALU Q4 dense kernel (`half4`-FMA chunks; occupancy `q4_dense_occupancy`)."""
+    return _make_hacc_dense_kernel("q4", n, gs, t_blk, *_occupancy("q4", t_blk, sg, rps))
+
+
+def make_alu_q3_dense_kernel(n: int, gs: int = 128, t_blk: int = 1, sg: int | None = None, rps: int | None = None):
+    """Row-exact pure-ALU Q3 (`packed_uint3`) dense kernel (`half4`-FMA chunks; `(4, 1)` occupancy)."""
+    return _make_hacc_dense_kernel("q3", n, gs, t_blk, *_occupancy("q3", t_blk, sg, rps))
+
+
+def make_alu_lm2_dense_kernel(n: int, gs: int = 64, t_blk: int = 1, sg: int = 4):
+    """Row-exact zero-bias LM2 (`kLM2_BYTE[256]`) dense kernel (`half4`-FMA chunks)."""
+    return _make_hacc_dense_kernel("lm2", n, gs, t_blk, int(sg), 1)
+
+
+def make_fused_split_qkv_kernel(bits: int, n: int, gs: int, t_blk: int, sg: int | None = None):
+    """1-launch split-input `[q | k | v | rel | o_gate]` kernel (bit-identical rows to the dense kernels)."""
+    codec = _Q_CODEC[int(bits)]
+    return _make_hacc_dense_kernel(codec, n, gs, t_blk, *_occupancy(codec, t_blk, sg, None), True)
+
+
+def _run_hacc(codec: str, xs: list, weights: tuple, m: int, n: int, gs: int, split_qkv: bool = False):
+    """Launch a dense `hacc` kernel over `T` rows of `xs` (float16 `[T, n]`), 8-token tiles."""
+    _ensure_upstream()
+    import mlx.core as mx
+    from runtime_mlx.inkling import fast_kernels as fk
+
+    T = int(xs[0].shape[0])
+
+    def blk(t0: int, tb: int):
+        sg, rps = _DENSE_OCCUPANCY[codec](tb)
+        kern, rpt = _make_hacc_dense_kernel(codec, n, gs, tb, sg, rps, split_qkv)
+        part = xs if (t0 == 0 and tb == T) else [x[t0 : t0 + tb] for x in xs]
+        return kern(
+            inputs=[*(x.reshape(-1) for x in part), *weights, fk._u32(m)],
+            grid=(((m + rpt - 1) // rpt) * sg * 32, 1, 1),
+            threadgroup=(sg * 32, 1, 1),
+            output_shapes=[(tb, m)],
+            output_dtypes=[mx.float32],
+        )[0]
+
+    if T <= 8:
+        return blk(0, T)
+    return mx.concatenate([blk(t0, min(8, T - t0)) for t0 in range(0, T, 8)], axis=0)
+
+
+def _as_f16_rows(x, n: int):
+    import mlx.core as mx
+
+    x2 = x.reshape(-1, n)
+    return x2 if x2.dtype == mx.float16 else x2.astype(mx.float16)
+
+
+def hacc_ok(bits: int, n: int, gs: int, T: int) -> bool:
+    """Whether the row-exact `hacc` dense kernels handle this `(bits, n, gs, T)`."""
+    g = gs // 32 if gs > 0 and gs % 32 == 0 else 0
+    return int(bits) in _Q_CODEC and 1 <= T <= 32 and n > 0 and n % 32 == 0 and g > 0 and not g & (g - 1)
+
+
+def lm2_linear_f32(x, wq, sc, *, gs: int = 64):
+    """Row-exact LM2 linear `x[T, n] @ W_lm2^T -> float32[T, m]` (any `T`, 8-token tiles)."""
+    n = int(x.shape[-1])
+    return _run_hacc("lm2", [_as_f16_rows(x, n)], (wq, sc), int(wq.shape[0]), n, gs)
+
+
+def fused_split_qkv_f32(q_in, k_in, v_in, wq, sc, bi, *, bits: int, gs: int):
+    """1-launch split-input QKV projection -> `float32[T, 8576]` (`T <= 32`, 8-token tiles)."""
+    n = int(q_in.shape[-1])
+    m = int(wq.shape[0])
+    if m != QKV_ROWS:
+        raise ValueError(f"fused split QKV requires {QKV_ROWS} rows, got {m}")
+    xs = [_as_f16_rows(a, n) for a in (q_in, k_in, v_in)]
+    return _run_hacc(_Q_CODEC[int(bits)], xs, (wq, sc, bi), m, n, gs, split_qkv=True)
 
 
 def qlinear_f32(
@@ -860,35 +999,19 @@ def qlinear_f32(
     gs: int = 64,
     exact_rows: bool = False,
 ):
-    """Execute zero-RHT quantized linear `x[T, n] @ W^T -> float32[T, m]`."""
-    _ensure_upstream()
+    """Execute zero-RHT quantized linear `x[T, n] @ W^T -> float32[T, m]`.
+
+    `exact_rows` with Q3/Q4 and `T <= 32` uses the row-exact `hacc` kernels; prefill and
+    other formats use `mx.quantized_matmul`.
+    """
     import mlx.core as mx
-    from runtime_mlx.inkling import fast_kernels as fk
 
     n = int(x_f32.shape[-1])
-    x2 = x_f32.reshape(-1, n)
-    T = int(x2.shape[0])
-    x_f16 = x2 if x2.dtype == mx.float16 else x2.astype(mx.float16)
+    x_f16 = _as_f16_rows(x_f32, n)
+    T = int(x_f16.shape[0])
 
-    if exact_rows and bits == 4 and 1 <= T <= 32 and n % 32 == 0 and gs % 32 == 0:
-        m = int(wq.shape[0])
-
-        def _run(x_blk, tb: int):
-            sg, rps = q4_dense_occupancy(tb)
-            kern, rpt = make_alu_q4_dense_kernel(n, gs, tb, sg, rps)
-            ntg = (m + rpt - 1) // rpt
-            return kern(
-                inputs=[x_blk.reshape(-1), wq, sc, bi, fk._u32(m)],
-                grid=(ntg * sg * 32, 1, 1),
-                threadgroup=(sg * 32, 1, 1),
-                output_shapes=[(tb, m)],
-                output_dtypes=[mx.float32],
-            )[0]
-
-        if T <= 8:
-            return _run(x_f16, T)
-        parts = [_run(x_f16[t0 : t0 + min(8, T - t0)], min(8, T - t0)) for t0 in range(0, T, 8)]
-        return mx.concatenate(parts, axis=0)
+    if exact_rows and hacc_ok(bits, n, gs, T):
+        return _run_hacc(_Q_CODEC[int(bits)], [x_f16], (wq, sc, bi), int(wq.shape[0]), n, gs)
 
     return mx.quantized_matmul(
         x_f16,
@@ -899,6 +1022,573 @@ def qlinear_f32(
         group_size=gs,
         bits=bits,
     ).astype(mx.float32)
+
+
+@lru_cache(maxsize=32)
+def make_fused_lmhead_argmax_kernel(tiers: tuple[tuple[str, int], ...], n: int, t_blk: int, sg: int = 4):
+    """1-launch LM head + per-threadgroup argmax over `len(tiers)` contiguous row slabs.
+
+    `tiers` is `((codec, gs), ...)` in row order (legacy: one Q4/Q3 slab; tiered:
+    `(("q4", 128), ("q3", 128), ("lm2", 64))`). Inputs: `x`, then per tier `t{i}_wq,
+    t{i}_sc[, t{i}_bi]`, then `meta = [V, ntg, end_0, ..., end_{k-2}]`. Every row runs the
+    exact `hacc` dot of the dense kernels; each threadgroup writes its max and the LOWEST
+    row index reaching it to `out_v/out_i[t_blk, ntg]` (so a final `mx.argmax` over
+    threadgroups reproduces `mx.argmax` lowest-index tie-breaking).
+    """
+    import mlx.core as mx
+
+    if not tiers or not 1 <= t_blk <= 8:
+        raise ValueError("need >= 1 tier and 1 <= t_blk <= 8")
+    geos = [_hacc_geometry(c, n, g) for c, g in tiers]
+    lpr = geos[0][0]
+    gps = 32 // lpr
+    header = [lm_tables_header()] if any(c == "lm2" for c, _ in tiers) else []
+    fns = [_emit_hacc_fn(header.append, c, n, g, t_blk) for c, g in tiers]
+    L = [
+        _lane_head(lpr),
+        "const uint V = meta[0], ntg = meta[1];",
+        f"const uint row = (tg * {sg}u + simd) * {gps}u + hw;",
+        f"float sv[{t_blk}];",
+        f"for (uint u = 0; u < {t_blk}u; u++) sv[u] = -INFINITY;",
+    ]
+    names = ["x"]
+    k = len(tiers)
+    for i, ((codec, _), fn, geo) in enumerate(zip(tiers, fns, geos)):
+        nm = [f"t{i}_wq", f"t{i}_sc"] + ([] if codec == "lm2" else [f"t{i}_bi"])
+        names += nm
+        hi = "V" if i == k - 1 else f"meta[{2 + i}]"
+        lo = "0u" if i == 0 else f"meta[{1 + i}]"
+        kw = "if" if i == 0 else "} else if"
+        L.append(f"{kw} (row < {hi}) {{")
+        L.append(f"    {fn}({_w_args(codec, nm[0], nm[1], nm[-1], f'(row - {lo})', geo[2], geo[3])}, x, hl, sv);")
+    L.append("}")
+    L += [
+        "const bool valid = row < V;",
+        f"threadgroup float tg_v[{t_blk * sg}];",
+        f"threadgroup uint tg_i[{t_blk * sg}];",
+    ]
+    for u in range(t_blk):
+        L += [
+            f"{{ const float v = valid ? sv[{u}] : -INFINITY; const float mv = simd_max(v);",
+            "  const uint mi = simd_min((valid && v == mv) ? row : 0xFFFFFFFFu);",
+            f"  if (lane == 0u) {{ tg_v[{u * sg}u + simd] = mv; tg_i[{u * sg}u + simd] = mi; }} }}",
+        ]
+    L += [
+        "threadgroup_barrier(mem_flags::mem_threadgroup);",
+        f"if (simd == 0u && lane < {t_blk}u) {{",
+        f"    const uint b = lane * {sg}u;",
+        "    float best = tg_v[b]; uint bi_ = tg_i[b];",
+        f"    for (uint s = 1u; s < {sg}u; s++) {{ if (tg_v[b + s] > best) {{ best = tg_v[b + s]; bi_ = tg_i[b + s]; }} }}",
+        "    out_v[(ulong)lane * ntg + tg] = best;",
+        "    out_i[(ulong)lane * ntg + tg] = bi_;",
+        "}",
+    ]
+    tag = "_".join(f"{c}{g}" for c, g in tiers)
+    kern = mx.fast.metal_kernel(
+        name=f"ink_lmhead_argmax_{tag}_n{n}_t{t_blk}_s{sg}",
+        input_names=[*names, "meta"],
+        output_names=["out_v", "out_i"],
+        header="\n".join(header),
+        source="\n".join(L),
+    )
+    return kern, sg * gps
+
+
+# ----------------------------------------------------------------------------- Zero-Copy Conv History Kernels
+#
+# Speculative-verify variants of the upstream conv kernels (`fast_kernels.py`): the conv /
+# clip / norm arithmetic is copied verbatim, but instead of `new_prev[1, 3, C]` each writes
+# `hist[1, 3 + T, C] = concat(prev, raw_x)`, which `Inkling2Cache.commit_{spec,tree}_verify`
+# consume as `_spec_conv_full` (`need = 3`) with no extra concatenate.
+
+
+def _hist_store(pairs: list[tuple[str, str, str]], C: str, t: str, ch: str) -> str:
+    """`hist[3 + t] = raw[t]` per pair `(hist, prev, raw_expr(t))`, plus `hist[0..2] = prev` at `t == 0`."""
+    rows = [f"{h}[(ulong)(3u + {t}) * {C} + {ch}] = {raw};" for h, _, raw in pairs]
+    prevs = [f"{h}[(ulong)j * {C} + {ch}] = {p}[(ulong)j * {C} + {ch}];" for h, p, _ in pairs]
+    return "\n".join(rows) + f"\nif ({t} == 0u) {{ for (uint j = 0; j < 3u; j++) {{ " + " ".join(prevs) + " } }"
+
+
+_KV_CONV_STATIC = """
+        float k_acc = {k_t};
+        for (uint k = 0; k < 4u; k++) {{
+            const int idx = {lag};
+            const float v = (idx >= 0) ? {k_idx} : k_prev[(ulong)(idx + 3) * 1024u + ch];
+            k_acc += v * k_w[(ulong)k * 1024u + ch];
+        }}
+        k_acc *= INV_SQRT5;
+        float kss = simd_sum(k_acc * k_acc);
+        if (lane == 0u) red[simd] = kss;
+        threadgroup_barrier(mem_flags::mem_threadgroup);
+        const float k_norm = metal::precise::sqrt(red[0] + red[1] + red[2] + red[3]);
+        kv_out[((ulong)h * T + t) * 128u + tid] = (half)(k_acc * min(qk_thresh / (k_norm + 1e-6f), 1.0f));
+
+        float v_acc = {v_t};
+        for (uint k = 0; k < 4u; k++) {{
+            const int idx = {lag};
+            const float v = (idx >= 0) ? {v_idx} : v_prev[(ulong)(idx + 3) * 1024u + ch];
+            v_acc += v * v_w[(ulong)k * 1024u + ch];
+        }}
+        v_acc *= INV_SQRT5;
+        float vss = simd_sum(v_acc * v_acc);
+        if (lane == 0u) red_v[simd] = vss;
+        threadgroup_barrier(mem_flags::mem_threadgroup);
+        const float v_ir = metal::precise::rsqrt((red_v[0] + red_v[1] + red_v[2] + red_v[3]) * (1.0f / 128.0f) + 1e-6f);
+        kv_out[v_off + ((ulong)h * T + t) * 128u + tid] = (half)(v_acc * v_ir);
+"""
+
+
+def _static_lag(tree_mode: bool) -> str:
+    return "tree_lag[t * 4u + k]" if tree_mode else "((int)t + (int)k - 3)"
+
+
+@lru_cache(maxsize=4)
+def _make_qkv_rel_prep_sliding_hist_kernel(tree_mode: bool):
+    import mlx.core as mx
+
+    yk = lambda t: f"y_qkv[(ulong){t} * 8576u + 3072u + ch]"  # noqa: E731
+    yv = lambda t: f"y_qkv[(ulong){t} * 8576u + 4096u + ch]"  # noqa: E731
+    conv = _KV_CONV_STATIC.format(
+        k_t=yk("t"), v_t=yv("t"), k_idx=yk("idx"), v_idx=yv("idx"), lag=_static_lag(tree_mode)
+    )
+    hist = _hist_store([("k_hist", "k_prev", yk("t")), ("v_hist", "v_prev", yv("t"))], "1024u", "t", "ch")
+    src = f"""
+    const uint ht = threadgroup_position_in_grid.y;
+    const uint tid = thread_position_in_threadgroup.x;
+    const uint lane = thread_index_in_simdgroup;
+    const uint simd = simdgroup_index_in_threadgroup;
+    const uint T = meta[0];
+    const float qk_thresh = cfg[0], r_thresh = cfg[1];
+    threadgroup float red[4], red_v[4];
+
+    if (ht < 24u * T) {{
+        const uint t = ht / 24u;
+        const uint h = ht - t * 24u;
+        const device float* row = y_qkv + (ulong)t * 8576u;
+        const float qv = row[h * 128u + tid] * q_scale[h * 128u + tid];
+        float ss = simd_sum(qv * qv);
+        if (lane == 0u) red[simd] = ss;
+        threadgroup_barrier(mem_flags::mem_threadgroup);
+        const float q_norm = metal::precise::sqrt(red[0] + red[1] + red[2] + red[3]);
+        q_out[((ulong)t * 24u + h) * 128u + tid] = qv * min(qk_thresh / (q_norm + 1e-6f), 1.0f);
+
+        if (tid < 16u) {{
+            const float rv = row[5120u + h * 16u + tid] * rel_scale[h * 16u + tid];
+            float rs = rv * rv;
+            rs += simd_shuffle_xor(rs, 8u); rs += simd_shuffle_xor(rs, 4u); rs += simd_shuffle_xor(rs, 2u); rs += simd_shuffle_xor(rs, 1u);
+            rel_out[((ulong)t * 24u + h) * 16u + tid] = rv * min(r_thresh / (metal::precise::sqrt(rs) + 1e-6f), 1.0f);
+        }}
+    }} else {{
+        const uint ht2 = ht - 24u * T;
+        const uint t = ht2 / 8u;
+        const uint h = ht2 - t * 8u;
+        const uint ch = h * 128u + tid;
+        constexpr float INV_SQRT5 = 0.4472135954999579f;
+        const ulong v_off = (ulong)8u * T * 128u;
+{conv}
+{hist}
+    }}
+    """
+    return mx.fast.metal_kernel(
+        name=f"ink_qkv_rel_prep_sl_hist_tr{int(tree_mode)}",
+        input_names=["y_qkv", "q_scale", "rel_scale", "k_prev", "k_w", "v_prev", "v_w", "meta", "cfg"]
+        + (["tree_lag"] if tree_mode else []),
+        output_names=["q_out", "rel_out", "kv_out", "k_hist", "v_hist"],
+        source=src,
+    )
+
+
+def qkv_rel_prep_sliding_hist(
+    y_qkv, q_scale, rel_scale, k_prev, k_w, v_prev, v_w, T: int, qk_thresh: float, rel_thresh: float, tree_lag=None
+):
+    """`qkv_rel_prep_sliding_fused` -> `(q, rel_st, kv_f16, k_hist[1, 3+T, 1024], v_hist[1, 3+T, 1024])`."""
+    _ensure_upstream()
+    import mlx.core as mx
+    from runtime_mlx.inkling import fast_kernels as fk
+
+    ins = [
+        y_qkv.reshape(-1), q_scale.reshape(-1), rel_scale.reshape(-1),
+        k_prev.reshape(-1), k_w.reshape(-1), v_prev.reshape(-1), v_w.reshape(-1),
+        fk._u32(T), fk._f32_arr(qk_thresh, rel_thresh),
+    ]
+    if tree_lag is not None:
+        ins.append(tree_lag)
+    return _make_qkv_rel_prep_sliding_hist_kernel(tree_lag is not None)(
+        inputs=ins,
+        grid=(128, 32 * T, 1),
+        threadgroup=(128, 1, 1),
+        output_shapes=[(T, 24, 128), (T, 24, 16), (2, 8, T, 128), (1, 3 + T, 1024), (1, 3 + T, 1024)],
+        output_dtypes=[mx.float32, mx.float32, mx.float16, mx.float32, mx.float32],
+    )
+
+
+_KV_PRELUDE = """
+    const uint ht = threadgroup_position_in_grid.y;
+    const uint t = ht / 8u;
+    const uint h = ht - t * 8u;
+    const uint tid = thread_position_in_threadgroup.x;
+    const uint lane = thread_index_in_simdgroup;
+    const uint simd = simdgroup_index_in_threadgroup;
+    const uint T = meta[0];
+    const uint ch = h * 128u + tid;
+    const float qk_thresh = cfg[0];
+    const ulong v_off = (ulong)8u * T * 128u;
+"""
+
+
+def _kv_raw_hist() -> str:
+    raw = lambda nm: f"{nm}_raw[(ulong)t * 1024u + ch]"  # noqa: E731
+    return _hist_store([("k_hist", "k_prev", raw("k")), ("v_hist", "v_prev", raw("v"))], "1024u", "t", "ch")
+
+
+@lru_cache(maxsize=4)
+def _make_kv_sconv4_norm_hist_kernel(tree_mode: bool):
+    import mlx.core as mx
+
+    conv = _KV_CONV_STATIC.format(
+        k_t="k_raw[(ulong)t * 1024u + ch]",
+        v_t="v_raw[(ulong)t * 1024u + ch]",
+        k_idx="k_raw[(ulong)idx * 1024u + ch]",
+        v_idx="v_raw[(ulong)idx * 1024u + ch]",
+        lag=_static_lag(tree_mode),
+    )
+    src = (
+        _KV_PRELUDE
+        + "    constexpr float INV_SQRT5 = 0.4472135954999579f;\n"
+        + "    threadgroup float red[4], red_v[4];\n"
+        + conv
+        + _kv_raw_hist()
+    )
+    return mx.fast.metal_kernel(
+        name=f"ink_kv_sconv4_norm_hist_tr{int(tree_mode)}",
+        input_names=["k_prev", "k_raw", "k_w", "v_prev", "v_raw", "v_w", "meta", "cfg"]
+        + (["tree_lag"] if tree_mode else []),
+        output_names=["kv_out", "k_hist", "v_hist"],
+        source=src,
+    )
+
+
+def kv_sconv4_norm_hist(k_prev, k_raw, k_w, v_prev, v_raw, v_w, T: int, qk_thresh: float, tree_lag=None):
+    """`kv_sconv4_norm_fused` -> `(kv_f16, k_hist[1, 3+T, 1024], v_hist[1, 3+T, 1024])`."""
+    _ensure_upstream()
+    import mlx.core as mx
+    from runtime_mlx.inkling import fast_kernels as fk
+
+    ins = [k_prev.reshape(-1), k_raw.reshape(-1), k_w.reshape(-1), v_prev.reshape(-1), v_raw.reshape(-1),
+           v_w.reshape(-1), fk._u32(T), fk._f32_arr(qk_thresh)]
+    if tree_lag is not None:
+        ins.append(tree_lag)
+    return _make_kv_sconv4_norm_hist_kernel(tree_lag is not None)(
+        inputs=ins,
+        grid=(128, 8 * T, 1),
+        threadgroup=(128, 1, 1),
+        output_shapes=[(2, 8, T, 128), (1, 3 + T, 1024), (1, 3 + T, 1024)],
+        output_dtypes=[mx.float16, mx.float32, mx.float32],
+    )
+
+
+@lru_cache(maxsize=4)
+def _make_kv_dyn_sconv4_norm_hist_kernel(tree_mode: bool):
+    import mlx.core as mx
+
+    lag_expr = "tree_lag[t * 4u + (3u - lag)]" if tree_mode else "((int)t - (int)lag)"
+    src = _KV_PRELUDE + f"""
+    constexpr float INV_3 = 0.3333333333333333f;
+    const uint d = tid;
+
+    const device float2* kin2 = (const device float2*)(k_in + (ulong)t * 2304u);
+    const device float2* vin2 = (const device float2*)(v_in + (ulong)t * 2304u);
+    float2 ki_reg[9], vi_reg[9];
+    #pragma unroll
+    for (uint i = 0; i < 9u; i++) {{
+        const uint idx = d + i * 128u;
+        ki_reg[i] = kin2[idx];
+        vi_reg[i] = vin2[idx];
+    }}
+    threadgroup float tg_dk[4][4], tg_dv[4][4];
+    #pragma unroll
+    for (uint lag = 0; lag < 4u; lag++) {{
+        const device half2* kpw = (const device half2*)(k_pr + (ulong)(h * 4u + lag) * 2304u);
+        const device half2* vpw = (const device half2*)(v_pr + (ulong)(h * 4u + lag) * 2304u);
+        float kd = 0.0f, vd = 0.0f;
+        #pragma unroll
+        for (uint i = 0; i < 9u; i++) {{
+            const uint idx = d + i * 128u;
+            kd += dot(ki_reg[i], float2(kpw[idx]));
+            vd += dot(vi_reg[i], float2(vpw[idx]));
+        }}
+        kd = simd_sum(kd);
+        vd = simd_sum(vd);
+        if (lane == 0u) {{ tg_dk[lag][simd] = kd; tg_dv[lag][simd] = vd; }}
+    }}
+    threadgroup_barrier(mem_flags::mem_threadgroup);
+
+    float dk[4], dv[4];
+    #pragma unroll
+    for (uint lag = 0; lag < 4u; lag++) {{
+        dk[lag] = tg_dk[lag][0] + tg_dk[lag][1] + tg_dk[lag][2] + tg_dk[lag][3];
+        dv[lag] = tg_dv[lag][0] + tg_dv[lag][1] + tg_dv[lag][2] + tg_dv[lag][3];
+    }}
+
+    float k_acc = k_raw[(ulong)t * 1024u + ch];
+    #pragma unroll
+    for (uint lag = 0; lag < 4u; lag++) {{
+        const int idx = {lag_expr};
+        const float v = (idx >= 0) ? k_raw[(ulong)idx * 1024u + ch] : k_prev[(ulong)(idx + 3) * 1024u + ch];
+        k_acc += v * (k_st[(ulong)lag * 1024u + ch] + dk[lag]);
+    }}
+    k_acc *= INV_3;
+    threadgroup float red_k[4], red_v[4];
+    float kss = simd_sum(k_acc * k_acc);
+    if (lane == 0u) red_k[simd] = kss;
+    threadgroup_barrier(mem_flags::mem_threadgroup);
+    const float k_norm = metal::precise::sqrt(red_k[0] + red_k[1] + red_k[2] + red_k[3]);
+    kv_out[((ulong)h * T + t) * 128u + d] = (half)(k_acc * min(qk_thresh / (k_norm + 1e-6f), 1.0f));
+
+    float v_acc = v_raw[(ulong)t * 1024u + ch];
+    #pragma unroll
+    for (uint lag = 0; lag < 4u; lag++) {{
+        const int idx = {lag_expr};
+        const float v = (idx >= 0) ? v_raw[(ulong)idx * 1024u + ch] : v_prev[(ulong)(idx + 3) * 1024u + ch];
+        v_acc += v * (v_st[(ulong)lag * 1024u + ch] + dv[lag]);
+    }}
+    v_acc *= INV_3;
+    float vss = simd_sum(v_acc * v_acc);
+    if (lane == 0u) red_v[simd] = vss;
+    threadgroup_barrier(mem_flags::mem_threadgroup);
+    const float v_ir = metal::precise::rsqrt((red_v[0] + red_v[1] + red_v[2] + red_v[3]) * (1.0f / 128.0f) + 1e-6f);
+    kv_out[v_off + ((ulong)h * T + t) * 128u + d] = (half)(v_acc * v_ir);
+""" + _kv_raw_hist()
+    return mx.fast.metal_kernel(
+        name=f"ink_kv_dyn_sconv4_hist_tr{int(tree_mode)}",
+        input_names=["k_prev", "k_raw", "k_in", "k_st", "k_pr", "v_prev", "v_raw", "v_in", "v_st", "v_pr", "meta", "cfg"]
+        + (["tree_lag"] if tree_mode else []),
+        output_names=["kv_out", "k_hist", "v_hist"],
+        source=src,
+    )
+
+
+def kv_dyn_sconv4_norm_hist(
+    k_prev, k_raw, k_in, k_st, k_pr_f16, v_prev, v_raw, v_in, v_st, v_pr_f16, T: int, qk_thresh: float, tree_lag=None
+):
+    """`kv_dyn_sconv4_norm_fused` -> `(kv_f16, k_hist[1, 3+T, 1024], v_hist[1, 3+T, 1024])`."""
+    _ensure_upstream()
+    import mlx.core as mx
+    from runtime_mlx.inkling import fast_kernels as fk
+
+    ins = [
+        k_prev.reshape(-1), k_raw.reshape(-1), k_in.reshape(-1), k_st.reshape(-1), k_pr_f16.reshape(-1),
+        v_prev.reshape(-1), v_raw.reshape(-1), v_in.reshape(-1), v_st.reshape(-1), v_pr_f16.reshape(-1),
+        fk._u32(T), fk._f32_arr(qk_thresh),
+    ]
+    if tree_lag is not None:
+        ins.append(tree_lag)
+    return _make_kv_dyn_sconv4_norm_hist_kernel(tree_lag is not None)(
+        inputs=ins,
+        grid=(128, 8 * T, 1),
+        threadgroup=(128, 1, 1),
+        output_shapes=[(2, 8, T, 128), (1, 3 + T, 1024), (1, 3 + T, 1024)],
+        output_dtypes=[mx.float16, mx.float32, mx.float32],
+    )
+
+
+@lru_cache(maxsize=8)
+def _make_short_conv4_res_hist_kernel(with_res: bool, tree_mode: bool):
+    import mlx.core as mx
+
+    add_res = " + res[(ulong)t * C + c]" if with_res else ""
+    hist = _hist_store([("hist", "prev", "x[(ulong)t * C + c]")], "C", "t", "c")
+    src = f"""
+    const uint c = thread_position_in_grid.x;
+    const uint t = thread_position_in_grid.y;
+    const uint C = meta[0], T = meta[1];
+    if (c >= C) return;
+    float acc = x[(ulong)t * C + c];
+    for (uint k = 0; k < 4u; k++) {{
+        const int idx = {_static_lag(tree_mode)};
+        const float v = (idx >= 0) ? x[(ulong)idx * C + c] : prev[(ulong)(idx + 3) * C + c];
+        acc += v * w[(ulong)k * C + c];
+    }}
+    out[(ulong)t * C + c] = acc * 0.4472135954999579f{add_res};
+{hist}
+    """
+    return mx.fast.metal_kernel(
+        name=f"ink_sconv4_hist_r{int(with_res)}_tr{int(tree_mode)}",
+        input_names=(["prev", "x", "w", "res", "meta"] if with_res else ["prev", "x", "w", "meta"])
+        + (["tree_lag"] if tree_mode else []),
+        output_names=["out", "hist"],
+        source=src,
+    )
+
+
+def short_conv4_res_hist(prev, x, w, T: int, C: int, residual=None, tree_lag=None):
+    """`short_conv4_res_fused` -> `(out[T, C], hist[1, 3+T, C])`."""
+    _ensure_upstream()
+    import mlx.core as mx
+    from runtime_mlx.inkling import fast_kernels as fk
+
+    ins = [prev.reshape(-1), x.reshape(-1), w.reshape(-1)]
+    if residual is not None:
+        ins.append(residual.reshape(-1))
+    ins.append(fk._u32(C, T))
+    if tree_lag is not None:
+        ins.append(tree_lag)
+    return _make_short_conv4_res_hist_kernel(residual is not None, tree_lag is not None)(
+        inputs=ins,
+        grid=(((C + 255) // 256) * 256, T, 1),
+        threadgroup=(256, 1, 1),
+        output_shapes=[(T, C), (1, 3 + T, C)],
+        output_dtypes=[mx.float32, mx.float32],
+    )
+
+
+@lru_cache(maxsize=4)
+def _make_moe_wsum_sconv4_res_hist_kernel(tree_mode: bool):
+    """Per-channel serial MoE weighted sum + short_conv4 + residual (upstream `T <= 16` / tree math)."""
+    import mlx.core as mx
+
+    if tree_mode:
+        init = "float h_loc[35];\n        h_loc[0] = p0; h_loc[1] = p1; h_loc[2] = p2;"
+        conv = """h_loc[3u + t] = s;
+            const float v0 = h_loc[tree_lag[t * 4u + 0u] + 3];
+            const float v1 = h_loc[tree_lag[t * 4u + 1u] + 3];
+            const float v2 = h_loc[tree_lag[t * 4u + 2u] + 3];
+            const float conv_out = (v0 * w0 + v1 * w1 + v2 * w2 + s * w3 + s) * INV_SQRT5;"""
+        shift = ""
+    else:
+        init = ""
+        conv = "const float conv_out = (p0 * w0 + p1 * w1 + p2 * w2 + s * w3 + s) * INV_SQRT5;"
+        shift = "p0 = p1; p1 = p2; p2 = s;"
+    src = f"""
+        const uint c = thread_position_in_grid.x;
+        const uint T = meta[0];
+        if (c >= 2304u) return;
+        float p0 = prev[c], p1 = prev[2304u + c], p2 = prev[4608u + c];
+        hist[c] = p0; hist[2304u + c] = p1; hist[4608u + c] = p2;
+        {init}
+        const float w0 = conv_w[c], w1 = conv_w[2304u + c], w2 = conv_w[4608u + c], w3 = conv_w[6912u + c];
+        constexpr float INV_SQRT5 = 0.4472135954999579f;
+        for (uint t = 0; t < T; t++) {{
+            const ulong base_slot = (ulong)t * 8u;
+            float s = 0.0f;
+            #pragma unroll
+            for (uint k = 0; k < 8u; k++) {{
+                const float wk = w_norm[base_slot + k];
+                if (wk != 0.0f) s += y_dn[(base_slot + k) * 2304u + c] * wk;
+            }}
+            {conv}
+            hist[(ulong)(3u + t) * 2304u + c] = s;
+            out[(ulong)t * 2304u + c] = residual[(ulong)t * 2304u + c] + conv_out;
+            {shift}
+        }}
+    """
+    return mx.fast.metal_kernel(
+        name=f"ink_moe_wsum_sconv4_res_hist_tr{int(tree_mode)}",
+        input_names=["y_dn", "w_norm", "prev", "conv_w", "residual", "meta"] + (["tree_lag"] if tree_mode else []),
+        output_names=["out", "hist"],
+        source=src,
+    )
+
+
+@lru_cache(maxsize=2)
+def _make_moe_wsum_sconv4_res_tiled_hist_kernel(chunk_t: int = 16):
+    """float4-tiled variant (upstream linear `T > 16` math) writing `hist[1, 3+T, 2304]`."""
+    import mlx.core as mx
+
+    src = f"""
+    const uint c4 = thread_position_in_grid.x;
+    const uint blk = threadgroup_position_in_grid.y;
+    const uint T = meta[0];
+    if (c4 >= 576u) return;
+    const uint t0 = blk * {chunk_t}u;
+    if (t0 >= T) return;
+    const uint t1 = min(T, t0 + {chunk_t}u);
+
+    const device float4* y4 = (const device float4*)y_dn;
+    const device float4* pv4 = (const device float4*)prev;
+    const device float4* cw4 = (const device float4*)conv_w;
+    const device float4* res4 = (const device float4*)residual;
+    device float4* out4 = (device float4*)out;
+    device float4* hist4 = (device float4*)hist;
+
+    float4 p0, p1, p2;
+    if (t0 == 0u) {{
+        p0 = pv4[c4]; p1 = pv4[576u + c4]; p2 = pv4[1152u + c4];
+        hist4[c4] = p0; hist4[576u + c4] = p1; hist4[1152u + c4] = p2;
+    }} else {{
+        float4 pre[3];
+        #pragma unroll
+        for (uint j = 0; j < 3u; j++) {{
+            const int pt = (int)t0 - 3 + (int)j;
+            if (pt < 0) {{
+                pre[j] = pv4[(ulong)(pt + 3) * 576u + c4];
+            }} else {{
+                const ulong bs = (ulong)pt * 8u;
+                float4 s = float4(0.0f);
+                #pragma unroll
+                for (uint k = 0; k < 8u; k++) {{
+                    const float wk = w_norm[bs + k];
+                    if (wk != 0.0f) s += y4[(bs + k) * 576u + c4] * wk;
+                }}
+                pre[j] = s;
+            }}
+        }}
+        p0 = pre[0]; p1 = pre[1]; p2 = pre[2];
+    }}
+    const float4 w0 = cw4[c4], w1 = cw4[576u + c4], w2 = cw4[1152u + c4], w3 = cw4[1728u + c4];
+    constexpr float INV_SQRT5 = 0.4472135954999579f;
+    for (uint t = t0; t < t1; t++) {{
+        const ulong bs = (ulong)t * 8u;
+        float4 s = float4(0.0f);
+        #pragma unroll
+        for (uint k = 0; k < 8u; k++) {{
+            const float wk = w_norm[bs + k];
+            if (wk != 0.0f) s += y4[(bs + k) * 576u + c4] * wk;
+        }}
+        const float4 conv_out = (p0 * w0 + p1 * w1 + p2 * w2 + s * w3 + s) * INV_SQRT5;
+        hist4[(ulong)(3u + t) * 576u + c4] = s;
+        out4[(ulong)t * 576u + c4] = res4[(ulong)t * 576u + c4] + conv_out;
+        p0 = p1; p1 = p2; p2 = s;
+    }}
+    """
+    return mx.fast.metal_kernel(
+        name=f"ink_moe_wsum_sconv4_res_tiled_hist_c{chunk_t}",
+        input_names=["y_dn", "w_norm", "prev", "conv_w", "residual", "meta"],
+        output_names=["out", "hist"],
+        source=src,
+    )
+
+
+def moe_wsum_sconv4_res_hist(y_dn, w_norm, prev, conv_w, residual, T: int, tree_lag=None):
+    """`moe_wsum_sconv4_res_fused` -> `(out[T, 2304], hist[1, 3+T, 2304])` for `T <= 32`."""
+    _ensure_upstream()
+    import mlx.core as mx
+    from runtime_mlx.inkling import fast_kernels as fk
+
+    if T > 32:
+        raise ValueError(f"moe_wsum_sconv4_res_hist supports T <= 32, got {T}")
+    ins = [y_dn.reshape(-1), w_norm.reshape(-1), prev.reshape(-1), conv_w.reshape(-1), residual.reshape(-1), fk._u32(T)]
+    shapes = dict(output_shapes=[(T, 2304), (1, 3 + T, 2304)], output_dtypes=[mx.float32, mx.float32])
+    if T > 16 and tree_lag is None:
+        return _make_moe_wsum_sconv4_res_tiled_hist_kernel(16)(
+            inputs=ins, grid=(576, (T + 15) // 16, 1), threadgroup=(64, 1, 1), **shapes
+        )
+    if tree_lag is not None:
+        ins.append(tree_lag)
+    return _make_moe_wsum_sconv4_res_hist_kernel(tree_lag is not None)(
+        inputs=ins, grid=(2304, 1, 1), threadgroup=(64, 1, 1), **shapes
+    )
+
+
+def _set_conv_hist(cache, slot: int, ci: int, hist, T: int) -> None:
+    """Record `hist[1, 3+T, C]` as the verify conv history and its last 3 rows as the live state."""
+    cache._spec_conv_full[slot][ci] = hist
+    cache._spec_conv_pair[slot][ci] = None
+    cache.conv_states[slot][ci] = hist[:, T : T + 3, :]
+
+
+def _hist_mode(cache, T: int) -> bool:
+    return bool(getattr(cache, "_spec_recording", False)) and 2 <= T <= 32
 
 
 # ----------------------------------------------------------------------------- Fast Embed & LM Head
@@ -976,8 +1666,52 @@ class _LazyDraftCache(dict):
         return super().__getitem__(key)
 
 
+def _tier_partition(ord_idx: np.ndarray, ends: Sequence[int]) -> list[tuple[int, np.ndarray, np.ndarray]]:
+    """Split ordered row indices into `(tier, positions, local_rows)` for tiers `[ends[i-1], ends[i])`."""
+    out = []
+    lo = 0
+    for i, hi in enumerate(ends):
+        pos = np.flatnonzero((ord_idx >= lo) & (ord_idx < hi))
+        if pos.size:
+            out.append((i, pos, (ord_idx[pos] - lo).astype(np.int32)))
+        lo = hi
+    return out
+
+
+def _restore_order(positions: Sequence[np.ndarray]) -> np.ndarray | None:
+    """Permutation `p` with `concat(parts)[p]` in original position order (`None` if identity)."""
+    cat = np.concatenate(positions)
+    if np.array_equal(cat, np.arange(cat.size)):
+        return None
+    return np.argsort(cat, kind="stable").astype(np.int32)
+
+
+def _tier_bits_gs(wq, sc, hidden: int) -> tuple[int, int]:
+    """`(bits, gs)` of a packed `uint32[rows, hidden * bits / 32]` slab with `sc[rows, hidden / gs]`."""
+    return int(wq.shape[-1]) * 32 // hidden, hidden // int(sc.shape[-1])
+
+
+def _dev_buf(a):
+    """Flatten; tiny placeholder slabs are padded so MLX binds them as `device` buffers."""
+    import mlx.core as mx
+
+    flat = a.reshape(-1)
+    if flat.size < 4096:
+        return mx.concatenate([flat, mx.zeros((4096 - flat.size,), dtype=a.dtype)], axis=0)
+    return flat
+
+
 class FastLMHead:
-    """Zero-RHT canonical-order Q4 LM head with instant draft shortlist slicing."""
+    """Zero-RHT LM head with instant draft shortlist slicing.
+
+    `head_codec='q4'` (v1/v2): one canonical-order affine slab `lm_head.{wq,sc,bi}`.
+    `head_codec='tiered'` (v3, auto-detected from `lm_head.t0.wq`): rows in frequency
+    `bucket_order` split into Q4_gs128 (`t0`), Q3_gs128 (`t1`) and LM2_gs64 (`t2`) slabs;
+    `lm_head.order` maps tiered row -> vocab ID and `lm_head.inv_order` the reverse.
+    """
+
+    ARGMAX_SG = 4
+    REQUANT_ROWS = 8192
 
     def __init__(
         self,
@@ -992,27 +1726,72 @@ class FastLMHead:
     ):
         import mlx.core as mx
 
-        self.wq = base["lm_head.wq"]
-        self.sc = base["lm_head.sc"]
-        self.bi = base["lm_head.bi"]
-        self.bits = int(bits)
-        self.gs = int(gs)
         self.cap = float(cap) if cap is not None else None
         self.hidden_size = int(hidden_size)
-        self.vocab_size = int(self.wq.shape[0])
-        self.active_vocab_size = self.vocab_size
         self.codec = "full"
         self._fast = self.hidden_size == 2304
         self.exact_rows = bool(exact_rows)
+        self.head_codec = "tiered" if "lm_head.t0.wq" in base else "q4"
 
-        # Rows are already in canonical vocab order `0..vocab_size-1`.
-        self.order_np = np.arange(self.vocab_size, dtype=np.int32)
-        self.order_mx = mx.arange(self.vocab_size, dtype=mx.int32)
-        self.inv_order = self.order_mx
-        self._vocab_to_ord_np = self.order_np
+        H = self.hidden_size
+        if self.head_codec == "tiered":
+            self.order_np = np.asarray(base["lm_head.order"], dtype=np.int32).reshape(-1)
+            self.order_mx = mx.array(self.order_np)
+            self.inv_order = base["lm_head.inv_order"].astype(mx.int32).reshape(-1)
+            self._vocab_to_ord_np = np.asarray(self.inv_order, dtype=np.int32)
+            self.vocab_size = int(self.order_np.size)
+            self.t0 = tuple(base[f"lm_head.t0.{k}"] for k in ("wq", "sc", "bi"))
+            self.t1 = tuple(base[f"lm_head.t1.{k}"] for k in ("wq", "sc", "bi"))
+            self.t2 = tuple(base[f"lm_head.t2.{k}"] for k in ("wq", "sc"))
+            if "lm_head.tier_ends" in base:
+                ends = [int(v) for v in np.asarray(base["lm_head.tier_ends"]).reshape(-1)]
+            else:
+                e0 = int(self.t0[0].shape[0])
+                ends = [e0, e0 + int(self.t1[0].shape[0]), self.vocab_size]
+            if len(ends) != 3 or not 0 <= ends[0] <= ends[1] <= ends[2] == self.vocab_size:
+                raise ValueError(f"bad lm_head tier ends {ends} for vocab {self.vocab_size}")
+            self.t0_end, self.t1_end = ends[0], ends[1]
+            self.t0_bits, self.t0_gs = _tier_bits_gs(self.t0[0], self.t0[1], H)
+            self.t1_bits, self.t1_gs = _tier_bits_gs(self.t1[0], self.t1[1], H)
+            self.t2_gs = H // int(self.t2[1].shape[-1])
+            self.bits, self.gs = self.t0_bits, self.t0_gs
+            self.wq = self.sc = self.bi = None
+            # (lo, hi, codec, gs, arrays) per tier, in tiered row order.
+            self._tiers = [
+                (0, self.t0_end, _Q_CODEC.get(self.t0_bits, f"q{self.t0_bits}"), self.t0_gs, self.t0),
+                (self.t0_end, self.t1_end, _Q_CODEC.get(self.t1_bits, f"q{self.t1_bits}"), self.t1_gs, self.t1),
+                (self.t1_end, self.vocab_size, "lm2", self.t2_gs, self.t2),
+            ]
+        else:
+            self.wq = base["lm_head.wq"]
+            self.sc = base["lm_head.sc"]
+            self.bi = base["lm_head.bi"]
+            self.bits = int(bits)
+            self.gs = int(gs)
+            self.vocab_size = int(self.wq.shape[0])
+            # Rows are already in canonical vocab order `0..vocab_size-1`.
+            self.order_np = np.arange(self.vocab_size, dtype=np.int32)
+            self.order_mx = mx.arange(self.vocab_size, dtype=mx.int32)
+            self.inv_order = self.order_mx
+            self._vocab_to_ord_np = self.order_np
+            self._tiers = [
+                (0, self.vocab_size, _Q_CODEC.get(self.bits, f"q{self.bits}"), self.gs, (self.wq, self.sc, self.bi))
+            ]
+        self.active_vocab_size = self.vocab_size
+
+        # Fused LM head + argmax: every slab must have a row-exact `hacc` codec.
+        live = [t for t in self._tiers if t[1] > t[0]]
+        if all(t[2] in ("q3", "q4", "lm2") for t in live) and live and self._hacc_shape_ok():
+            self._am_tiers = tuple((c, g) for _, _, c, g, _ in self._tiers)
+            self._am_bufs = [_dev_buf(a) for *_, arrs in self._tiers for a in arrs]
+            self._am_ends = [hi for _, hi, *_ in self._tiers[:-1]]
+        else:
+            self._am_tiers = None
 
         # Frequency-sorted bucket order from original checkpoint (used when shortlist_ids is None).
-        if "lm_head.bucket_order" in base:
+        if self.head_codec == "tiered":
+            self._bucket_order_np = self.order_np
+        elif "lm_head.bucket_order" in base:
             self._bucket_order_np = np.asarray(base["lm_head.bucket_order"], dtype=np.int32)
         else:
             self._bucket_order_np = self.order_np
@@ -1023,7 +1802,41 @@ class FastLMHead:
         self._draft_cache: dict[tuple, tuple[Any, Any, Any, Any, int]] = _LazyDraftCache(self)
         self._draft_head_batched_topk_cache: dict[tuple, Any] = {}
 
+    def _hacc_shape_ok(self) -> bool:
+        try:
+            for _, _, c, g, _ in self._tiers:
+                _hacc_geometry(c, self.hidden_size, g)
+        except ValueError:
+            return False
+        return True
+
+    def resident_arrays(self) -> list[Any]:
+        """Every device array this head keeps resident (for one-shot `mx.eval` at load)."""
+        out = [a for *_, arrs in self._tiers for a in arrs]
+        if self.head_codec == "tiered":
+            out += [self.order_mx, self.inv_order]
+        if self._am_tiers is not None:
+            out += self._am_bufs
+        return out
+
+    def _tier_logits(self, tier, x2):
+        """Logits of one slab (`float32[T, hi - lo]`), row-exact `hacc` for `T <= 32`."""
+        import mlx.core as mx
+
+        lo, hi, codec, gs, arrs = tier
+        T, n = int(x2.shape[0]), int(x2.shape[1])
+        if codec == "lm2":
+            return lm2_linear_f32(x2, *arrs, gs=gs)
+        bits = int(codec[1:])
+        if hacc_ok(bits, n, gs, T):
+            return _run_hacc(codec, [_as_f16_rows(x2, n)], arrs, hi - lo, n, gs)
+        return mx.quantized_matmul(
+            _as_f16_rows(x2, n), *arrs, transpose=True, group_size=gs, bits=bits
+        ).astype(mx.float32)
+
     def _raw_logits(self, x2):
+        if self.head_codec == "tiered":
+            return self.scatter_to_vocab(self._ordered_logits(x2))
         return qlinear_f32(
             x2,
             self.wq,
@@ -1035,10 +1848,47 @@ class FastLMHead:
         )
 
     def _ordered_logits(self, x2):
-        return self._raw_logits(x2)
+        """Logits in tiered row order (`order_mx[j]` is the vocab ID of column `j`)."""
+        import mlx.core as mx
+
+        if self.head_codec != "tiered":
+            return self._raw_logits(x2)
+        parts = [self._tier_logits(t, x2) for t in self._tiers if t[1] > t[0]]
+        return parts[0] if len(parts) == 1 else mx.concatenate(parts, axis=-1)
 
     def scatter_to_vocab(self, z_ordered):
+        if self.head_codec == "tiered":
+            return z_ordered[..., self.inv_order]
         return z_ordered
+
+    def _fused_argmax(self, x2):
+        """Ordered-row argmax `int32[T]` via the 1-launch LM head + argmax kernel (`T <= 32`)."""
+        _ensure_upstream()
+        import mlx.core as mx
+        from runtime_mlx.inkling import fast_kernels as fk
+
+        n = self.hidden_size
+        x16 = _as_f16_rows(x2, n)
+        T = int(x16.shape[0])
+        V, sg = self.vocab_size, self.ARGMAX_SG
+
+        def blk(t0: int, tb: int):
+            kern, rpt = make_fused_lmhead_argmax_kernel(self._am_tiers, n, tb, sg)
+            ntg = (V + rpt - 1) // rpt
+            xb = x16 if (t0 == 0 and tb == T) else x16[t0 : t0 + tb]
+            out_v, out_i = kern(
+                inputs=[xb.reshape(-1), *self._am_bufs, fk._u32(V, ntg, *self._am_ends)],
+                grid=(ntg * sg * 32, 1, 1),
+                threadgroup=(sg * 32, 1, 1),
+                output_shapes=[(tb, ntg), (tb, ntg)],
+                output_dtypes=[mx.float32, mx.uint32],
+            )
+            best = mx.argmax(out_v, axis=-1)
+            return mx.take_along_axis(out_i, best[:, None], axis=-1)[:, 0].astype(mx.int32)
+
+        if T <= 8:
+            return blk(0, T)
+        return mx.concatenate([blk(t0, min(8, T - t0)) for t0 in range(0, T, 8)], axis=0)
 
     def __call__(self, h):
         _ensure_upstream()
@@ -1050,14 +1900,93 @@ class FastLMHead:
 
     def ordered_logits(self, h):
         B, T, H = h.shape
-        return self._raw_logits(h.reshape(B * T, H)).reshape(B, T, -1)
+        return self._ordered_logits(h.reshape(B * T, H)).reshape(B, T, -1)
 
     def argmax(self, h):
+        """Canonical vocab argmax; `T <= 32` (tiered, or `exact_rows`) uses the fused kernel."""
         import mlx.core as mx
 
         B, T, H = h.shape
-        raw = self._raw_logits(h.reshape(B * T, H))
+        x2 = h.reshape(B * T, H)
+        fused = self._am_tiers is not None and (self.head_codec == "tiered" or self.exact_rows)
+        if fused and 1 <= B * T <= 32:
+            idx = self._fused_argmax(x2)
+            if self.head_codec == "tiered":
+                idx = self.order_mx[idx]
+            return idx.reshape(B, T)
+        if self.head_codec == "tiered":
+            idx = mx.argmax(self._ordered_logits(x2), axis=-1)
+            return self.order_mx[idx].astype(mx.int32).reshape(B, T)
+        raw = self._raw_logits(x2)
         return mx.argmax(raw, axis=-1).astype(mx.int32).reshape(B, T)
+
+    # ------------------------------------------------------------------ shortlist rows
+
+    def _dequant_ord_rows(self, ord_idx: np.ndarray):
+        """float16 `[k, H]` weights of tiered rows `ord_idx` (any tier mix, original order)."""
+        import mlx.core as mx
+
+        from .fast_repack import lm2_dequant_mx
+
+        parts, positions = [], []
+        for ti, pos, local in _tier_partition(ord_idx, [t[1] for t in self._tiers]):
+            _, _, codec, gs, arrs = self._tiers[ti]
+            sel = mx.array(local)
+            if codec == "lm2":
+                w = lm2_dequant_mx(arrs[0][sel], arrs[1][sel], gs=gs)
+            else:
+                w = mx.dequantize(*(a[sel] for a in arrs), group_size=gs, bits=int(codec[1:]))
+            parts.append(w.astype(mx.float16))
+            positions.append(pos)
+        perm = _restore_order(positions)
+        out = parts[0] if len(parts) == 1 else mx.concatenate(parts, axis=0)
+        return out if perm is None else out[mx.array(perm)]
+
+    def _requant_rows(self, ord_idx: np.ndarray, bits: int, gs: int):
+        """Dequantize tiered rows and `mx.quantize` them at `(bits, gs)` in bounded chunks."""
+        import mlx.core as mx
+
+        chunks = []
+        for c0 in range(0, int(ord_idx.size), self.REQUANT_ROWS):
+            q = mx.quantize(self._dequant_ord_rows(ord_idx[c0 : c0 + self.REQUANT_ROWS]), group_size=gs, bits=bits)
+            mx.eval(*q)
+            chunks.append(q)
+        if len(chunks) == 1:
+            return chunks[0]
+        return tuple(mx.concatenate(group, axis=0) for group in zip(*chunks))
+
+    def extract_shortlist_rows(self, sel_ids: np.ndarray | Sequence[int], *, bits: int = 4, gs: int = 128):
+        """`(wq, sc, bi, sel_mx)` at `(bits, gs)` for canonical vocab IDs `sel_ids`, in the given order.
+
+        Rows already stored at `(bits, gs)` (legacy slab, or tiered Tier 0) are gathered
+        without requantization; only the remaining rows are dequantized and re-quantized.
+        """
+        import mlx.core as mx
+
+        sel = np.asarray(sel_ids, dtype=np.int32).reshape(-1)
+        if sel.size == 0:
+            raise ValueError("no shortlist IDs")
+        if int(sel.min()) < 0 or int(sel.max()) >= self.vocab_size:
+            raise ValueError(f"shortlist IDs must lie in [0, {self.vocab_size})")
+        bits, gs = int(bits), int(gs)
+        sel_mx = mx.array(sel)
+        ord_idx = self._vocab_to_ord_np[sel]
+        lo, hi, codec, t_gs, arrs = self._tiers[0]
+        direct = codec == _Q_CODEC.get(bits, f"q{bits}") and t_gs == gs
+        fast = (ord_idx < hi) if direct else np.zeros(sel.size, dtype=bool)
+        if fast.all():
+            o = mx.array(ord_idx)
+            return arrs[0][o], arrs[1][o], arrs[2][o], sel_mx
+        if not fast.any():
+            return (*self._requant_rows(ord_idx, bits, gs), sel_mx)
+        p_fast, p_slow = np.flatnonzero(fast), np.flatnonzero(~fast)
+        o = mx.array(ord_idx[p_fast])
+        slow = self._requant_rows(ord_idx[p_slow], bits, gs)
+        perm = _restore_order([p_fast, p_slow])
+        out = tuple(mx.concatenate([a[o], s], axis=0) for a, s in zip(arrs, slow))
+        if perm is not None:
+            out = tuple(a[mx.array(perm)] for a in out)
+        return (*out, sel_mx)
 
     def _shortlist_key(
         self,
@@ -1102,24 +2031,10 @@ class FastLMHead:
             if sel_ids.size == 0:
                 raise ValueError("no valid proposal IDs")
 
-        sel_mx = mx.array(sel_ids, dtype=mx.int32)
-        if int(bits) == self.bits and self.gs == 64:
-            wq_sub = self.wq[sel_mx]
-            sc_sub = self.sc[sel_mx]
-            bi_sub = self.bi[sel_mx]
-            qbits = self.bits
-        else:
-            w_deq = mx.dequantize(
-                self.wq[sel_mx],
-                self.sc[sel_mx],
-                self.bi[sel_mx],
-                group_size=self.gs,
-                bits=self.bits,
-            ).astype(mx.float16)
-            wq_sub, sc_sub, bi_sub = mx.quantize(w_deq, group_size=64, bits=int(bits))
-            qbits = int(bits)
+        # Draft heads run `mx.quantized_matmul(..., group_size=64)`.
+        wq_sub, sc_sub, bi_sub, sel_mx = self.extract_shortlist_rows(sel_ids, bits=int(bits), gs=64)
         mx.eval(wq_sub, sc_sub, bi_sub, sel_mx)
-        entry = (wq_sub, sc_sub, bi_sub, sel_mx, qbits)
+        entry = (wq_sub, sc_sub, bi_sub, sel_mx, int(bits))
         dict.__setitem__(self._draft_cache, key, entry)
         return entry
 
@@ -1510,6 +2425,12 @@ class FastMoE:
             ).astype(mx.float32).reshape(T * 8, 2304)
 
         prev = cache.get_conv_prev(cache_slot, 3, 2304)
+        if _hist_mode(cache, T):
+            out, hist = moe_wsum_sconv4_res_hist(
+                y_dn, w_norm, prev, post_mlp_conv_w, residual, T, tree_lag=tree_lag
+            )
+            _set_conv_hist(cache, cache_slot, 3, hist, T)
+            return out
         out, new_prev, raw_sum = fk.moe_wsum_sconv4_res_fused(
             y_dn, w_norm, prev, post_mlp_conv_w, residual, T, tree_lag=tree_lag
         )
@@ -1550,40 +2471,15 @@ class FastDecoderLayer:
 
         st = dict(mx.load(str(layer_path)))
 
-        # QKV layout in safetensors: q[0:3072], k[3072:4096], v[4096:5120], rel[5120:5504], o_gate[5504:8576]
-        qkv_wq, qkv_sc, qkv_bi = st["qkv.wq"], st["qkv.sc"], st["qkv.bi"]
-        if self.is_sliding:
-            # Shared-input sliding visits use 1 matmul against qkv_all [8576, 2304]
-            self.qkv_all = (qkv_wq, qkv_sc, qkv_bi)
-            if self.is_loop:
-                # Loop sliding passes 1 & 2 have split Q/K/V inputs (via message gates) -> 3 matmuls
-                self.qro = (
-                    mx.concatenate([qkv_wq[:3072], qkv_wq[5120:]], axis=0),
-                    mx.concatenate([qkv_sc[:3072], qkv_sc[5120:]], axis=0),
-                    mx.concatenate([qkv_bi[:3072], qkv_bi[5120:]], axis=0),
-                )
-                self.k_proj = (qkv_wq[3072:4096], qkv_sc[3072:4096], qkv_bi[3072:4096])
-                self.v_proj = (qkv_wq[4096:5120], qkv_sc[4096:5120], qkv_bi[4096:5120])
-            else:
-                self.qro = self.k_proj = self.v_proj = None
-        else:
-            # Global layers always use split Q/K/V -> materialize split slices and free qkv_all
-            self.qkv_all = None
-            self.qro = (
-                mx.concatenate([qkv_wq[:3072], qkv_wq[5120:]], axis=0),
-                mx.concatenate([qkv_sc[:3072], qkv_sc[5120:]], axis=0),
-                mx.concatenate([qkv_bi[:3072], qkv_bi[5120:]], axis=0),
-            )
-            self.k_proj = (
-                mx.contiguous(qkv_wq[3072:4096]),
-                mx.contiguous(qkv_sc[3072:4096]),
-                mx.contiguous(qkv_bi[3072:4096]),
-            )
-            self.v_proj = (
-                mx.contiguous(qkv_wq[4096:5120]),
-                mx.contiguous(qkv_sc[4096:5120]),
-                mx.contiguous(qkv_bi[4096:5120]),
-            )
+        # QKV layout in safetensors: q[0:3072], k[3072:4096], v[4096:5120], rel[5120:5504], o_gate[5504:8576].
+        # ONE resident copy for every layer: shared-input visits run 1 matmul, split-input visits
+        # (loop passes 1-2, global layers) run the 1-launch fused split-QKV kernel; `T > 32`
+        # prefill / non-exact visits use zero-copy row views (q, k, v, rel+o_gate).
+        self.qkv_all = (st["qkv.wq"], st["qkv.sc"], st["qkv.bi"])
+        self.qkv_views = {
+            name: tuple(a[lo:hi] for a in self.qkv_all)
+            for name, (lo, hi) in (("q", (0, 3072)), ("k", K_ROWS), ("v", V_ROWS), ("ro", (5120, QKV_ROWS)))
+        }
 
         self.o_proj = (st["o.wq"], st["o.sc"], st["o.bi"])
 
@@ -1646,13 +2542,9 @@ class FastDecoderLayer:
             self.post_attn_conv_w,
             self.post_mlp_conv_w,
             *self.moe.resident_arrays(),
+            *self.qkv_all,
+            *(a for view in self.qkv_views.values() for a in view),  # zero-copy row views
         ]
-        if self.qkv_all is not None:
-            to_eval.extend(self.qkv_all)
-        if self.qro is not None:
-            to_eval.extend(self.qro)
-            to_eval.extend(self.k_proj)
-            to_eval.extend(self.v_proj)
         if self.attn_in_q is not None:
             to_eval.append(self.attn_in_q)
         if self.is_sliding:
@@ -1820,6 +2712,7 @@ class FastDecoderLayer:
         # 1+2+3. AttnRes + optional message gates + LayerNorm + zero-RHT QKV/Rel/O_Gate + Q/Rel clip + KV conv/norm
         kp = cache.get_conv_prev(cache_slot, 0, 1024)
         vp = cache.get_conv_prev(cache_slot, 1, 1024)
+        hist = _hist_mode(cache, T)
 
         if self.is_sliding and messages is None:
             # Shared-input sliding layer: 1 matmul -> 1-launch qkv_rel_prep_sliding_fused!
@@ -1837,7 +2730,8 @@ class FastDecoderLayer:
                 exact_rows=self.exact_rows,
             )  # float32[T, 8576]
             o_gate_raw = y_qkv[:, 5504:8576]
-            q, rel_st, kv_f16, new_kp, new_vp = qkv_rel_prep_sliding_fused(
+            prep = qkv_rel_prep_sliding_hist if hist else qkv_rel_prep_sliding_fused
+            q, rel_st, kv_f16, k_state, v_state = prep(
                 y_qkv,
                 self.q_scale,
                 self.rel_scale,
@@ -1850,10 +2744,14 @@ class FastDecoderLayer:
                 cfg.rel_l2_clip_threshold,
                 tree_lag=tree_lag,
             )
-            cache.set_conv_after(cache_slot, 0, kp, y_qkv[:, 3072:4096].reshape(1, T, 1024), new_kp)
-            cache.set_conv_after(cache_slot, 1, vp, y_qkv[:, 4096:5120].reshape(1, T, 1024), new_vp)
+            if hist:
+                _set_conv_hist(cache, cache_slot, 0, k_state, T)
+                _set_conv_hist(cache, cache_slot, 1, v_state, T)
+            else:
+                cache.set_conv_after(cache_slot, 0, kp, y_qkv[:, 3072:4096].reshape(1, T, 1024), k_state)
+                cache.set_conv_after(cache_slot, 1, vp, y_qkv[:, 4096:5120].reshape(1, T, 1024), v_state)
         else:
-            # Split Q/K/V inputs (loop sliding passes 1-2 OR any global layer): 3 matmuls (`qro`, `k`, `v`)!
+            # Split Q/K/V inputs (loop sliding passes 1-2 OR any global layer): fused split-QKV kernel.
             if self.is_sliding:
                 h_a = block_attn_res_fused(self.attn_in_q, blocks_cat, n_blocks, h)[0]
                 fg_mg3 = self._msg_gate(h_a, messages[:3], self.qkv_dh3, self.qkv_dm3, self.qkv_fm3)
@@ -1879,19 +2777,28 @@ class FastDecoderLayer:
                     k_in = rms_norm(qkv_h[1], self.k_in_ln, cfg.rms_norm_eps)
                     v_in = rms_norm(qkv_h[2], self.v_in_ln, cfg.rms_norm_eps)
 
-            y_qro = qlinear_f32(
-                q_in, *self.qro, bits=self.attn_bits, gs=self.attn_gs, exact_rows=self.exact_rows
-            )  # [T, 6528] = [q(3072), rel(384), o_gate(3072)]
-            k_raw = qlinear_f32(
-                k_in, *self.k_proj, bits=self.attn_bits, gs=self.attn_gs, exact_rows=self.exact_rows
-            )  # [T, 1024]
-            v_raw = qlinear_f32(
-                v_in, *self.v_proj, bits=self.attn_bits, gs=self.attn_gs, exact_rows=self.exact_rows
-            )  # [T, 1024]
+            if self.exact_rows and hacc_ok(self.attn_bits, int(q_in.shape[-1]), self.attn_gs, T):
+                # 1 launch for all 8576 rows (row blocks read q_in / k_in / v_in).
+                y_qkv = fused_split_qkv_f32(
+                    q_in, k_in, v_in, *self.qkv_all, bits=self.attn_bits, gs=self.attn_gs
+                )  # float32[T, 8576]
+                q_raw = y_qkv[:, 0:3072]
+                k_raw = y_qkv[:, 3072:4096]
+                v_raw = y_qkv[:, 4096:5120]
+                rel_raw = y_qkv[:, 5120:5504]
+                o_gate_raw = y_qkv[:, 5504:8576]
+            else:
+                def lin(x, name):
+                    return qlinear_f32(
+                        x, *self.qkv_views[name], bits=self.attn_bits, gs=self.attn_gs, exact_rows=self.exact_rows
+                    )
 
-            q_raw = y_qro[:, 0:3072]
-            rel_raw = y_qro[:, 3072:3456]
-            o_gate_raw = y_qro[:, 3456:6528]
+                q_raw = lin(q_in, "q")  # [T, 3072]
+                k_raw = lin(k_in, "k")  # [T, 1024]
+                v_raw = lin(v_in, "v")  # [T, 1024]
+                y_ro = lin(q_in, "ro")  # [T, 3456] = [rel(384), o_gate(3072)]
+                rel_raw = y_ro[:, 0:384]
+                o_gate_raw = y_ro[:, 384:3456]
 
             q, rel_st = q_rel_clip_fused(
                 q_raw,
@@ -1908,18 +2815,24 @@ class FastDecoderLayer:
                 tree_depth=tree_depth,
             )
             if self.is_sliding:
-                kv_f16, new_kp, new_vp = kv_sconv4_norm_fused(
+                kv_conv = kv_sconv4_norm_hist if hist else kv_sconv4_norm_fused
+                kv_f16, k_state, v_state = kv_conv(
                     kp, k_raw, self.k_conv_w, vp, v_raw, self.v_conv_w,
                     T, cfg.qk_l2_clip_threshold, tree_lag=tree_lag,
                 )
             else:
-                kv_f16, new_kp, new_vp = kv_dyn_sconv4_norm_fused(
+                kv_conv = kv_dyn_sconv4_norm_hist if hist else kv_dyn_sconv4_norm_fused
+                kv_f16, k_state, v_state = kv_conv(
                     kp, k_raw, k_in, self.k_dyn_st, self.k_dyn_pr_f16,
                     vp, v_raw, v_in, self.v_dyn_st, self.v_dyn_pr_f16,
                     T, cfg.qk_l2_clip_threshold, tree_lag=tree_lag,
                 )
-            cache.set_conv_after(cache_slot, 0, kp, k_raw.reshape(1, T, 1024), new_kp)
-            cache.set_conv_after(cache_slot, 1, vp, v_raw.reshape(1, T, 1024), new_vp)
+            if hist:
+                _set_conv_hist(cache, cache_slot, 0, k_state, T)
+                _set_conv_hist(cache, cache_slot, 1, v_state, T)
+            else:
+                cache.set_conv_after(cache_slot, 0, kp, k_raw.reshape(1, T, 1024), k_state)
+                cache.set_conv_after(cache_slot, 1, vp, v_raw.reshape(1, T, 1024), v_state)
 
         # 4. KV cache update + exact SDPA
         use_kv_slot = cache_slot if kv_slot is None else kv_slot
@@ -1952,8 +2865,9 @@ class FastDecoderLayer:
             o_in_f16, *self.o_proj, bits=self.attn_bits, gs=self.attn_gs, exact_rows=self.exact_rows
         )
         pa_prev = cache.get_conv_prev(cache_slot, 2, 2304)
+        sconv = short_conv4_res_hist if hist else short_conv4_res_fused
         if self.is_block_boundary:
-            h_post, new_pa = short_conv4_res_fused(
+            h_post, new_pa = sconv(
                 pa_prev, o_out, self.post_attn_conv_w, T, 2304, residual=None, tree_lag=tree_lag
             )
             residual = h_post
@@ -1964,13 +2878,16 @@ class FastDecoderLayer:
             )
             n_local = n_blocks + 1
         else:
-            h_post, new_pa = short_conv4_res_fused(
+            h_post, new_pa = sconv(
                 pa_prev, o_out, self.post_attn_conv_w, T, 2304, residual=block_residual, tree_lag=tree_lag
             )
             residual = h_post
             local_blocks = blocks_cat
             n_local = n_blocks
-        cache.set_conv_after(cache_slot, 2, pa_prev, o_out.reshape(1, T, 2304), new_pa)
+        if hist:
+            _set_conv_hist(cache, cache_slot, 2, new_pa, T)
+        else:
+            cache.set_conv_after(cache_slot, 2, pa_prev, o_out.reshape(1, T, 2304), new_pa)
 
         # 6. Zero-RHT MLP input AttnRes / MsgBlend + Norm
         if messages is None:
@@ -2074,11 +2991,10 @@ class FastModel:
             self.final_in_q,
             self.final_norm_w,
             self.message_in_q,
-            self.lm_head.wq,
-            self.lm_head.sc,
-            self.lm_head.bi,
+            *self.lm_head.resident_arrays(),
             self.embed.gpu_codes,
         )
+        self.head_codec = self.lm_head.head_codec
         del base
         mx.clear_cache()
 

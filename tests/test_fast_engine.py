@@ -120,6 +120,7 @@ class EngineFailClosed(unittest.TestCase):
             self.assertIs(kw["trace"], trace)
             self.assertIs(kw["linear_short"], m5_decode.FAST_M5_LINEAR_SHORT)
             self.assertIs(kw["linear_long"], m5_decode.FAST_M5_LINEAR_LONG)
+            self.assertTrue(kw["adaptive_curve"])
             self.assertEqual(e.stream([5], 4, "fast-linear6"), "dspark")
             kw = fake.stream_dspark.call_args.kwargs
             self.assertEqual(
@@ -605,6 +606,173 @@ class LloydMaxPacking(unittest.TestCase):
             fr.main(["--moe-codec", "q2"])
 
 
+class Phase3RepackAndKernelSource(unittest.TestCase):
+    """CPU-only: v3 repack helpers, CLI defaults, and the generated `hacc` kernel source."""
+
+    def setUp(self):
+        import numpy as np
+
+        from inkbench import fast_model, fast_repack
+
+        self.np, self.fm, self.fr = np, fast_model, fast_repack
+        self.rng = np.random.default_rng(31337)
+
+    def test_format_versions(self):
+        fr = self.fr
+        self.assertEqual(fr.FORMAT_VERSION_V3, "inkling2-fast-lm-v3")
+        self.assertEqual(fr.format_version("lm_mix", "tiered", 3), fr.FORMAT_VERSION_V3)
+        self.assertEqual(fr.format_version("q3", "tiered", 4), fr.FORMAT_VERSION_V3)
+        self.assertEqual(fr.format_version("lm_mix", "q4", 3), fr.FORMAT_VERSION_V3)
+        # Legacy layouts keep their tags.
+        self.assertEqual(fr.format_version("lm_mix", "q4", 4), fr.FORMAT_VERSION_LM)
+        self.assertEqual(fr.format_version("q3", "q4", 4), fr.FORMAT_VERSION)
+
+    def test_head_tier_ends(self):
+        fr = self.fr
+        lamq = [25008, 50016, 75023, 100030, 125037, 150044, 175051, 200058]
+        self.assertEqual(fr.head_tier_ends(lamq, 200058), (100030, 125037, 200058))
+        # 5 buckets: tier 1 falls back to V // 8 rows after t0.
+        self.assertEqual(fr.head_tier_ends([10, 20, 30, 40, 64], 64), (40, 48, 64))
+        # Few buckets: halves / eighths of V.
+        self.assertEqual(fr.head_tier_ends([10, 20, 64], 64), (32, 40, 64))
+        self.assertEqual(fr.head_tier_ends((), 1000), (500, 625, 1000))
+        # Tiny heads: tiers may be empty but stay ordered and within [0, V].
+        self.assertEqual(fr.head_tier_ends((), 4), (2, 2, 4))
+        self.assertEqual(fr.head_tier_ends((), 1), (0, 0, 1))
+        for ends in ([5, 6, 7, 8, 9, 10, 11], [1, 2, 3, 99, 120]):
+            t0, t1, V = fr.head_tier_ends(ends, 50)
+            self.assertTrue(0 <= t0 <= t1 <= V == 50)
+
+    def test_head_meta_fields(self):
+        fr = self.fr
+        self.assertEqual(fr.head_meta_fields("q4", 4, 64), {"head_codec": "q4", "head_bits": 4, "head_gs": 64})
+        meta = fr.head_meta_fields("tiered", 4, 64, (100030, 125037, 200058))
+        self.assertEqual(meta["head_codec"], "tiered")
+        self.assertEqual(meta["head_tier_ends"], [100030, 125037, 200058])
+        self.assertEqual(
+            [meta[k] for k in ("head_t0_bits", "head_t0_gs", "head_t1_bits", "head_t1_gs", "head_t2_gs")],
+            [4, 128, 3, 128, 64],
+        )
+
+    def test_cli_v3_defaults_and_legacy_flags(self):
+        fr = self.fr
+        with patch.object(fr, "repack_all") as run:
+            fr.main([])
+        kw = run.call_args.kwargs
+        self.assertEqual((kw["attn_bits"], kw["attn_gs"], kw["head_codec"]), (4, 128, "tiered"))
+        with patch.object(fr, "repack_all") as run:
+            fr.main(["--attn-bits", "3"])
+        kw = run.call_args.kwargs
+        self.assertEqual((kw["attn_bits"], kw["attn_gs"], kw["head_codec"]), (3, 128, "tiered"))
+        with patch.object(fr, "repack_all") as run:
+            fr.main(["--attn-bits", "4", "--attn-gs", "64", "--head-codec", "q4", "--head-gs", "64"])
+        kw = run.call_args.kwargs
+        self.assertEqual((kw["attn_bits"], kw["attn_gs"], kw["head_codec"], kw["head_gs"]), (4, 64, "q4", 64))
+        with patch("sys.stderr", MagicMock()), self.assertRaises(SystemExit):
+            fr.main(["--head-codec", "lm2"])
+        with self.assertRaisesRegex(ValueError, "head_codec"):
+            fr.repack_all(Path("/nonexistent"), Path("/nonexistent2"), head_codec="q8")
+
+    def test_dense_occupancy_and_dispatch(self):
+        fm = self.fm
+        self.assertEqual([fm.q3_dense_occupancy(t) for t in range(1, 9)], [(4, 1)] * 8)
+        self.assertTrue(fm.hacc_ok(3, 2304, 128, 1))
+        self.assertTrue(fm.hacc_ok(4, 3072, 64, 32))
+        for args in ((4, 2304, 64, 33), (4, 2304, 64, 0), (8, 2304, 64, 4), (3, 2304, 96, 4), (3, 2300, 128, 4)):
+            self.assertFalse(fm.hacc_ok(*args), args)
+
+    def test_hacc_per_token_ops_independent_of_t_blk(self):
+        """Token 0's op sequence at t_blk=8 is line-for-line the t_blk=1 sequence."""
+        fm = self.fm
+        for codec, gs in (("q4", 64), ("q4", 128), ("q3", 128), ("lm2", 64)):
+            texts = {}
+            for tb in (1, 8):
+                src = []
+                fm._emit_hacc_fn(src.append, codec, 2304, gs, tb)
+                texts[tb] = src
+            with self.subTest(codec=codec, gs=gs):
+                tok0 = lambda lines: [ln for ln in lines if "hs0" in ln or "acc0" in ln]  # noqa: E731
+                self.assertEqual(tok0(texts[8]), tok0(texts[1]))
+                self.assertEqual(len(tok0(texts[1])), 1 + 1 + 8 + 1 + 3 + 1)
+                body8 = "\n".join(texts[8])
+                for u in (0, 7):
+                    self.assertEqual(body8.count(f"hs{u} = fma(vh, "), 8)
+                    self.assertEqual(body8.count(f"half4 hs{u} = half4(0.0h);"), 1)
+                    self.assertEqual(
+                        body8.count(f"acc{u} += (float(hs{u}.x) + float(hs{u}.y)) + (float(hs{u}.z) + float(hs{u}.w));"), 1
+                    )
+                    self.assertEqual(body8.count(f"acc{u} += simd_shuffle_xor(acc{u},"), 3)  # lpr = 8
+                self.assertIn("#pragma clang loop unroll(disable)", body8)
+
+    def test_hacc_unpack_matches_packers(self):
+        """Evaluate the generated `half4` weight expressions in Python against the packers."""
+        np, fm, fr = self.np, self.fm, self.fr
+
+        def c_eval(expr, env):
+            env = dict(env, half=lambda v: v, half4=lambda *a: tuple(a), fma=lambda v, s, b: v)
+            return eval(re.sub(r"(\d+)u\b", r"\1", expr), {}, env)
+
+        n = 2304
+        # Q4 (MLX layout: weight j at bits 4*(j % 8) of word j // 8).
+        c4 = self.rng.integers(0, 16, size=n, dtype=np.uint64)
+        w4 = (c4.reshape(-1, 8) << (4 * np.arange(8, dtype=np.uint64))).sum(axis=1).astype(np.uint32)
+        _, vex = fm._hacc_vexprs("q4", 1)
+        for c in range(n // 32):
+            ww = SimpleNamespace(**dict(zip("xyzw", (int(v) for v in w4[4 * c : 4 * c + 4]))))
+            got = [x for q in range(8) for x in c_eval(vex[q], {"ww": ww, "sc_h": 1, "bi_h": 0})]
+            np.testing.assert_array_equal(got, c4[32 * c : 32 * c + 32])
+        # Q3 (MLX 3-bit layout == the LM3 96-bit triple layout).
+        c3 = self.rng.integers(0, 8, size=n, dtype=np.uint8)
+        w3 = fr.pack_lm3_codes(c3[None])[0]
+        _, vex = fm._hacc_vexprs("q3", 2)
+        for c in range(n // 32):
+            env = {f"w{i}": int(w3[3 * c + i]) for i in range(3)}
+            env.update(sc_h=1, bi_h=0)
+            got = [x & 7 for q in range(8) for x in c_eval(vex[q], env)]
+            np.testing.assert_array_equal(got, c3[32 * c : 32 * c + 32])
+        # LM2 via kLM2_BYTE.
+        c2 = self.rng.integers(0, 4, size=n, dtype=np.uint8)
+        w2 = fr.pack_lm2_codes(c2[None])[0]
+        table = fr.lm2_byte_table()
+        lv = np.asarray(fr.LM2_LEVELS)
+        _, vex = fm._hacc_vexprs("lm2", 1)
+        for c in range(n // 32):
+            bs = [SimpleNamespace(**{k: (int(w2[2 * c + i]) >> (8 * j)) & 0xFF for j, k in enumerate("xyzw")}) for i in range(2)]
+            env = {"b0": bs[0], "b1": bs[1], "kLM2_BYTE": table, "sc_h": 1}
+            got = [x for q in range(8) for x in c_eval(vex[q], env)]
+            np.testing.assert_array_equal(got, lv[c2[32 * c : 32 * c + 32]])
+
+    def test_split_qkv_row_blocks(self):
+        fm = self.fm
+        self.assertEqual((fm.QKV_ROWS, fm.K_ROWS, fm.V_ROWS), (8576, (3072, 4096), (4096, 5120)))
+        # The fused kernel's input selection matches the fr.QKV_SLICES layout.
+        self.assertEqual(self.fr.QKV_SLICES["k"], fm.K_ROWS)
+        self.assertEqual(self.fr.QKV_SLICES["v"], fm.V_ROWS)
+        self.assertEqual(self.fr.QKV_SLICES["o_gate"][1], fm.QKV_ROWS)
+
+    def test_tier_partition_and_restore(self):
+        np, fm = self.np, self.fm
+        ends = [5, 5, 12]  # empty middle tier
+        ord_idx = np.asarray([7, 0, 11, 4, 5, 2], dtype=np.int32)
+        parts = fm._tier_partition(ord_idx, ends)
+        self.assertEqual([p[0] for p in parts], [0, 2])
+        np.testing.assert_array_equal(parts[0][1], [1, 3, 5])
+        np.testing.assert_array_equal(parts[0][2], [0, 4, 2])
+        np.testing.assert_array_equal(parts[1][1], [0, 2, 4])
+        np.testing.assert_array_equal(parts[1][2], [2, 6, 0])
+        perm = fm._restore_order([p[1] for p in parts])
+        cat = np.concatenate([p[2] + (0 if p[0] == 0 else 5) for p in parts])
+        np.testing.assert_array_equal(cat[perm], ord_idx)
+        self.assertIsNone(fm._restore_order([np.arange(3), np.arange(3, 5)]))
+
+    def test_tier_bits_gs(self):
+        fm = self.fm
+        arr = lambda *s: SimpleNamespace(shape=s)  # noqa: E731
+        self.assertEqual(fm._tier_bits_gs(arr(10, 288), arr(10, 18), 2304), (4, 128))
+        self.assertEqual(fm._tier_bits_gs(arr(10, 216), arr(10, 18), 2304), (3, 128))
+        self.assertEqual(fm._tier_bits_gs(arr(10, 288), arr(10, 36), 2304), (4, 64))
+
+
 def normalize(text):
     return " ".join(re.findall(r"[a-z0-9]+", text.lower()))
 
@@ -839,6 +1007,316 @@ class MetalKernelExactness(unittest.TestCase):
                         self.assertEqual(float(np.max(np.abs(got - y1))), 0.0)
                         np.testing.assert_array_equal(got.view(np.uint32), y1.view(np.uint32))
                         self.assertLess(float(np.max(np.abs(y1 - ref))), 1e-3)
+
+    # ------------------------------------------------------------------ Phase 3
+
+    def _np(self, a):
+        self.mx.eval(a)
+        return self.np.asarray(a)
+
+    def _assert_bits_equal(self, a, b, msg=""):
+        np = self.np
+        a, b = np.ascontiguousarray(np.asarray(a)), np.ascontiguousarray(np.asarray(b))
+        self.assertEqual(a.shape, b.shape, msg)
+        self.assertEqual(float(np.max(np.abs(a.astype(np.float64) - b.astype(np.float64)))), 0.0, msg)
+        np.testing.assert_array_equal(a.view(np.uint8), b.view(np.uint8), msg)
+
+    def _affine(self, m, n, bits, gs, scale=0.03):
+        mx = self.mx
+        w = mx.array(self.rng.normal(0.0, scale, size=(m, n)).astype(self.np.float16))
+        return mx.quantize(w, group_size=gs, bits=bits)
+
+    def _lm2(self, m, n, gs=64):
+        np, mx, fr = self.np, self.mx, self.fr
+        codes = self.rng.integers(0, 4, size=(m, n), dtype=np.uint8)
+        sc = self.rng.uniform(0.005, 0.03, size=(m, n // gs)).astype(np.float16)
+        return mx.array(fr.pack_lm2_codes(codes)), mx.array(sc), fr.lm_dequant_np(fr.pack_lm2_codes(codes), sc, n, "lm2")
+
+    def _check_rows(self, run, X, ref=None, tol=None):
+        """`run(X[:T])` rows equal `run(X[t:t+1])` bit-for-bit for T in 2, 4, 8, 12."""
+        singles = [self._np(run(X[t : t + 1]))[0] for t in range(X.shape[0])]
+        for T in (2, 4, 8, 12):
+            yT = self._np(run(X[:T]))
+            for t in range(T):
+                with self.subTest(T=T, t=t):
+                    self._assert_bits_equal(yT[t], singles[t])
+        if ref is not None:
+            got = self.np.stack(singles).astype(self.np.float64)
+            rel = float(self.np.max(self.np.abs(got - ref)) / (self.np.max(self.np.abs(ref)) + 1e-12))
+            self.assertLess(rel, tol)
+        return singles
+
+    def test_metal_hacc_dense_row_exact(self):
+        """Q4 / Q3 / LM2 `hacc` dense kernels: T=1 vs T=2..12 to the bit, close to fp64 reference."""
+        np, mx, fm = self.np, self.mx, self.fm
+        m = 300  # not a multiple of rows-per-threadgroup
+        for n in (2304, 3072):
+            X = self._x_f16(12, n)
+            for bits, gs in ((4, 64), (4, 128), (3, 128)):
+                wq, sc, bi = self._affine(m, n, bits, gs)
+                dense = np.asarray(mx.dequantize(wq, sc, bi, group_size=gs, bits=bits).astype(mx.float32)).astype(np.float64)
+                with self.subTest(n=n, bits=bits, gs=gs):
+                    self._check_rows(
+                        lambda x: fm.qlinear_f32(mx.array(x), wq, sc, bi, bits=bits, gs=gs, exact_rows=True),
+                        X, X.astype(np.float64) @ dense.T, 2e-2,
+                    )
+            wq2, sc2, dense2 = self._lm2(m, n)
+            with self.subTest(n=n, codec="lm2"):
+                self._check_rows(lambda x: fm.lm2_linear_f32(mx.array(x), wq2, sc2, gs=64), X,
+                                 X.astype(np.float64) @ dense2.T.astype(np.float64), 2e-2)
+
+    def test_metal_fused_split_qkv_exact(self):
+        """1-launch split QKV == the 3 dense projections it replaces, bit-for-bit, and T=1 vs T=8."""
+        np, mx, fm = self.np, self.mx, self.fm
+        n = 2304
+        for bits, gs in ((3, 128), (4, 64)):
+            wq, sc, bi = self._affine(fm.QKV_ROWS, n, bits, gs)
+            xs = [self._x_f16(8, n) for _ in range(3)]
+
+            def fused(T, t0=0):
+                return self._np(fm.fused_split_qkv_f32(*(mx.array(x[t0 : t0 + T]) for x in xs), wq, sc, bi, bits=bits, gs=gs))
+
+            def dense(x):
+                return self._np(fm.qlinear_f32(mx.array(x), wq, sc, bi, bits=bits, gs=gs, exact_rows=True))
+
+            y8 = fused(8)
+            yq, yk, yv = (dense(x) for x in xs)
+            want = np.concatenate([yq[:, :3072], yk[:, 3072:4096], yv[:, 4096:5120], yq[:, 5120:]], axis=1)
+            with self.subTest(bits=bits):
+                self._assert_bits_equal(y8, want)
+                for t in range(8):
+                    self._assert_bits_equal(fused(1, t)[0], y8[t])
+
+    def _tiered_base(self, V=1000, ends=(400, 600), n=2304):
+        """Synthetic tiered lm_head arrays (`lm_head.t*`, order, inv_order, tier_ends)."""
+        np, mx, fr = self.np, self.mx, self.fr
+        e0, e1 = ends
+        W = self.rng.normal(0.0, 0.03, size=(V, n)).astype(np.float32)
+        order = self.rng.permutation(V).astype(np.int32)
+        inv = np.empty(V, dtype=np.int32)
+        inv[order] = np.arange(V, dtype=np.int32)
+        base = {}
+
+        def put(prefix, arrs, names, cols):
+            if arrs is None:
+                arrs = [mx.zeros((1, c), dtype=d) for c, d in cols]
+            for nm, a in zip(names, arrs):
+                base[f"lm_head.{prefix}.{nm}"] = a
+
+        put("t0", mx.quantize(mx.array(W[:e0].astype(np.float16)), group_size=128, bits=4), ("wq", "sc", "bi"), None)
+        put("t1", mx.quantize(mx.array(W[e0:e1].astype(np.float16)), group_size=128, bits=3) if e1 > e0 else None,
+            ("wq", "sc", "bi"), [(n * 3 // 32, mx.uint32), (n // 128, mx.float16), (n // 128, mx.float16)])
+        put("t2", fr.quantize_pack_lm2(mx.array(W[e1:]), 64), ("wq", "sc"), None)
+        base["lm_head.order"] = mx.array(order)
+        base["lm_head.inv_order"] = mx.array(inv)
+        base["lm_head.bucket_order"] = mx.array(order)
+        base["lm_head.tier_ends"] = mx.array(np.asarray([e0, e1, V], dtype=np.int32))
+        mx.eval(*base.values())
+        return base, order, inv
+
+    def test_metal_tiered_lm_head_logits_and_argmax(self):
+        np, mx, fm = self.np, self.mx, self.fm
+        for ends in ((400, 600), (400, 400)):  # second: empty Tier 1 placeholder
+            base, order, inv = self._tiered_base(ends=ends)
+            head = fm.FastLMHead(base, 30.0, 2304, exact_rows=True)
+            self.assertEqual(head.head_codec, "tiered")
+            self.assertEqual((head.t0_bits, head.t0_gs, head.t1_bits, head.t1_gs, head.t2_gs), (4, 128, 3, 128, 64))
+            self.assertEqual((head.t0_end, head.t1_end, head.vocab_size), (*ends, 1000))
+            # Steer tokens toward rows in every tier (incl. tier boundaries).
+            rows = [0, ends[0] - 1, ends[0], ends[1], 999, 517, 3, 870]
+            w_ord = np.asarray(head._dequant_ord_rows(np.asarray(rows, dtype=np.int32)).astype(mx.float32))
+            X = (w_ord / np.linalg.norm(w_ord, axis=1, keepdims=True) * 8.0).astype(np.float16)
+            X = X + self._x_f16(8, 2304) * np.float16(0.05)
+            h = mx.array(X.astype(np.float32))[None]
+
+            with self.subTest(ends=ends, check="ordered rows exact"):
+                ordered = self._np(head.ordered_logits(h))[0]
+                for t in range(8):
+                    self._assert_bits_equal(ordered[t], self._np(head.ordered_logits(h[:, t : t + 1]))[0, 0])
+            with self.subTest(ends=ends, check="canonical scatter"):
+                raw = self._np(head._raw_logits(h[0]))
+                self._assert_bits_equal(raw, ordered[:, inv])
+            with self.subTest(ends=ends, check="argmax"):
+                am8 = self._np(head.argmax(h))[0]
+                am1 = [int(self._np(head.argmax(h[:, t : t + 1]))[0, 0]) for t in range(8)]
+                self.assertEqual(am8.tolist(), am1)
+                self.assertEqual(am8.tolist(), order[np.argmax(ordered, axis=-1)].tolist())
+                self.assertEqual(am8.tolist(), np.argmax(self._np(head(h))[0], axis=-1).tolist())
+                self.assertEqual(am8.tolist(), order[rows].tolist())  # steering landed in each tier
+                # T > 8 chunks, and T > 32 falls back to logits.
+                h40 = mx.concatenate([h] * 5, axis=1)
+                self.assertEqual(self._np(head.argmax(h40))[0].tolist(), am8.tolist() * 5)
+                self.assertEqual(self._np(head.argmax(h40[:, :24]))[0].tolist(), am8.tolist() * 3)
+
+    def test_metal_legacy_q4_head_fused_argmax(self):
+        np, mx, fm = self.np, self.mx, self.fm
+        wq, sc, bi = self._affine(777, 2304, 4, 64)
+        base = {"lm_head.wq": wq, "lm_head.sc": sc, "lm_head.bi": bi}
+        head = fm.FastLMHead(base, 30.0, 2304, bits=4, gs=64, exact_rows=True)
+        self.assertEqual(head.head_codec, "q4")
+        h = mx.array(self._x_f16(8, 2304).astype(np.float32))[None]
+        want = np.argmax(self._np(head._raw_logits(h[0])), axis=-1)
+        self.assertEqual(self._np(head.argmax(h))[0].tolist(), want.tolist())
+        sel = np.asarray([5, 700, 2, 2], dtype=np.int32)
+        got = head.extract_shortlist_rows(sel, bits=4, gs=64)
+        for a, b in zip(got[:3], (wq, sc, bi)):
+            self._assert_bits_equal(self._np(a), self._np(b)[sel])
+        self.assertEqual(self._np(got[3]).tolist(), sel.tolist())
+
+    def test_metal_extract_shortlist_rows(self):
+        np, mx, fm = self.np, self.mx, self.fm
+        base, order, inv = self._tiered_base()
+        head = fm.FastLMHead(base, 30.0, 2304, exact_rows=True)
+        t0w = [self._np(a) for a in head.t0]
+        all_t0 = order[[3, 0, 399, 10]]
+        mixed = order[[3, 450, 999, 0, 650, 599, 400]]  # tiers 0, 1, 2, 0, 2, 1, 1
+        # Zero-copy Tier 0 gather.
+        wq, sc, bi, sel = head.extract_shortlist_rows(all_t0, bits=4, gs=128)
+        for a, b in zip((wq, sc, bi), t0w):
+            self._assert_bits_equal(self._np(a), b[inv[all_t0]])
+        self.assertEqual(self._np(sel).tolist(), all_t0.tolist())
+        # Mixed tiers: Tier 0 rows untouched, others requantized from their own codec, in order.
+        wq, sc, bi, sel = head.extract_shortlist_rows(mixed, bits=4, gs=128)
+        ordi = inv[mixed]
+        ref = mx.quantize(head._dequant_ord_rows(ordi), group_size=128, bits=4)
+        for k, (a, r) in enumerate(zip((wq, sc, bi), ref)):
+            a, r = self._np(a), self._np(r)
+            for i, o in enumerate(ordi):
+                self._assert_bits_equal(a[i], t0w[k][o] if o < 400 else r[i])
+        # Other (bits, gs): everything requantized; dequant stays close to the source rows.
+        wq, sc, bi, _ = head.extract_shortlist_rows(mixed, bits=4, gs=64)
+        deq = self._np(mx.dequantize(wq, sc, bi, group_size=64, bits=4).astype(mx.float32))
+        src = self._np(head._dequant_ord_rows(ordi).astype(mx.float32))
+        self.assertLess(float(np.max(np.abs(deq - src))), 0.05)
+        # Draft head helpers keep working in tiered mode.
+        entry = head._ensure_draft_head(shortlist_ids=mixed)
+        self.assertEqual(entry[4], 4)
+        self.assertEqual(self._np(entry[3]).tolist(), sorted(mixed.tolist()))
+        with self.assertRaises(ValueError):
+            head.extract_shortlist_rows([1000])
+
+    # ---- conv history kernels
+
+    def _conv_cases(self):
+        self.fm._ensure_upstream()
+        from runtime_mlx.inkling import fast_kernels as fk
+
+        yield 2, None, "linear2"
+        yield 5, None, "linear5"
+        yield 8, None, "linear8"
+        yield 20, None, "linear20"  # upstream float4-tiled MoE path
+        for parents in ((-1, 0, 0, 1, 1, 2, 5, 3), (-1, 0, 1, 2, 3)):
+            yield len(parents), fk.make_tree_spec(parents)["lag_mx"], f"tree{len(parents)}"
+
+    def _f32(self, *shape, scale=1.0):
+        return self.mx.array((self.rng.standard_normal(shape) * scale).astype(self.np.float32))
+
+    def _check_hist(self, hist, prev, raw, T, new_prev=None):
+        np = self.np
+        want = np.concatenate([self._np(prev).reshape(1, 3, -1), self._np(raw).reshape(1, T, -1)], axis=1)
+        self._assert_bits_equal(self._np(hist), want)
+        if new_prev is not None:
+            self._assert_bits_equal(self._np(hist)[:, T : T + 3], self._np(new_prev))
+
+    def test_metal_hist_conv_kernels_match_upstream(self):
+        mx, fm = self.mx, self.fm
+        fm._ensure_upstream()
+        from runtime_mlx.inkling import fast_kernels as fk
+
+        for T, lag, name in self._conv_cases():
+            kp, vp = self._f32(1, 3, 1024), self._f32(1, 3, 1024)
+            kw, vw = self._f32(4, 1024, scale=0.3), self._f32(4, 1024, scale=0.3)
+            with self.subTest(kernel="qkv_rel_prep_sliding", case=name):
+                y = self._f32(T, 8576)
+                qs, rs = self._f32(3072, scale=0.5), self._f32(384, scale=0.5)
+                ref = fk.qkv_rel_prep_sliding_fused(y, qs, rs, kp, kw, vp, vw, T, 4.0, 2.0, tree_lag=lag)
+                got = fm.qkv_rel_prep_sliding_hist(y, qs, rs, kp, kw, vp, vw, T, 4.0, 2.0, tree_lag=lag)
+                for a, b in zip(got[:3], ref[:3]):
+                    self._assert_bits_equal(self._np(a), self._np(b))
+                self._check_hist(got[3], kp, y[:, 3072:4096], T, ref[3])
+                self._check_hist(got[4], vp, y[:, 4096:5120], T, ref[4])
+            with self.subTest(kernel="kv_sconv4_norm", case=name):
+                kr, vr = self._f32(T, 1024), self._f32(T, 1024)
+                ref = fk.kv_sconv4_norm_fused(kp, kr, kw, vp, vr, vw, T, 4.0, tree_lag=lag)
+                got = fm.kv_sconv4_norm_hist(kp, kr, kw, vp, vr, vw, T, 4.0, tree_lag=lag)
+                self._assert_bits_equal(self._np(got[0]), self._np(ref[0]))
+                self._check_hist(got[1], kp, kr, T, ref[1])
+                self._check_hist(got[2], vp, vr, T, ref[2])
+            with self.subTest(kernel="kv_dyn_sconv4_norm", case=name):
+                kr, vr = self._f32(T, 1024), self._f32(T, 1024)
+                ki, vi = self._f32(T, 2304), self._f32(T, 2304)
+                kst, vst = self._f32(4, 1024, scale=0.3), self._f32(4, 1024, scale=0.3)
+                kpr = self._f32(32, 2304, scale=0.01).astype(mx.float16)
+                vpr = self._f32(32, 2304, scale=0.01).astype(mx.float16)
+                args = (kp, kr, ki, kst, kpr, vp, vr, vi, vst, vpr, T, 4.0)
+                ref = fk.kv_dyn_sconv4_norm_fused(*args, tree_lag=lag)
+                got = fm.kv_dyn_sconv4_norm_hist(*args, tree_lag=lag)
+                self._assert_bits_equal(self._np(got[0]), self._np(ref[0]))
+                self._check_hist(got[1], kp, kr, T, ref[1])
+                self._check_hist(got[2], vp, vr, T, ref[2])
+            for with_res in (False, True):
+                with self.subTest(kernel="short_conv4_res", res=with_res, case=name):
+                    prev, x, w = self._f32(1, 3, 2304), self._f32(T, 2304), self._f32(4, 2304, scale=0.3)
+                    res = self._f32(T, 2304) if with_res else None
+                    ref = fk.short_conv4_res_fused(prev, x, w, T, 2304, residual=res, tree_lag=lag)
+                    got = fm.short_conv4_res_hist(prev, x, w, T, 2304, residual=res, tree_lag=lag)
+                    self._assert_bits_equal(self._np(got[0]), self._np(ref[0]))
+                    self._check_hist(got[1], prev, x, T, ref[1])
+            if lag is not None and T > 16:
+                continue  # upstream tree MoE conv supports T <= 16 only
+            with self.subTest(kernel="moe_wsum_sconv4_res", case=name):
+                y_dn = self._f32(T * 8, 2304)
+                w_np = self.rng.uniform(0.0, 0.3, size=T * 8).astype(self.np.float32)
+                w_np[::5] = 0.0  # skipped slots
+                w_norm = mx.array(w_np)
+                prev, cw, res = self._f32(1, 3, 2304), self._f32(4, 2304, scale=0.3), self._f32(T, 2304)
+                ref = fk.moe_wsum_sconv4_res_fused(y_dn, w_norm, prev, cw, res, T, tree_lag=lag)
+                got = fm.moe_wsum_sconv4_res_hist(y_dn, w_norm, prev, cw, res, T, tree_lag=lag)
+                self._assert_bits_equal(self._np(got[0]), self._np(ref[0]))
+                self._check_hist(got[1], prev, ref[2], T, ref[1])
+
+    def _bare_cache(self):
+        fm = self.fm
+        fm._ensure_upstream()
+        from runtime_mlx.inkling.model import Inkling2Cache
+
+        c = object.__new__(Inkling2Cache)
+        c._fast = False
+        c.keys = [None]
+        c._spec_kv_full = [None]
+        c.cfg = SimpleNamespace(sliding_window_size=1024)
+        c.conv_states = [[None] * 4]
+        c._spec_conv_pair = [[None] * 4]
+        c._spec_conv_full = [[None] * 4]
+        c.seq_len = 0
+        c.begin_spec_verify()
+        return c
+
+    def test_metal_hist_commit_matches_set_conv_after(self):
+        """`_set_conv_hist` + commit_{spec,tree}_verify == `set_conv_after` + commit, to the bit."""
+        np, mx, fm = self.np, self.mx, self.fm
+        T, C = 8, 64
+        prev, x = self._f32(1, 3, C), self._f32(1, T, C)
+        full = mx.concatenate([prev, x], axis=1)
+        new_prev = full[:, T : T + 3]
+        commits = [("spec", k) for k in range(1, T + 1)] + [
+            ("tree", p) for p in ([0, 2], [0, 2, 5], [0, 1, 3, 4], [0, 2, 5, 6], [0])
+        ]
+        for kind, arg in commits:
+            a, b = self._bare_cache(), self._bare_cache()
+            a.set_conv_after(0, 1, prev, x, new_prev)
+            fm._set_conv_hist(b, 0, 1, full, T)
+            self.assertTrue(fm._hist_mode(b, T))
+            self._assert_bits_equal(self._np(b.conv_states[0][1]), self._np(new_prev))
+            for c in (a, b):
+                if kind == "spec":
+                    c.commit_spec_verify(arg, T)
+                else:
+                    c.commit_tree_verify(arg, T)
+            with self.subTest(kind=kind, arg=arg):
+                self.assertIsNone(b._spec_conv_full[0][1])
+                self._assert_bits_equal(self._np(b.conv_states[0][1]), self._np(a.conv_states[0][1]))
+                self.assertFalse(fm._hist_mode(b, T))
 
 
 if __name__ == "__main__":

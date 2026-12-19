@@ -1,0 +1,58 @@
+{
+  "base_mode": "fast-serial",
+  "candidate_mode": "fast-m5",
+  "pairs": 72,
+  "unique_prompts": 36,
+  "exact_pairs": 72,
+  "clean_zero_issue_pairs": 53,
+  "base_pooled_tps": 31.011,
+  "candidate_pooled_tps": 36.613,
+  "pooled_gain_pct": 18.06,
+  "geomean_gain_pct": 18.98,
+  "prompt_level_ci95_pct": [
+    16.73,
+    21.31
+  ],
+  "clean_geomean_gain_pct": 18.02,
+  "peak_base_tps": 42.34,
+  "peak_candidate_tps": 62.25,
+  "peak_metal_mb": 9495.1,
+  "by_category": {
+    "code": {
+      "pairs": 24,
+      "base_mean_tps": 32.13,
+      "candidate_mean_tps": 37.14,
+      "geomean_gain_pct": 15.21
+    },
+    "prose": {
+      "pairs": 24,
+      "base_mean_tps": 31.13,
+      "candidate_mean_tps": 33.49,
+      "geomean_gain_pct": 7.05
+    },
+    "reasoning": {
+      "pairs": 24,
+      "base_mean_tps": 30.62,
+      "candidate_mean_tps": 41.97,
+      "geomean_gain_pct": 36.57
+    }
+  },
+  "nominal_pairs": 3,
+  "nominal_base_mean_tps": 41.77,
+  "nominal_candidate_mean_tps": 55.2,
+  "suite": "held",
+  "tokens": 256,
+  "reps": 2,
+  "backend": "fast",
+  "format": "inkling2-fast-lm-v3",
+  "weights_gb": 8.82,
+  "attn_codec": "Q4_gs128",
+  "head_codec": "tiered (Q4_gs128 / Q3_gs128 / LM2_gs64)",
+  "dynamic_shortlist": "12288+512 Q4_gs128 single-slab (min_batch=16)",
+  "enable_dual_tree": true,
+  "allow_d2": true,
+  "adaptive_curve": true,
+  "settle_peak_tps": 68.3,
+  "vs_phase1_lamq_serial_17p97_x": 2.037,
+  "vs_phase1_lamq_exact_m5_22p47_x": 1.629
+}

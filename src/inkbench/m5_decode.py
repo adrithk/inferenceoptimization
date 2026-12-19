@@ -11,9 +11,16 @@ Combines:
   - Exact n-gram suffix copy (`min_ngram=5`, up to 16 tokens) accelerated by `c8` + `lut8` + `s8l1`
   - Zero-extra-draft F3/F4 micro-forks on the step-1 top-2 token, verified as an
     exact causal tree (`make_tree_spec` + `commit_tree_verify`)
+  - B=2 dual-branch rollout (`compiled_dual_rollout`): steps 2..D extend both the
+    top-1 chain and the step-1 runner-up chain in one batched head read, enabling
+    the full `la-lb` dual-tree catalog (`DUAL_TREE_SHAPES`, widths 3..8)
+  - Fixed-shape dynamic SLC shortlist (`DynamicShortlist`): 12,288 frequency
+    rows + 512 prompt/online rows in Q4_gs128 with a `valid_n` mask, so the
+    compiled rollout never retraces as the tail grows
 """
 
 from collections.abc import Iterator, Sequence
+import hashlib
 import time
 from typing import Any
 
@@ -28,6 +35,17 @@ COPY_MAX_T = 16
 MAX_DRAFT_T = 8
 CONF_SCALE = 0.95
 DRAFT_MS_EST = 2.2
+
+# Placeholder FastModel draft cost / confidence scale (calibrated on live GPU).
+FAST_M5_DRAFT_MS = 2.8
+FAST_CONF_SCALE = CONF_SCALE
+
+# Fixed-shape dynamic SLC shortlist: base frequency rows + prompt/online tail.
+DYN_BASE_LIMIT = 12288
+DYN_EXTRA_CAP = 512
+DYN_SHORTLIST_GS = 128
+DYN_SHORTLIST_BITS = 4
+_NEG = -1e30
 
 # Base 8-core M5 Air exact-verifier cost curve (ms, sg8 + c8 + lut8 + s8l1) with
 # conservative deep-block risk weighting for autoregressive step-confidence decay.
@@ -46,29 +64,316 @@ M5_AIR_LINEAR_LONG: dict[int, float] = {
     k: v * 1.03 for k, v in M5_AIR_LINEAR_SHORT.items()
 }
 
-# Measured steady-state M5 Air verify cost curve (ms) for 8.90 GB Loop-Aware
-# LM2_gs64 + LM3_gs128 `FastModel` (`exact_rows=True`, ctx=64):
-#   T=1: 24.41ms (1.000x), T=2: 30.08ms (1.232x), T=3: 34.30ms (1.405x),
-#   T=4: 39.07ms (1.601x), T=5: 43.22ms (1.771x), T=6: 48.58ms (1.990x),
-#   T=7: 55.04ms (2.255x), T=8: 60.98ms (2.498x).
+# Measured nominal M5 Air verify cost curve (ms) for 8.82 GB Loop-Aware
+# LM2_gs64 + LM3_gs128 MoE + Q4_gs128 dense + Tiered Q4/Q3/LM2 lm_head
+# `FastModel` (`exact_rows=True`, fused LM_HEAD+argmax, zero-copy hist conv):
+#   T=1: 23.78ms (1.000x), T=2: 32.55ms (1.369x), T=3: 40.91ms (1.720x),
+#   T=4: 46.46ms (1.954x), T=5: 50.63ms (2.129x), T=6: 56.49ms (2.376x),
+#   T=7: 61.64ms (2.592x), T=8: 66.78ms (2.808x).
 FAST_M5_LINEAR_SHORT: dict[int, float] = {
-    1: 24.41,
-    2: 30.08,
-    3: 34.30,
-    4: 39.07,
-    5: 43.22,
-    6: 48.58,
-    7: 55.04,
-    8: 60.98,
+    1: 23.78,
+    2: 32.55,
+    3: 40.91,
+    4: 46.46,
+    5: 50.63,
+    6: 56.49,
+    7: 61.64,
+    8: 66.78,
 }
 FAST_M5_LINEAR_LONG: dict[int, float] = {
     k: v * 1.03 for k, v in FAST_M5_LINEAR_SHORT.items()
 }
 
+
+class AdaptiveVerifyCost:
+    """Online thermal-adaptive verify cost curve & draft-latency estimator.
+
+    Starts from a calibrated nominal verify curve (`base_short`, `base_long`)
+    and updates per-width multipliers from observed round wall-clock timings
+    (`verify_ms`, `proposal_ms`). Handles fanless M5 Air `nominal -> fair`
+    transitions where `T=1` (memory-bound) slows by ~1.25x while `T>=4`
+    (compute-bound) slows by ~1.45-1.60x, tightening `effective_max_T()` under
+    throttling to avoid wasted deep drafter steps.
+    """
+
+    def __init__(
+        self,
+        base_short: dict[int, float],
+        base_long: dict[int, float] | None = None,
+        *,
+        draft_ms: float = FAST_M5_DRAFT_MS,
+        max_T: int = MAX_DRAFT_T,
+        fair_max_T: int = 5,
+    ):
+        self._keys = sorted(base_short)
+        self.base_short = {k: float(base_short[k]) for k in self._keys}
+        self.base_long = (
+            {k: float(base_long[k]) for k in self._keys}
+            if base_long is not None
+            else {k: float(base_short[k]) * 1.03 for k in self._keys}
+        )
+        self.scales = {k: 1.0 for k in self._keys}
+        self.short = dict(self.base_short)
+        self.long = dict(self.base_long)
+        self.draft_ms = float(draft_ms)
+        self._max_T = int(max_T)
+        self._fair_max_T = min(int(fair_max_T), int(max_T))
+        self._rounds = 0
+
+    def effective_max_T(self) -> int:
+        high_scale = self.scales.get(4, self.scales.get(3, 1.0))
+        if self._rounds >= 3 and high_scale > 1.18:
+            return self._fair_max_T
+        return self._max_T
+
+    def observe(
+        self, width: int, ctx_len: int, verify_ms: float, proposal_ms: float = 0.0
+    ) -> None:
+        if width not in self.base_short or verify_ms <= 0.0:
+            return
+        self._rounds += 1
+        w = max(0.0, min(1.0, (float(ctx_len) - 40.0) / 660.0))
+        exp_ms = self.base_short[width] * (1.0 - w) + self.base_long[width] * w
+        if exp_ms <= 0.0:
+            return
+        r = max(0.75, min(2.20, float(verify_ms) / exp_ms))
+        for k in self._keys:
+            alpha = 0.30 if k == width else 0.16 / (1.0 + 0.5 * abs(k - width))
+            self.scales[k] += alpha * (r - self.scales[k])
+        prev_s = 0.0
+        for k in self._keys:
+            s_val = self.base_short[k] * self.scales[k]
+            if k > self._keys[0]:
+                s_val = max(s_val, prev_s + 5.0)
+            self.short[k] = s_val
+            self.long[k] = s_val * (self.base_long[k] / self.base_short[k])
+            prev_s = s_val
+        if proposal_ms > 0.25:
+            p_clamped = max(1.0, min(12.0, float(proposal_ms)))
+            self.draft_ms = 0.75 * self.draft_ms + 0.25 * p_clamped
+
 # Micro-fork topologies sharing the drafter's single rollout (no extra draft):
 #   F3 = [anc, top1, top2]       F4 (DFS order) = [anc, top1, d2, top2]
 F3_PARENTS: tuple[int, ...] = (-1, 0, 0)
 F4_PARENTS: tuple[int, ...] = (-1, 0, 1, 0)
+
+# Dual-branch `(la, lb)` trees from one B=2 rollout (widths 1 + la + lb = 3..8).
+DUAL_TREE_SHAPES: tuple[tuple[int, int], ...] = (
+    (1, 1),
+    (2, 1),
+    (3, 1),
+    (2, 2),
+    (4, 1),
+    (3, 2),
+    (4, 2),
+    (3, 3),
+    (5, 2),
+    (4, 3),
+)
+
+
+def dual_tree_parents(la: int, lb: int) -> tuple[int, ...]:
+    """DFS parents for `[anc, a1..a_la, b1..b_lb]` (branch B hangs off the anchor)."""
+    la, lb = int(la), int(lb)
+    if la < 1 or lb < 1:
+        raise ValueError(f"dual tree needs la >= 1 and lb >= 1, got {(la, lb)}")
+    parents = [-1]
+    parents.extend(i - 1 for i in range(1, la + 1))
+    parents.append(0)
+    parents.extend(la + j - 1 for j in range(2, lb + 1))
+    return tuple(parents)
+
+
+def dual_tree_draft(
+    la: int, lb: int, a_toks: Sequence[int], b_toks: Sequence[int]
+) -> list[int]:
+    """Node tokens matching `dual_tree_parents(la, lb)`.
+
+    `a_toks` is `[anc, a1, ..., a_D]` and `b_toks` is `[b1, ..., b_D]`."""
+    la, lb = int(la), int(lb)
+    if la < 1 or lb < 1 or la + 1 > len(a_toks) or lb > len(b_toks):
+        raise ValueError(f"dual tree {(la, lb)} exceeds rollout lengths")
+    return [
+        int(a_toks[0]),
+        *(int(a_toks[1 + i]) for i in range(la)),
+        *(int(b_toks[j]) for j in range(lb)),
+    ]
+
+
+def _xp(arr):
+    """Array namespace (`numpy` for host mocks, otherwise `mlx.core`)."""
+    if isinstance(arr, np.ndarray):
+        return np
+    import mlx.core as mx
+
+    return mx
+
+
+def _materialize(*arrs) -> None:
+    if arrs and _xp(arrs[0]) is not np:
+        import mlx.core as mx
+
+        mx.eval(*arrs)
+
+
+def _extract_rows(head, ids: np.ndarray, bits: int, gs: int):
+    """Return `(wq, sc, bi, order)` for exactly `len(ids)` rows (duplicates kept)."""
+    ids = np.ascontiguousarray(np.asarray(ids, dtype=np.int32).reshape(-1))
+    if hasattr(head, "extract_shortlist_rows"):
+        wq, sc, bi, sel = head.extract_shortlist_rows(ids, bits=int(bits), gs=int(gs))[:4]
+    else:
+        import mlx.core as mx
+
+        sel = mx.array(ids, dtype=mx.int32)
+        if int(bits) == int(head.bits) and int(gs) == int(head.gs):
+            wq, sc, bi = head.wq[sel], head.sc[sel], head.bi[sel]
+        else:
+            deq = mx.dequantize(
+                head.wq[sel], head.sc[sel], head.bi[sel], group_size=head.gs, bits=head.bits
+            ).astype(mx.float16)
+            wq, sc, bi = mx.quantize(deq, group_size=int(gs), bits=int(bits))
+    if int(wq.shape[0]) != ids.size or int(sel.shape[0]) != ids.size:
+        raise ValueError(
+            f"shortlist extraction returned {int(wq.shape[0])} rows for {ids.size} ids"
+        )
+    xp = _xp(wq)
+    order = xp.array(np.asarray(sel).astype(np.int32)) if xp is np else sel.astype(xp.int32)
+    return wq, sc, bi, order
+
+
+class DynamicShortlist:
+    """Fixed-shape `base_limit + dyn_cap` row shortlist that stays SLC resident.
+
+    Rows `[0, len(base_ids))` hold the frequency-ranked base slab (cached once
+    per head); the `dyn_cap` tail holds novel prompt / generated tokens, padded
+    with `base_ids[0]`. `valid_n` marks the live prefix so pad rows never enter
+    the softmax, argmax or runner-up."""
+
+    def __init__(
+        self,
+        head,
+        base_ids: np.ndarray,
+        *,
+        base_limit: int = DYN_BASE_LIMIT,
+        dyn_cap: int = DYN_EXTRA_CAP,
+        bits: int = DYN_SHORTLIST_BITS,
+        gs: int = DYN_SHORTLIST_GS,
+    ):
+        self.head = head
+        self.vocab_size = int(head.vocab_size)
+        raw = np.asarray(base_ids, dtype=np.int64).reshape(-1)
+        raw = raw[(raw >= 0) & (raw < self.vocab_size)]
+        uniq = list(dict.fromkeys(int(t) for t in raw))[: max(1, int(base_limit))]
+        if not uniq:
+            raise ValueError("DynamicShortlist needs at least one valid base id")
+        self.base_ids = np.asarray(uniq, dtype=np.int32)
+        self.base_set = frozenset(uniq)
+        self.dyn_cap = max(1, int(dyn_cap))
+        self.n_rows = int(self.base_ids.size) + self.dyn_cap
+        self.bits = int(bits)
+        self.gs = int(gs)
+        self._pad = int(self.base_ids[0])
+
+        digest = hashlib.blake2b(self.base_ids.tobytes(), digest_size=8).hexdigest()
+        key = (digest, self.bits, self.gs)
+        cache = getattr(head, "_inkbench_dyn_base_cache", None)
+        if cache is None:
+            cache = {}
+            head._inkbench_dyn_base_cache = cache
+        if key not in cache:
+            slab = _extract_rows(head, self.base_ids, self.bits, self.gs)
+            _materialize(*slab)
+            cache[key] = slab
+        self._base = cache[key]
+        self.dyn_list: list[int] = []
+        self._pending: list[int] = []
+        self.known: set[int] = set(self.base_set)
+        self._tail = None
+        self._tensors = None
+        self._split = None
+        self.valid_n = int(self.base_ids.size)
+        self._rebuild_tail()
+
+    def _add(self, tokens: Sequence[int]) -> bool:
+        added = False
+        for t in tokens:
+            if len(self.dyn_list) >= self.dyn_cap:
+                break
+            t = int(t)
+            if 0 <= t < self.vocab_size and t not in self.known:
+                self.known.add(t)
+                self.dyn_list.append(t)
+                added = True
+        return added
+
+    def _rebuild_tail(self) -> None:
+        ids = self.dyn_list + [self._pad] * (self.dyn_cap - len(self.dyn_list))
+        self._tail = _extract_rows(self.head, np.asarray(ids, dtype=np.int32), self.bits, self.gs)
+        self.valid_n = int(self.base_ids.size) + len(self.dyn_list)
+        self._tensors = None
+        self._split = None
+
+    def reset(self, prompt_ids: Sequence[int]) -> None:
+        """Start a new prompt: tail = novel prompt tokens (first `dyn_cap`)."""
+        self.dyn_list = []
+        self._pending = []
+        self.known = set(self.base_set)
+        self._add(prompt_ids)
+        self._rebuild_tail()
+
+    def ingest(self, tokens: Sequence[int], *, min_batch: int = 1) -> bool:
+        """Add novel in-range tokens; rebuild tail once `min_batch` novel tokens accumulate."""
+        if len(self.dyn_list) + len(self._pending) >= self.dyn_cap:
+            return False
+        added = False
+        for t in tokens:
+            if len(self.dyn_list) + len(self._pending) >= self.dyn_cap:
+                break
+            t = int(t)
+            if 0 <= t < self.vocab_size and t not in self.known:
+                self.known.add(t)
+                self._pending.append(t)
+                added = True
+        if not added:
+            return False
+        if len(self._pending) >= max(1, int(min_batch)) or (
+            len(self.dyn_list) + len(self._pending) >= self.dyn_cap
+        ):
+            self.dyn_list.extend(self._pending)
+            self._pending.clear()
+            self._rebuild_tail()
+            return True
+        return False
+
+    @property
+    def tensors(self):
+        """`(wq, sc, bi, order, valid_n)` with constant leading dim `n_rows`."""
+        if self._tensors is None:
+            xp = _xp(self._base[0])
+            parts = tuple(
+                xp.concatenate([b, t], axis=0) for b, t in zip(self._base, self._tail)
+            )
+            _materialize(*parts)
+            self._tensors = parts + (xp.array([self.valid_n], dtype=xp.int32),)
+        return self._tensors
+
+    @property
+    def split_tensors(self):
+        """Zero-copy split `(wq_b, sc_b, bi_b, wq_t, sc_t, bi_t, order, valid_n)` (no 15 MB concat)."""
+        if self._split is None:
+            xp = _xp(self._base[0])
+            ord_all = xp.concatenate([self._base[3], self._tail[3]], axis=0)
+            self._split = (
+                self._base[0],
+                self._base[1],
+                self._base[2],
+                self._tail[0],
+                self._tail[1],
+                self._tail[2],
+                ord_all,
+                xp.array([self.valid_n], dtype=xp.int32),
+            )
+        return self._split
 
 
 def shortlist_subset(drafter, limit: int = SHORTLIST_LIMIT) -> np.ndarray | None:
@@ -209,6 +514,156 @@ def compiled_linear_rollout(
     return _rollout
 
 
+def compiled_dual_rollout(
+    drafter,
+    head,
+    eff_d: int,
+    *,
+    n_rows: int,
+    bits: int = DYN_SHORTLIST_BITS,
+    gs: int = DYN_SHORTLIST_GS,
+    split_tail: bool = False,
+):
+    """Return a cached `@mx.compile` B=1 -> B=2 dual-branch rollout.
+
+    `fn(anc_tok, h, f_rnn, ...)` takes the shortlist as explicit fixed-shape
+    arguments (`n_rows` rows; rows `>= valid_n` are masked), so a dynamic
+    shortlist tail never forces a retrace. With `split_tail=True` the immutable
+    base slab and compact dynamic tail are passed separately so `ingest()`
+    never copies the 15 MB base slab. Step 1 runs B=1 and yields the top-1 `a1`
+    plus masked runner-up `b1`; steps `2..eff_d` extend `[a_chain, b_chain]` as
+    one B=2 batch sharing a single head read.
+
+    Returns `(a_toks[eff_d + 1], a_probs[eff_d], b_toks[eff_d], b_probs[eff_d])`
+    where `a_toks[0]` is the anchor."""
+    import mlx.core as mx
+    from runtime_mlx.inkling.drafter import _rnn_update_compiled
+
+    eff_d = int(eff_d)
+    n_rows = int(n_rows)
+    bits = int(bits)
+    gs = int(gs)
+    split_tail = bool(split_tail)
+    adapter = getattr(drafter, "_inkbench_adapter_path", None)
+    key = (id(drafter), eff_d, n_rows, bits, gs, split_tail, adapter)
+    cache = getattr(head, "_inkbench_dual_rollout_cache", None)
+    if cache is None:
+        cache = {}
+        head._inkbench_dual_rollout_cache = cache
+    if key in cache:
+        return cache[key]
+
+    cap = float(head.cap or 0.0)
+    zero_state = drafter._zero_state
+    rpb = drafter.rnn_proj_b
+    hob = drafter.hidden_out_b
+    ar_s = mx.arange(n_rows, dtype=mx.int32)[None, :]
+    neg = mx.array(_NEG, dtype=mx.float32)
+
+    def _run_body(anc_tok, h, f_rnn, logits_fn, order_sub):
+        # Step 1 (B=1): top-1 and masked runner-up from the same logits.
+        prev_emb = drafter.markov_w1(anc_tok)[0]
+        inp = mx.concatenate([zero_state, prev_emb, h[1], f_rnn], axis=0)[None, :]
+        proj = (drafter.rnn_proj_w(inp) + rpb)[0]
+        st1, latent = _rnn_update_compiled(zero_state, proj)
+        delta_h = drafter.hidden_out_w(latent[None, :])[0] + hob
+        z = logits_fn((h[1] + delta_h).reshape(1, -1))
+        lse = mx.logsumexp(z, axis=-1, keepdims=True)
+        idx1 = mx.argmax(z, axis=-1, keepdims=True).astype(mx.int32)
+        a1 = order_sub[idx1[0, 0]].astype(mx.int32)
+        pa1 = mx.exp(mx.take_along_axis(z, idx1, axis=-1)[0, 0] - lse[0, 0])
+        z2 = mx.where(ar_s == idx1, neg, z)
+        idx2 = mx.argmax(z2, axis=-1, keepdims=True).astype(mx.int32)
+        b1 = order_sub[idx2[0, 0]].astype(mx.int32)
+        pb1 = mx.exp(mx.take_along_axis(z2, idx2, axis=-1)[0, 0] - lse[0, 0])
+
+        a_toks = [anc_tok[0], a1]
+        a_probs = [pa1]
+        b_toks = [b1]
+        b_probs = [pb1]
+        if eff_d >= 2:
+            state2 = mx.stack([st1, st1], axis=0)
+            prev2 = mx.stack([a1, b1], axis=0)
+            f_b = mx.broadcast_to(f_rnn[None, :], (2, f_rnn.shape[0]))
+            for s in range(2, eff_d + 1):
+                emb2 = drafter.markov_w1(prev2)
+                h_b = mx.broadcast_to(h[s][None, :], (2, h.shape[-1]))
+                inp2 = mx.concatenate([state2, emb2, h_b, f_b], axis=-1)
+                proj2 = drafter.rnn_proj_w(inp2) + rpb[None, :]
+                state2, latent2 = _rnn_update_compiled(state2, proj2)
+                delta2 = drafter.hidden_out_w(latent2) + hob[None, :]
+                z = logits_fn(h_b + delta2)
+                lse = mx.logsumexp(z, axis=-1, keepdims=True)
+                idx = mx.argmax(z, axis=-1, keepdims=True).astype(mx.int32)
+                toks = order_sub[idx[:, 0]].astype(mx.int32)
+                probs = mx.exp(mx.take_along_axis(z, idx, axis=-1)[:, 0] - lse[:, 0])
+                a_toks.append(toks[0])
+                b_toks.append(toks[1])
+                a_probs.append(probs[0])
+                b_probs.append(probs[1])
+                prev2 = toks
+        return (
+            mx.stack(a_toks, axis=0),
+            mx.stack(a_probs, axis=0),
+            mx.stack(b_toks, axis=0),
+            mx.stack(b_probs, axis=0),
+        )
+
+    if split_tail:
+        @mx.compile
+        def _roll2_split(anc_tok, h, f_rnn, wq_b, sc_b, bi_b, wq_t, sc_t, bi_t, order_sub, valid_n):
+            live = ar_s < valid_n
+
+            def logits(hv):
+                hv16 = hv.astype(mx.float16)
+                sb = mx.quantized_matmul(hv16, wq_b, sc_b, bi_b, transpose=True, group_size=gs, bits=bits)
+                st = mx.quantized_matmul(hv16, wq_t, sc_t, bi_t, transpose=True, group_size=gs, bits=bits)
+                scores = mx.concatenate([sb, st], axis=-1).astype(mx.float32)
+                z = mx.tanh(scores / cap) * cap if cap > 0.0 else scores
+                return mx.where(live, z, neg)
+
+            return _run_body(anc_tok, h, f_rnn, logits, order_sub)
+
+        cache[key] = _roll2_split
+        return _roll2_split
+
+    @mx.compile
+    def _roll2(anc_tok, h, f_rnn, wq, sc, bi, order_sub, valid_n):
+        live = ar_s < valid_n
+
+        def logits(hv):
+            scores = mx.quantized_matmul(
+                hv.astype(mx.float16), wq, sc, bi, transpose=True, group_size=gs, bits=bits
+            ).astype(mx.float32)
+            z = mx.tanh(scores / cap) * cap if cap > 0.0 else scores
+            return mx.where(live, z, neg)
+
+        return _run_body(anc_tok, h, f_rnn, logits, order_sub)
+
+    cache[key] = _roll2
+    return _roll2
+
+
+def propose_dual_probs(
+    drafter,
+    anchor_tok: int,
+    embed_fn,
+    rollout_fn,
+    max_depth: int,
+    tensors,
+    *,
+    trim_blen: bool = True,
+):
+    """Run a `compiled_dual_rollout` function (zero host sync)."""
+    import mlx.core as mx
+
+    eff_d = max(1, min(int(max_depth), drafter.block_size - 1))
+    anc_mx = mx.array([int(anchor_tok)], dtype=mx.int32)
+    anc_emb = embed_fn(anc_mx)[0, 0, :]
+    h = drafter._run_3layers(anc_emb, n_toks=(eff_d + 1) if trim_blen else None)
+    return rollout_fn(anc_mx, h, drafter.f_rnn, *tensors)
+
+
 def propose_linear_probs(
     drafter,
     anchor_tok: int,
@@ -301,8 +756,16 @@ def select_proposal(
     draft_ms: float = DRAFT_MS_EST,
     max_T: int = MAX_DRAFT_T,
     conf_scale: float = CONF_SCALE,
+    b_probs: Sequence[float] | None = None,
 ) -> tuple[str, int, tuple[int, ...] | None]:
     """Pick the highest expected-throughput exact proposal among L1..L_cap, F3, F4.
+
+    With `b_probs` (the runner-up chain probabilities from
+    `compiled_dual_rollout`: `b_probs[0]` is the step-1 runner-up, later entries
+    are conditional continuation probabilities) every `(la, lb)` in
+    `DUAL_TREE_SHAPES` is scored instead of only F3/F4; `top2_prob` is then
+    ignored for trees. Dual trees are bounded by `max_T` / the cost table, not
+    by `len(step_probs) + 1`.
 
     Returns `(kind, width, parents)`:
       - `("serial", 1, None)` or `("linear", T, None)` for `2 <= T <= cap`
@@ -353,6 +816,38 @@ def select_proposal(
         if rate > best_rate:
             best_rate = rate
             best = ("linear", T, None)
+
+    if (
+        b_probs is not None
+        and enable_fork
+        and len(b_probs) >= 1
+        and float(b_probs[0]) > 0.0
+        and len(step_probs) >= 1
+    ):
+        q1 = min(1.0, scale_at(0) * max(float(step_probs[0]), 1e-7))
+        q2 = max(0.0, min(1.0 - q1, scale_at(0) * float(alt_discount) * float(b_probs[0])))
+        tree_cap = min(int(max_T), table_max)
+        ea = [0.0]
+        path_p = 1.0
+        for la in range(1, min(tree_cap - 1, len(step_probs)) + 1):
+            path_p *= min(1.0, scale_at(la - 1) * max(float(step_probs[la - 1]), 1e-7))
+            ea.append(ea[-1] + path_p)
+        eb = [0.0, 1.0]
+        path_b = 1.0
+        for lb in range(2, min(tree_cap - 1, len(b_probs)) + 1):
+            path_b *= min(1.0, scale_at(lb - 1) * max(float(b_probs[lb - 1]), 1e-7))
+            eb.append(eb[-1] + path_b)
+        for la, lb in DUAL_TREE_SHAPES:
+            width = 1 + la + lb
+            if width > tree_cap or la >= len(ea) or lb >= len(eb):
+                continue
+            rate = (1.0 + ea[la] + q2 * eb[lb]) / (
+                float(draft_ms) + v_ms(width) + float(delta_tree)
+            )
+            if rate > best_rate:
+                best_rate = rate
+                best = ("tree", width, dual_tree_parents(la, lb))
+        return best
 
     if enable_fork and float(top2_prob) > 0.0:
         q2 = max(0.0, min(1.0 - q1, scale_at(0) * float(alt_discount) * float(top2_prob)))
@@ -417,8 +912,21 @@ def tree_commit(
     return commit_path, commit_path
 
 
-def draft_depth(ema_p1: float, max_T: int, block_size: int) -> int:
-    """Choose shallow drafts on uncertain spans and deeper drafts on predictable spans."""
+def draft_depth(ema_p1: float, max_T: int, block_size: int, *, allow_d2: bool = False) -> int:
+    """Choose shallow drafts on uncertain spans and deeper drafts on predictable spans.
+
+    `allow_d2` adds a depth-2 tier for very uncertain spans (dual-tree rollouts
+    still yield F3/F4/2-2 trees at d=2)."""
+    if allow_d2:
+        if ema_p1 < 0.35:
+            d = 2
+        elif ema_p1 < 0.52:
+            d = 3
+        elif ema_p1 < 0.72:
+            d = 5
+        else:
+            d = 7
+        return min(d, max_T - 1, block_size - 1)
     if ema_p1 < 0.45:
         return min(3, max_T - 1, block_size - 1)
     if ema_p1 < 0.72:
@@ -447,12 +955,22 @@ def stream(
     delta_tree: float = 0.25,
     linear_short: dict[int, float] | None = None,
     linear_long: dict[int, float] | None = None,
+    enable_dual_tree: bool = True,
+    dynamic_shortlist: bool = False,
+    allow_d2: bool = False,
+    adaptive_curve: bool = False,
 ) -> Iterator[list[int]]:
     """Exact greedy decoding loop tuned for base 8-core Apple M5 Air.
 
     `enable_fork` adds F3/F4 micro-forks on the drafter's step-1 runner-up,
     verified as an exact causal tree. `linear_short` / `linear_long` override the
-    verify cost curve used by `select_proposal` (e.g. a FastModel calibration)."""
+    verify cost curve used by `select_proposal` (e.g. a FastModel calibration).
+
+    `enable_dual_tree` (with `enable_fork`) drafts with the B=2
+    `compiled_dual_rollout` and scores every `DUAL_TREE_SHAPES` tree.
+    `dynamic_shortlist` (heads exposing `extract_shortlist_rows`) replaces the
+    static shortlist with a fixed-shape `DynamicShortlist` that absorbs prompt
+    and generated tokens. `allow_d2` enables the depth-2 draft tier."""
     import mlx.core as mx
     from runtime_mlx.inkling.generate import _prefill_prompt, _unwrap_model
     from runtime_mlx.inkling_codec import SuffixCopyIndex
@@ -460,19 +978,105 @@ def stream(
     m = _unwrap_model(target)
     eos = {int(x) for x in eos_ids}
     tap_ids = drafter.target_layer_ids
-    sl_ids = shortlist_subset(drafter, shortlist_limit)
-    score1_fn = linear_head_prob1(m.lm_head, sl_ids)
-    score12_fn = linear_head_prob1(m.lm_head, sl_ids, top2=True) if enable_fork else None
-    rollouts = {
-        d: compiled_linear_rollout(drafter, m.lm_head, sl_ids, d, top2=enable_fork)
-        for d in (3, 5, 7)
-        if d <= drafter.block_size - 1
-    }
+    head = m.lm_head
+
+    dyn_sl: DynamicShortlist | None = None
+    if dynamic_shortlist and hasattr(head, "extract_shortlist_rows"):
+        base_ids = shortlist_subset(drafter, DYN_BASE_LIMIT)
+        if base_ids is None:
+            base_ids = getattr(head, "_bucket_order_np", None)
+        if base_ids is not None:
+            head_gs = int(getattr(head, "gs", DYN_SHORTLIST_GS))
+            sl_gs = head_gs if (int(getattr(head, "bits", 4)) == 4 and head_gs in (64, 128)) else DYN_SHORTLIST_GS
+            dyn_sl = DynamicShortlist(
+                head, np.asarray(base_ids)[:DYN_BASE_LIMIT],
+                base_limit=DYN_BASE_LIMIT, dyn_cap=DYN_EXTRA_CAP, gs=sl_gs,
+            )
+            dyn_sl.reset(prompt_ids)
+    use_dual = dyn_sl is not None or (enable_fork and enable_dual_tree)
+    depth_set = (2, 3, 4, 5, 7) if allow_d2 else (3, 5, 7)
+    cost_model = (
+        AdaptiveVerifyCost(
+            linear_short if linear_short is not None else M5_AIR_LINEAR_SHORT,
+            linear_long if linear_long is not None else (M5_AIR_LINEAR_LONG if linear_short is None else None),
+            draft_ms=draft_ms,
+            max_T=max_T,
+        )
+        if adaptive_curve
+        else None
+    )
+
+    score1_fn = score12_fn = None
+    rollouts: dict[int, Any] = {}
+    static_tensors = None
+    dual_cfg: tuple[int, int, int] = (0, 0, 0)
+    if dyn_sl is not None:
+        dual_cfg = (dyn_sl.n_rows, dyn_sl.bits, dyn_sl.gs)
+    elif use_dual:
+        sl_ids = shortlist_subset(drafter, shortlist_limit)
+        wq_all, sc_all, bi_all, order_sub, qbits = shortlist.build(head, sl_ids)
+        n_static = int(order_sub.shape[0])
+        static_tensors = (
+            wq_all, sc_all, bi_all, order_sub, mx.array([n_static], dtype=mx.int32)
+        )
+        dual_cfg = (n_static, int(qbits), 64)
+    else:
+        sl_ids = shortlist_subset(drafter, shortlist_limit)
+        score1_fn = linear_head_prob1(head, sl_ids)
+        score12_fn = linear_head_prob1(head, sl_ids, top2=True) if enable_fork else None
+        rollouts = {
+            d: compiled_linear_rollout(drafter, head, sl_ids, d, top2=enable_fork)
+            for d in (3, 5, 7)
+            if d <= drafter.block_size - 1
+        }
+
+    def _dual_fn(d: int):
+        n_rows, bits_, gs_ = dual_cfg
+        return compiled_dual_rollout(
+            drafter, head, d, n_rows=n_rows, bits=bits_, gs=gs_, split_tail=False
+        )
+
+    dual_rollouts: dict[int, Any] = (
+        {d: _dual_fn(d) for d in depth_set if d <= drafter.block_size - 1} if use_dual else {}
+    )
+
+    def _dual_tensors():
+        return dyn_sl.tensors if dyn_sl is not None else static_tensors
+
+    def _propose(anchor_tok: int, md: int):
+        if use_dual:
+            eff_d = max(1, min(int(md), drafter.block_size - 1))
+            fn = dual_rollouts.get(eff_d)
+            if fn is None:
+                fn = dual_rollouts[eff_d] = _dual_fn(eff_d)
+            out = propose_dual_probs(
+                drafter, anchor_tok, m.embed, fn, eff_d, _dual_tensors(), trim_blen=trim_blen
+            )
+            return "dual", out
+        out = propose_linear_probs(
+            drafter,
+            anchor_tok,
+            m.embed,
+            score1_fn,
+            md,
+            trim_blen=trim_blen,
+            rollout_fn=rollouts.get(md),
+            score12_fn=score12_fn,
+        )
+        return "lin", out
+
     tree_specs: dict[tuple[int, ...], dict] = {}
+    tree_shapes: dict[tuple[int, ...], tuple[int, int]] = {}
     if enable_fork:
         from runtime_mlx.inkling import fast_kernels
 
         tree_specs = {p: fast_kernels.make_tree_spec(p) for p in (F3_PARENTS, F4_PARENTS)}
+        if use_dual:
+            for la, lb in DUAL_TREE_SHAPES:
+                p = dual_tree_parents(la, lb)
+                tree_shapes[p] = (la, lb)
+                if p not in tree_specs:
+                    tree_specs[p] = fast_kernels.make_tree_spec(p)
     copy_idx = SuffixCopyIndex(min_ngram=min_ngram) if min_ngram > 0 else None
     if copy_idx is not None:
         copy_idx.ingest(prompt_ids)
@@ -499,6 +1103,8 @@ def stream(
         anchor = first
         if copy_idx is not None:
             copy_idx.ingest([first])
+        if dyn_sl is not None:
+            dyn_sl.ingest([first], min_batch=16)
 
         ema_p1 = 0.65
         pending = None
@@ -523,25 +1129,21 @@ def stream(
                 if cd is not None:
                     _flush_drafter_ctx()
                     return ("copy", cd[:copy_max_T])
-            md = min(draft_depth(ema_p1, max_T, drafter.block_size), rem - 1)
+            eff_max_T = cost_model.effective_max_T() if cost_model is not None else max_T
+            md = min(
+                draft_depth(ema_p1, eff_max_T, drafter.block_size, allow_d2=allow_d2), rem - 1
+            )
             if md < 1:
                 _flush_drafter_ctx()
                 return None
-            out = propose_linear_probs(
-                drafter,
-                nxt_anchor,
-                m.embed,
-                score1_fn,
-                md,
-                trim_blen=trim_blen,
-                rollout_fn=rollouts.get(md),
-                score12_fn=score12_fn,
-            )
+            # `_propose` reads `dyn_sl.tensors` now, so a tail just rebuilt by
+            # `dyn_sl.ingest(chunk)` feeds this rollout.
+            pk, out = _propose(nxt_anchor, md)
             ev = [*out, drafter.f_rnn]
             ev.extend(x for x in drafter.ctx_k if x is not None)
             ev.extend(x for x in drafter.ctx_v if x is not None)
             mx.async_eval(*ev)
-            return ("lin", out)
+            return (pk, out)
 
         if emitted_total < max_tokens and anchor not in eos:
             pending = _submit_next_async(anchor, max_tokens - emitted_total)
@@ -585,20 +1187,57 @@ def stream(
                     else:
                         if copy_idx is not None:
                             copy_idx.reset_streak()
-                        md = min(draft_depth(ema_p1, max_T, drafter.block_size), rem_toks - 1)
+                        eff_max_T = cost_model.effective_max_T() if cost_model is not None else max_T
+                        md = min(
+                            draft_depth(ema_p1, eff_max_T, drafter.block_size, allow_d2=allow_d2),
+                            rem_toks - 1,
+                        )
                         if md >= 1:
-                            pdata = propose_linear_probs(
-                                drafter,
-                                anchor,
-                                m.embed,
-                                score1_fn,
-                                md,
-                                trim_blen=trim_blen,
-                                rollout_fn=rollouts.get(md),
-                                score12_fn=score12_fn,
-                            )
-                            pkind = "lin"
-                if pkind == "lin":
+                            pkind, pdata = _propose(anchor, md)
+                if pkind == "dual":
+                    if copy_idx is not None:
+                        copy_idx.reset_streak()
+                    a_mx, pa_mx, b_mx, pb_mx = pdata
+                    mx.eval(a_mx, pa_mx, b_mx, pb_mx)
+                    p_list = pa_mx.tolist()
+                    draft_all = a_mx.tolist()
+                    b_all = b_mx.tolist()
+                    b_p_list = [float(x) for x in pb_mx.tolist()]
+                    if not b_all or int(b_all[0]) == int(draft_all[1]):
+                        b_p_list = []
+                    if p_list:
+                        ema_p1 = 0.65 * ema_p1 + 0.35 * float(p_list[0])
+                    cur_short = cost_model.short if cost_model is not None else linear_short
+                    cur_long = cost_model.long if cost_model is not None else linear_long
+                    cur_draft_ms = cost_model.draft_ms if cost_model is not None else draft_ms
+                    cur_max_T = cost_model.effective_max_T() if cost_model is not None else max_T
+                    sel_kind, best_T, sel_parents = select_proposal(
+                        p_list,
+                        b_p_list[0] if b_p_list else 0.0,
+                        ctx_now,
+                        enable_fork=enable_fork,
+                        alt_discount=alt_discount,
+                        delta_tree=delta_tree,
+                        linear_short=cur_short,
+                        linear_long=cur_long,
+                        draft_ms=cur_draft_ms,
+                        max_T=min(cur_max_T, rem_toks),
+                        conf_scale=conf_scale,
+                        b_probs=b_p_list if b_p_list else None,
+                    )
+                    if sel_kind == "serial":
+                        kind = "serial"
+                    elif sel_kind == "linear":
+                        kind = "linear"
+                        draft_list = draft_all[:best_T]
+                        draft_gpu = a_mx[:best_T]
+                    else:
+                        kind = "tree"
+                        la, lb = tree_shapes[sel_parents]
+                        draft_list = dual_tree_draft(la, lb, draft_all, b_all)
+                        draft_gpu = mx.array(np.array(draft_list, dtype=np.int32))
+                        tspec = tree_specs[sel_parents]
+                elif pkind == "lin":
                     if copy_idx is not None:
                         copy_idx.reset_streak()
                     toks_mx, probs_mx, *second = pdata
@@ -613,6 +1252,10 @@ def stream(
                             top2_prob = 0.0
                     if p_list:
                         ema_p1 = 0.65 * ema_p1 + 0.35 * float(p_list[0])
+                    cur_short = cost_model.short if cost_model is not None else linear_short
+                    cur_long = cost_model.long if cost_model is not None else linear_long
+                    cur_draft_ms = cost_model.draft_ms if cost_model is not None else draft_ms
+                    cur_max_T = cost_model.effective_max_T() if cost_model is not None else max_T
                     sel_kind, best_T, sel_parents = select_proposal(
                         p_list,
                         top2_prob,
@@ -620,10 +1263,10 @@ def stream(
                         enable_fork=enable_fork,
                         alt_discount=alt_discount,
                         delta_tree=delta_tree,
-                        linear_short=linear_short,
-                        linear_long=linear_long,
-                        draft_ms=draft_ms,
-                        max_T=min(max_T, rem_toks),
+                        linear_short=cur_short,
+                        linear_long=cur_long,
+                        draft_ms=cur_draft_ms,
+                        max_T=min(cur_max_T, rem_toks),
                         conf_scale=conf_scale,
                     )
                     if sel_kind == "serial":
@@ -651,8 +1294,12 @@ def stream(
                 anchor = nxt
                 if copy_idx is not None:
                     copy_idx.ingest([nxt])
+                if dyn_sl is not None:
+                    dyn_sl.ingest([nxt], min_batch=16)
                 pending = _submit_next_async(anchor, max_tokens - emitted_total)
                 tend = time.perf_counter()
+                if cost_model is not None:
+                    cost_model.observe(1, ctx_now, 1000 * (tend - tv0), 1000 * (tv0 - tr0))
                 if trace is not None:
                     trace.append(
                         dict(
@@ -723,9 +1370,18 @@ def stream(
             anchor = chunk[-1] if chunk else anchor
             if copy_idx is not None and chunk:
                 copy_idx.ingest(chunk)
+            if dyn_sl is not None and chunk:
+                dyn_sl.ingest(chunk, min_batch=16)
 
             pending = _submit_next_async(anchor, max_tokens - emitted_total)
             tend = time.perf_counter()
+            if cost_model is not None:
+                cost_model.observe(
+                    block_size,
+                    ctx_now,
+                    1000 * (tend - tv0),
+                    0.0 if is_copy_round else 1000 * (tv0 - tr0),
+                )
             if trace is not None:
                 trace.append(
                     dict(

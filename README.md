@@ -10,7 +10,7 @@ The target is a **25% sustained decoding improvement** over the strongest tested
 
 | Question | Evidence on the 8-core M5 Air |
 | --- | --- |
-| **How fast is the zero-RHT `FastModel` (`fast-m5`)?** | **2.03× sustained across all 36 held-out prompts** ([fast_model_held36_r2.json](evidence/m5/fast_model_held36_r2.json), 72 pairs / 144 runs over 19.7 min AC, **72/72 100% exact**): repacking locally to our **8.90 GB** Loop-Aware `LM2_gs64 + LM3_gs128` format (`inkling2-fast-lm-v2`, zero RHTs, constant-cache `kLM2_BYTE`/`kLM3_PAIR` MoE, row-exact `half4` Q4 dense) lifts sustained speed from `17.97` (`serial`) → **`30.54 tok/s`** (`fast-serial`) → **`36.49 tok/s`** (`fast-m5`, **+20.04% geomean** over `fast-serial`, 95% CI `[+16.05%, +24.20%]`; reasoning **41.21**, code **36.18**, prose **33.81**; **56.5–63.1 tok/s** cool burst; **40.06 tok/s** at `ctx=512` and **38.33 tok/s** at `ctx=1280`). Retains **98.96% top-5** (**99.7%** reasoning, **86.02%** top-1, `0.126 nats` KL) vs LookAtMyQuant with **`0.000e+00`** `T=4`/`T=8` logit diff. See [docs/fast_model.md](docs/fast_model.md). |
+| **How fast is the zero-RHT `FastModel` (`fast-m5`)?** | **2.04× sustained across all 36 held-out prompts** with Phase 3 `inkling2-fast-lm-v3` (**8.82 GB**, smaller than LAMQ's 8.85 GB; [fast_model_p3_held36_r2.json](evidence/m5/fast_model_p3_held36_r2.json), 72 pairs, **72/72 exact**, 53/72 clean): `17.97` (`serial`) → **`31.01 tok/s`** (`fast-serial`) → **`36.61 tok/s`** (`fast-m5`, **+18.98% geomean** over `fast-serial`, 95% CI `[+16.73%, +21.31%]`; reasoning **41.97**, code **37.14**, prose **33.49**; **55.20 tok/s** nominal-thermal mean, **62.25** peak, **68.30** settle). v3 keeps the Loop-Aware `LM2_gs64 + LM3_gs128` MoE and adds `Q4_gs128` `half4`-FMA dense, a tiered `lm_head` with fused argmax, zero-copy speculative conv, a 12,800-row dynamic shortlist, dual-branch trees and a thermal-adaptive verify curve. Retains **98.87% top-5** (**85.94%** top-1, `0.1272 nats` KL) vs LookAtMyQuant with **`0.000e+00`** `T=4`/`T=8` logit diff, **111/111** exact pairs. Phase 2 (`v2`, 8.90 GB): `36.49 tok/s`, 2.03×. See [docs/fast_model.md](docs/fast_model.md). |
 | **Did `exact-m5` hit the ≥25% goal on pinned LAMQ?** | **Yes — on the 36-prompt held-out suite** ([exact-m5-held.json](evidence/m5/exact-m5-held.json), 360 runs over 80.9 continuous AC minutes, 360/360 100% exact): **+25.57% paired geometric mean / +25.00% pooled** (`22.47` vs `17.97 tok/s`, 95% CI `[+24.05%, +27.12%]`; reasoning +41.4%, code +20.9%, prose +15.9%). Strict 78 zero-issue pairs match at **+25.52% geomean**. Adding zero-extra-draft `v3_fork` (`F3`/`F4` micro-forks) reached **+26.87% geomean** on quiet `dev[:9]` ([lamq_v3fork_and_adapter_dev9.json](evidence/m5/lamq_v3fork_and_adapter_dev9.json)) with **0 / 765** 200K-vocab score mismatches. |
 | How does it hold up over a 20-min AC soak? | Matched 20-minute AC soaks with pre-load cooldown ([docs/m5_decode.md](docs/m5_decode.md#matched-20-minute-ac-soaks)): `serial` **19.01 tok/s** (88 reqs, 80 clean), upgraded `exact-upstream` **21.11 tok/s** (+11.0%, 97 reqs), and **`exact-m5` 23.09 tok/s (+21.4% vs serial, +9.4% vs exact-upstream, 106 reqs, 64 clean, 0 model paging, 106/106 exact)**. |
 | What about `dev[:9]` and long contexts? | Quiet-machine `dev[:9]` ([exact-m5-dev9.json](evidence/m5/exact-m5-dev9.json)): **+26.9%** over `serial` (**26.93 vs 21.22 tok/s**, **+7.3%** over upgraded `exact-upstream`, 54/54 exact). Long contexts (`dev[:3]`): **+36.2%** at `ctx=512` and **+43.5%** at `ctx=1280` (100% exact). |
@@ -20,7 +20,7 @@ The target is a **25% sustained decoding improvement** over the strongest tested
 
 **Two recommended exact-parity modes on the 8-core M5 Air:**
 - **`exact-m5`** (strictly bit-exact to pinned 8.85 GB LookAtMyQuant weights, **+25.6%–26.9%**): see [docs/m5_decode.md](docs/m5_decode.md).
-- **`fast-m5`** (repacked 8.90 GB zero-RHT `LM2`/`LM3` engine, bit-exact to `fast-serial`, **2.03× sustained / 56.5–63.1 tok/s burst**): see [docs/fast_model.md](docs/fast_model.md).
+- **`fast-m5`** (repacked 8.82 GB zero-RHT `inkling2-fast-lm-v3` engine, bit-exact to `fast-serial`, **2.04× sustained / 62.25 tok/s peak**): see [docs/fast_model.md](docs/fast_model.md).
 
 ## Get started
 
@@ -32,7 +32,7 @@ scripts/bootstrap.sh
 INK_METAL_TEST=1 scripts/test.sh
 ./inkling generate --mode serial --prompt "Why does a soap bubble show colors?"
 ./inkling generate --mode exact-m5 --tokens 512 --prompt "Explain the Euclidean algorithm."
-# Optional one-time local repack (8.90 GB, ~2 min) for 2.03x sustained / 60+ tok/s burst:
+# Optional one-time local repack (8.82 GB inkling2-fast-lm-v3) for 2.04x sustained / 60+ tok/s burst:
 PYTHONPATH=src:.local/upstream .venv/bin/python -m inkbench.fast_repack --moe-codec lm_mix --verify --out .local/weights_fast
 ./inkling generate --mode fast-m5 --tokens 512 --prompt "Explain the Euclidean algorithm."
 ```
@@ -77,7 +77,7 @@ In the [cross-prompt timing test](docs/results.md#does-it-transfer-to-other-prom
 
 ## Experiments
 
-- [Zero-RHT `FastModel` (`fast-serial` / `fast-m5`)](docs/fast_model.md) documents the 8.90 GB Loop-Aware `LM2_gs64 + LM3_gs128` repacker, constant-cache `kLM2_BYTE`/`kLM3_PAIR` MoE kernels (95.1 GB/s), row-exact `half4` Q4 dense kernels, 2.03× held-out speedup (`36.49` vs `17.97 tok/s`), 98.96% top-5 quality retention, and `drafter_tune.py` distillation findings.
+- [Zero-RHT `FastModel` (`fast-serial` / `fast-m5`)](docs/fast_model.md) documents the Phase 3 8.82 GB `inkling2-fast-lm-v3` repacker (Loop-Aware `LM2_gs64 + LM3_gs128` MoE, `Q4_gs128` `half4`-FMA dense, tiered `lm_head` + fused argmax), 2.04× held-out speedup (`36.61` vs `17.97 tok/s`), the fanless-Air `v2` / `v3-q3` / `v3` thermal and quality ablation, Phase 2 `v2` (8.90 GB, 2.03×) results, and `drafter_tune.py` distillation findings.
 - [`exact-m5` decoder, hardware ceiling & held-out qualification](docs/m5_decode.md) documents the LSU scalar-load ceiling, `c8` + direct-L1 periodic MoE kernels, compiled 16K-shortlist linear + `v3_fork` micro-fork decoder, 2,421-row bit-exact parity, 36-prompt held-out qualification (+25.57% geomean), and 3-way 20-minute AC soaks.
 - [Resident baseline and profiling](docs/baseline.md) describes the two-drafter screen, command-buffer timeline and operator measurements.
 - [Benchmark protocol and commands](docs/experiments.md) covers warmup, paired comparisons, calibration, counterfactual replay, exclusions and the demo.

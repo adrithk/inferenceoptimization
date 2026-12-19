@@ -1,0 +1,48 @@
+{
+  "base_mode": "fast-serial",
+  "candidate_mode": "fast-m5",
+  "pairs": 27,
+  "unique_prompts": 9,
+  "exact_pairs": 27,
+  "clean_zero_issue_pairs": 16,
+  "base_pooled_tps": 31.064,
+  "candidate_pooled_tps": 37.028,
+  "pooled_gain_pct": 19.2,
+  "geomean_gain_pct": 19.41,
+  "prompt_level_ci95_pct": [
+    17.66,
+    21.14
+  ],
+  "clean_geomean_gain_pct": 21.99,
+  "peak_base_tps": 38.03,
+  "peak_candidate_tps": 45.86,
+  "peak_metal_mb": 9431.2,
+  "by_category": {
+    "code": {
+      "pairs": 9,
+      "base_mean_tps": 31.89,
+      "candidate_mean_tps": 38.45,
+      "geomean_gain_pct": 20.42
+    },
+    "prose": {
+      "pairs": 9,
+      "base_mean_tps": 31.36,
+      "candidate_mean_tps": 34.81,
+      "geomean_gain_pct": 10.93
+    },
+    "reasoning": {
+      "pairs": 9,
+      "base_mean_tps": 30.35,
+      "candidate_mean_tps": 38.69,
+      "geomean_gain_pct": 27.47
+    }
+  },
+  "suite": "dev[:9]",
+  "tokens": 256,
+  "reps": 3,
+  "backend": "fast",
+  "format": "inkling2-fast-lm-v3",
+  "weights_gb": 8.82,
+  "started_in_thermal": "fair (immediately after 27-min held+long soak)",
+  "settle_peak_tps": 53.2
+}

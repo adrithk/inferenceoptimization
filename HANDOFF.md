@@ -2,30 +2,25 @@
 
 Updated 18 December 2026, Pacific time.
 
-## Current status — Both Track 1 (strict pinned LAMQ ≥25%) & Track 2 (2.03× record-speed `FastModel`) completed and verified
+## Current status — Track 1 (strict pinned LAMQ ≥25%) & Track 2 (2.04× Phase 3 `FastModel`) completed and verified
 
 1. **Track 1 — Strict Pinned LookAtMyQuant 8.85 GB (`exact-m5` + `v3_fork`):**
    - Achieved **+25.57% paired geometric mean (+25.00% pooled)** on all 36 held-out prompts (`22.47` vs `17.97 tok/s`, 360/360 exact, [evidence/m5/exact-m5-held.json](evidence/m5/exact-m5-held.json)), **+21.4%** over 20-minute AC soaks (`23.09` vs `19.01 tok/s`, 0 model paging), and **+26.87% geomean** (`+39.73%` reasoning) on quiet `dev[:9]` with the newly integrated zero-extra-draft `F3`/`F4` micro-forks (`v3_fork`, [evidence/m5/lamq_v3fork_and_adapter_dev9.json](evidence/m5/lamq_v3fork_and_adapter_dev9.json), **0 / 765** 200K-vocab score mismatches).
    - See [docs/m5_decode.md](docs/m5_decode.md).
 
-2. **Track 2 — Record-Speed Local Engine (`FastModel`, `fast-serial` / `fast-m5`):**
-   - Streaming-repacks the local 8.85 GB weights (read-only) into an **8.90 GB** (`9.15 GB` resident) zero-RHT Loop-Aware Lloyd-Max format (`inkling2-fast-lm-v2`: `LM3_gs128` via 256-byte `kLM3_PAIR[64]` at **95.1 GB/s** + `LM2_gs64` via 2 KB `kLM2_BYTE[256]` at **82.0 GB/s** + row-exact `half4` Q4 dense kernels + `v3_fork` + `24K` shortlist).
-   - **Full 36-prompt held-out qualification** ([evidence/m5/fast_model_held36_r2.json](evidence/m5/fast_model_held36_r2.json), 72 pairs / 144 runs, 19.7 min AC, **72/72 100% exact**):
-     - `fast-serial`: **30.54 tok/s** sustained pooled (**1.70×** LAMQ `serial` `17.97 tok/s`; peak **41.8 tok/s**).
-     - **`fast-m5`**: **36.49 tok/s** sustained pooled (**2.03×** LAMQ `serial` `17.97 tok/s`, **1.62×** LAMQ `exact-m5` `22.47 tok/s`; **+20.04% geomean** over `fast-serial`, 95% CI `[+16.05%, +24.20%]`, **+19.92%** on 34 zero-issue pairs; reasoning **41.21**, code **36.18**, prose **33.81**; peak **56.5–63.1 tok/s**).
-   - **Quiet `dev[:9]` × 3 & Long-Context (`100%` exact):**
-     - `dev[:9]` ([evidence/m5/fast_model_dev9_r3.json](evidence/m5/fast_model_dev9_r3.json), 27/27 exact): `29.86 → 35.07 tok/s` (+17.92% gm, peak **59.30 tok/s** `reasoning-0`, **63.07 tok/s** settle).
-     - Long-context ([evidence/m5/fast_model_long_ctx.json](evidence/m5/fast_model_long_ctx.json), 12/12 exact): **`40.06 tok/s`** at `ctx=512` (+26.83% gm) and **`38.33 tok/s`** at `ctx=1280` (+25.12% gm).
-   - **Exactness & Quality** ([evidence/m5/fast_model_quality_dev9.json](evidence/m5/fast_model_quality_dev9.json)):
-     - **`0.000e+00`** max 200K-vocab logit diff (`T=4` and `T=8` vs `T=1` serial); `24/24` layers verified `1.000000` pre-quant fold & bit-pack exactness.
-     - **98.96% top-5 hit rate** (**99.7%** reasoning), **86.02% top-1 agreement** (**91.7%** reasoning), **0.1263 nats** mean KL vs pinned 8.85 GB LookAtMyQuant across 1,152 `dev[:9]` next-token distributions.
-   - See [docs/fast_model.md](docs/fast_model.md).
+2. **Track 2 — Phase 3 `FastModel` (`inkling2-fast-lm-v3`, `fast-serial` / `fast-m5`):**
+   - Streaming-repacks the local 8.85 GB weights (read-only) into **8.82 GB** (9,495 MB peak Metal on held-36): unchanged Loop-Aware zero-RHT `LM2_gs64 + LM3_gs128` MoE, pure-ALU `half4`-FMA `Q4_gs128` dense (`--attn-bits 3` for `Q3_gs128`), 1-launch fused 8576-row split-QKV, tiered `Q4_gs128`/`Q3_gs128`/`LM2_gs64` `lm_head` + fused `LM_HEAD + argmax`, and zero-copy `hist[1, 3+T, C]` speculative conv. `fast-m5` adds the 12,288 + 512-row `DynamicShortlist`, `B=2` dual-branch trees (`DUAL_TREE_SHAPES`, `allow_d2`) and `AdaptiveVerifyCost`.
+   - **Held-36** ([evidence/m5/fast_model_p3_held36_r2.json](evidence/m5/fast_model_p3_held36_r2.json), **72/72 exact**, 53/72 clean): `fast-serial` **31.01** → `fast-m5` **36.61 tok/s** (**2.04×** LAMQ `serial`, **1.63×** LAMQ `exact-m5`; **+18.98% geomean**, 95% CI `[+16.73%, +21.31%]`; reasoning **41.97**, code **37.14**, prose **33.49**; **55.20 tok/s** nominal-thermal mean, **62.25** peak, **68.30** settle).
+   - **`dev[:9]` × 3** ([fast_model_p3_dev9_r3.json](evidence/m5/fast_model_p3_dev9_r3.json), 27/27 exact, started in `fair` after a 27-min soak): `31.06 → 37.03 tok/s` (+19.41% gm). **Long-context** ([fast_model_p3_long_ctx.json](evidence/m5/fast_model_p3_long_ctx.json), 12/12 exact, started in `fair`): **38.69 tok/s** at `ctx=512` (+30.48% gm) and **32.91 tok/s** at `ctx=1280` (+25.66% gm).
+   - **Quality** ([fast_model_p3_quality_dev9.json](evidence/m5/fast_model_p3_quality_dev9.json)): `0.000e+00` `T=4`/`T=8` vs `T=1` logit diff; **98.87% top-5**, **85.94% top-1**, **0.1272 nats** KL vs LAMQ (1,152 `dev[:9]` tokens). `Q4_gs128` dense beat `Q3_gs128` (`v3-q3`: +46% KL, slower deep-`fair` verify) and `v2` (`deep-fair T5 = 94.02` vs **78.48 ms**).
+   - **Phase 2 (`v2`, 8.90 GB)** for comparison: held-36 **36.49 tok/s** (2.03×, 72/72 exact; [fast_model_held36_r2.json](evidence/m5/fast_model_held36_r2.json)), 98.96% top-5 / 86.02% top-1 / 0.1263 nats.
+   - Existing v2 `.local/weights_fast` must be re-repacked to get v3 (default flags now emit `inkling2-fast-lm-v3`). See [docs/fast_model.md](docs/fast_model.md).
 
 3. **Zero-Overhead Drafter Distillation (`src/inkbench/drafter_tune.py` + `--drafter-adapter`):**
    - Complete MLX distillation pipeline (`collect` → `train` `--head-only` or `--train-3layers` with differentiable GQA SDPA → `apply_adapter` with load-time LoRA merging and 8-bit RNN head quantization) on 30 strictly disjoint prompts.
    - Controlled ablation showed 30-prompt hard-label adaptation overfit slightly vs the official multi-million-token `default` drafter on unseen `dev[:9]` (`+23.32%` vs `+26.87%`), so stock `default` remains the default while `--drafter-adapter` is available for larger domain corpora.
 
-4. **Test Suite:** `INK_METAL_TEST=1 scripts/test.sh` passes **161 / 161** tests (including `MetalKernelExactness` for `Q4` dense and mixed `LM2`/`LM3` `c1..c8`, `v3_fork` unit tests, CLI/engine fail-closed checks, and 30-prompt disjointness tests).
+4. **Test Suite:** `INK_METAL_TEST=1 scripts/test.sh` passes **186 / 186** tests (including `MetalKernelExactness` for `Q4` dense and mixed `LM2`/`LM3` `c1..c8`, `v3_fork` unit tests, CLI/engine fail-closed checks, and 30-prompt disjointness tests).
 
 ## Quick checks
 
