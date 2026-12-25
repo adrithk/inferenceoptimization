@@ -253,25 +253,43 @@ def fit_agent_messages(
         sys_prefix.append(rest.pop(0))
 
     dropped = 0
+    intra_target = max(1, int(budget * 0.78))
     while len(rest) > 1:
         # Remove the oldest turn (user turn + any following assistant/tool messages before next user).
         cut = 1
         while cut < len(rest) and rest[cut].get("role") != "user":
             cut += 1
         if cut >= len(rest):
-            # Only one user turn left — drop oldest assistant/tool step inside it if needed.
-            if len(rest) > 2:
-                rest.pop(1)
+            # Only one user turn left — drop the oldest atomic (assistant + its tool results)
+            # step inside it so tool messages are never orphaned from their assistant call.
+            end = 2
+            while end < len(rest) and rest[end].get("role") == "tool":
+                end += 1
+            if end < len(rest):
+                del rest[1:end]
                 dropped += 1
             else:
                 break
+            cand = [*sys_prefix, *rest]
+            ids = encode_fn(cand)
+            # Leave ~22% headroom on intra-turn compaction so subsequent steps stay prefix-cached.
+            if len(ids) <= intra_target:
+                return cand, ids, dropped
+            if len(ids) <= budget:
+                # Check if another atomic step can be dropped while keeping the latest step.
+                nxt_end = 2
+                while nxt_end < len(rest) and rest[nxt_end].get("role") == "tool":
+                    nxt_end += 1
+                if nxt_end >= len(rest):
+                    return cand, ids, dropped
+                continue
         else:
             rest = rest[cut:]
             dropped += 1
-        cand = [*sys_prefix, *rest]
-        ids = encode_fn(cand)
-        if len(ids) <= budget:
-            return cand, ids, dropped
+            cand = [*sys_prefix, *rest]
+            ids = encode_fn(cand)
+            if len(ids) <= budget:
+                return cand, ids, dropped
 
     # Last resort: truncate the newest tool/user payload if a single message exceeds budget.
     cand = [*sys_prefix, *rest]
@@ -767,10 +785,27 @@ class WorkspaceTools:
             return f"{path} (0 lines, empty file)"
         if start > total:
             return f"{path}: start_line={start} exceeds total lines ({total})."
-        numbered = [f"{i:5d} | {lines[i - 1]}" for i in range(start, end + 1)]
-        header = f"{path} (lines {start}-{end} of {total}):"
+        # Stop cleanly on a line boundary so the header always matches the actual
+        # lines returned (never chop mid-line or claim unread lines were shown).
+        budget = max(self.MAX_OUTPUT_CHARS - 160, 512)
+        numbered: list[str] = []
+        used = 0
+        actual_end = start - 1
+        for i in range(start, end + 1):
+            row = f"{i:5d} | {lines[i - 1]}"
+            if numbered and used + len(row) + 1 > budget:
+                break
+            numbered.append(row)
+            used += len(row) + 1
+            actual_end = i
+        header = f"{path} (lines {start}-{actual_end} of {total}):"
         text = header + "\n" + "\n".join(numbered)
-        if len(text) > self.MAX_OUTPUT_CHARS:
+        if actual_end < end:
+            text += (
+                f"\n... [truncated at char limit; call read_file(path={path!r}, "
+                f"start_line={actual_end + 1}) to read further]"
+            )
+        elif len(text) > self.MAX_OUTPUT_CHARS:
             text = text[: self.MAX_OUTPUT_CHARS] + "\n... [output truncated]"
         return text
 
@@ -1006,6 +1041,31 @@ class CopySeed:
         return out or None
 
 
+MIN_REPLY_TOKENS = 256
+# Thinking tokens per step before the agent closes the thinking block and has
+# the model act on its plan (the quantized model can deliberate for 8K+
+# tokens without writing anything).
+THINK_BUDGET = {"none": 512, "minimal": 512, "low": 1536, "medium": 2560, "high": 4096, "xhigh": 6144}
+
+
+def think_budget(effort) -> int:
+    return THINK_BUDGET.get(str(effort), 2560)
+
+DEFAULT_AGENT_CONTEXT = 10240
+
+
+def reply_budget(n_prompt: int, max_tokens: int, context_tokens: int) -> int:
+    """Tokens one agent step may generate.
+
+    A fixed `max_tokens > 0` applies as is unless a context window is set;
+    with `context_tokens > 0` the reply is clamped to the room left in it
+    (never below MIN_REPLY_TOKENS)."""
+    if context_tokens <= 0:
+        return max_tokens if max_tokens > 0 else 4096
+    room = max(context_tokens - n_prompt, MIN_REPLY_TOKENS)
+    return min(max_tokens, room) if max_tokens > 0 else room
+
+
 def run_agent_turn(
     engine,
     tools: WorkspaceTools,
@@ -1014,6 +1074,7 @@ def run_agent_turn(
     mode: str,
     max_tokens: int = 4096,
     history_tokens: int = 6144,
+    context_tokens: int = 0,
     effort: str = "low",
     max_steps: int = 64,
     show_thinking: bool = False,
@@ -1024,13 +1085,19 @@ def run_agent_turn(
 
     `prefix` (from `engine.prefix_session()`) carries prefilled KV across steps
     and turns so each step prefills only the messages it adds. `copy_seed`
-    feeds files the agent wrote or edited to the exact suffix-copy drafter."""
+    feeds files the agent wrote or edited to the exact suffix-copy drafter.
+
+    `max_tokens <= 0` means no fixed reply cap: each step may generate until
+    the prompt plus reply reach `context_tokens` (the memory-bounded window).
+    A positive `context_tokens` also clamps an explicit `max_tokens`."""
     tok = engine.rt.tokenizer
     eos_ids = {int(x) for x in getattr(engine, "eos", (TOK_END_SAMPLING,))} | {TOK_END_SAMPLING}
 
     messages = list(history)
     step_effort: str = effort
     think_cut_retried = False
+    seen_reads: set[tuple[str, str]] = set()
+    dup_reads = 0
 
     step = 0
     while max_steps <= 0 or step < max_steps:
@@ -1049,6 +1116,7 @@ def run_agent_turn(
                 file=sys.stderr,
             )
 
+        step_max = reply_budget(len(ids), max_tokens, context_tokens)
         parser = InklingStreamParser(tok)
         t_start = time.perf_counter()
         t_first = None
@@ -1062,73 +1130,121 @@ def run_agent_turn(
         tool_status_shown = False
         last_tool_print = 0.0
 
+        think_cap = think_budget(step_effort)
+        think_count = 0
+        in_think = False
+        think_capped = False
         try:
-            if prefix is not None:
-                stream = engine.stream(
-                    ids,
-                    max_tokens,
-                    mode,
-                    prefix=prefix,
-                    copy_seed=copy_seed.sequences() if copy_seed is not None else None,
-                )
-            else:
-                stream = engine.stream(ids, max_tokens, mode)
-            try:
-                for chunk in stream:
-                    if not chunk:
-                        continue
-                    if t_first is None:
-                        t_first = time.perf_counter()
-                    chunk_ints = [int(t) for t in chunk]
-                    n_gen += len(chunk_ints)
-                    gen_ids.extend(chunk_ints)
-                    if any(t in eos_ids for t in chunk_ints):
-                        saw_eos = True
-                    for ev, payload in parser.feed(chunk_ints):
-                        if ev == "thinking":
-                            if show_thinking:
-                                if not think_open:
-                                    print("\033[2m<thinking>\n", end="", file=sys.stderr, flush=True)
-                                    think_open = True
-                                print(payload, end="", file=sys.stderr, flush=True)
-                            elif not saw_think:
-                                print("\033[2mthinking...\033[0m", end="", file=sys.stderr, flush=True)
-                                saw_think = True
-                        elif ev == "text":
-                            if think_open:
-                                print("\n</thinking>\033[0m\n", end="", file=sys.stderr, flush=True)
-                                think_open = False
-                            elif (saw_think or tool_status_shown) and not text_started:
+            seg_ids, seg_max = ids, step_max
+            while True:
+                if seg_ids is ids and prefix is not None:
+                    stream = engine.stream(
+                        ids,
+                        step_max,
+                        mode,
+                        prefix=prefix,
+                        copy_seed=copy_seed.sequences() if copy_seed is not None else None,
+                    )
+                else:
+                    # The capped-thinking continuation runs without the session:
+                    # its snapshot would replace the one the next step reuses.
+                    stream = engine.stream(seg_ids, seg_max, mode)
+                cap_now = False
+                try:
+                    for chunk in stream:
+                        if not chunk:
+                            continue
+                        if t_first is None:
+                            t_first = time.perf_counter()
+                        chunk_ints = [int(t) for t in chunk]
+                        n_gen += len(chunk_ints)
+                        gen_ids.extend(chunk_ints)
+                        if any(t in eos_ids for t in chunk_ints):
+                            saw_eos = True
+                        for t in chunk_ints:
+                            if t == TOK_THINKING:
+                                in_think = True
+                            elif t in (TOK_END, TOK_MODEL, TOK_TEXT, TOK_END_SAMPLING):
+                                in_think = False
+                            elif in_think:
+                                think_count += 1
+                        for ev, payload in parser.feed(chunk_ints):
+                            if ev == "thinking":
+                                if show_thinking:
+                                    if not think_open:
+                                        print("\033[2m<thinking>\n", end="", file=sys.stderr, flush=True)
+                                        think_open = True
+                                    print(payload, end="", file=sys.stderr, flush=True)
+                                elif not saw_think:
+                                    print("\033[2mthinking...\033[0m", end="", file=sys.stderr, flush=True)
+                                    saw_think = True
+                            elif ev == "text":
+                                if think_open:
+                                    print("\n</thinking>\033[0m\n", end="", file=sys.stderr, flush=True)
+                                    think_open = False
+                                elif (saw_think or tool_status_shown) and not text_started:
+                                    print("\r\033[K", end="", file=sys.stderr, flush=True)
+                                    tool_status_shown = False
+                                text_started = True
+                                print(payload, end="", flush=True)
+                            elif ev == "tool_call" and tool_status_shown:
                                 print("\r\033[K", end="", file=sys.stderr, flush=True)
                                 tool_status_shown = False
-                            text_started = True
-                            print(payload, end="", flush=True)
-                        elif ev == "tool_call" and tool_status_shown:
-                            print("\r\033[K", end="", file=sys.stderr, flush=True)
-                            tool_status_shown = False
-                    active = parser.active_tool
-                    if active is not None:
-                        now = time.perf_counter()
-                        if think_open:
-                            print("\n</thinking>\033[0m", file=sys.stderr, flush=True)
-                            think_open = False
-                        if (not tool_status_shown) or (now - last_tool_print >= 0.2):
-                            tname, ttoks = active
-                            print(
-                                f"\r\033[K\033[36mpreparing {tname}...\033[0m \033[2m({ttoks} tokens)\033[0m",
-                                end="",
-                                file=sys.stderr,
-                                flush=True,
-                            )
-                            tool_status_shown = True
-                            last_tool_print = now
-                    if _has_repetition_loop(gen_ids):
-                        hit_loop = True
-                        break
-            finally:
-                close = getattr(stream, "close", None)
-                if callable(close):
-                    close()
+                        active = parser.active_tool
+                        if active is not None:
+                            now = time.perf_counter()
+                            if think_open:
+                                print("\n</thinking>\033[0m", file=sys.stderr, flush=True)
+                                think_open = False
+                            if (not tool_status_shown) or (now - last_tool_print >= 0.2):
+                                tname, ttoks = active
+                                print(
+                                    f"\r\033[K\033[36mpreparing {tname}...\033[0m \033[2m({ttoks} tokens)\033[0m",
+                                    end="",
+                                    file=sys.stderr,
+                                    flush=True,
+                                )
+                                tool_status_shown = True
+                                last_tool_print = now
+                        if _has_repetition_loop(gen_ids):
+                            hit_loop = True
+                            break
+                        if (
+                            think_cap > 0
+                            and in_think
+                            and not think_capped
+                            and think_count >= think_cap
+                            and n_gen + MIN_REPLY_TOKENS < step_max
+                        ):
+                            cap_now = True
+                            break
+                finally:
+                    close = getattr(stream, "close", None)
+                    if callable(close):
+                        close()
+                if not cap_now:
+                    break
+                # Thinking ran past its budget: close the thinking block the way
+                # the chat template does and let the model act on its plan.
+                think_capped = True
+                in_think = False
+                tail = [TOK_END, TOK_MODEL]
+                for ev, payload in parser.feed(tail):
+                    if ev == "thinking" and show_thinking:
+                        print(payload, end="", file=sys.stderr, flush=True)
+                gen_ids.extend(tail)
+                if think_open:
+                    print("\n</thinking>\033[0m", file=sys.stderr, flush=True)
+                    think_open = False
+                elif saw_think:
+                    print("\r\033[K", end="", file=sys.stderr, flush=True)
+                print(
+                    f"\033[2m[thinking capped at {think_cap} tokens; acting on the plan]\033[0m",
+                    file=sys.stderr,
+                    flush=True,
+                )
+                seg_ids = [*ids, *gen_ids]
+                seg_max = step_max - n_gen
             rem_events, turn = parser.finish()
             for ev, payload in rem_events:
                 if ev == "thinking" and show_thinking:
@@ -1157,7 +1273,12 @@ def run_agent_turn(
         ttft = (t_first - t_start) if t_first is not None else (t_end - t_start)
         dec_s = max(t_end - (t_first or t_start), 1e-6)
         tps = max(n_gen - 1, 0) / dec_s if n_gen > 1 else (n_gen / dec_s)
-        hit_limit = n_gen >= max_tokens and not saw_eos
+        hit_limit = n_gen >= step_max and not saw_eos
+        limit_name = (
+            f"--tokens {max_tokens}"
+            if 0 < max_tokens and (context_tokens <= 0 or step_max == max_tokens)
+            else f"{context_tokens}-token context window"
+        )
         lim_note = " · REPETITION LOOP" if hit_loop else (" · HIT TOKEN LIMIT" if hit_limit else "")
         prefix_note = ""
         if prefix is not None and prefix.last_source is not None:
@@ -1174,14 +1295,14 @@ def run_agent_turn(
             if not think_cut_retried:
                 think_cut_retried = True
                 step_effort = "none"
-                reason = "repetition loop" if hit_loop else f"--tokens {max_tokens} while thinking"
+                reason = "repetition loop" if hit_loop else f"{limit_name} while thinking"
                 print(
                     f"\033[33m[broke out of {reason} — retrying directly with effort=none]\033[0m",
                     file=sys.stderr,
                 )
                 continue
             print(
-                f"\033[33m[stopped ({'repetition loop' if hit_loop else f'--tokens {max_tokens} limit'}); try /clear or /effort minimal]\033[0m",
+                f"\033[33m[stopped ({'repetition loop' if hit_loop else f'{limit_name} limit'}); try /clear or /effort minimal]\033[0m",
                 file=sys.stderr,
             )
             return messages
@@ -1197,14 +1318,31 @@ def run_agent_turn(
         if not turn.tool_calls:
             if hit_limit:
                 print(
-                    f"\033[33m[reached --tokens {max_tokens} limit; type 'continue' or raise with /tokens 8192]\033[0m",
+                    f"\033[33m[reached {limit_name} limit; type 'continue' to keep going]\033[0m",
                     file=sys.stderr,
                 )
             return messages
 
+        mutated_this_step = False
         for idx, tc in enumerate(turn.tool_calls):
             print(f"\033[36m▸ {_format_tool_call(tc)}\033[0m", file=sys.stderr)
-            result = tools.execute(tc.name, tc.arguments)
+            is_readonly = tc.name in ("read_file", "grep_search")
+            sig = (tc.name, json.dumps(tc.arguments, sort_keys=True, ensure_ascii=False))
+            if is_readonly and sig in seen_reads:
+                dup_reads += 1
+                result = (
+                    f"Already ran {tc.name} with these exact arguments earlier in this turn "
+                    "(workspace unchanged). Do not re-read — proceed directly to edit_file, "
+                    "write_file, run_command, or your final answer."
+                )
+            else:
+                result = tools.execute(tc.name, tc.arguments)
+                if is_readonly:
+                    seen_reads.add(sig)
+                else:
+                    seen_reads.clear()
+                    dup_reads = 0
+                    mutated_this_step = True
             if copy_seed is not None and tc.name in ("write_file", "edit_file"):
                 copy_seed.note_file(tools, tc.arguments.get("path"))
             first_line = (result.splitlines() or [""])[0][:120]
@@ -1240,6 +1378,14 @@ def run_agent_turn(
                     "content": result,
                 }
             )
+        if not mutated_this_step and dup_reads >= 3:
+            if dup_reads >= 5:
+                print(
+                    "\033[33m[stopped repeated read/search loop without edits; try a narrower prompt or /effort minimal]\033[0m",
+                    file=sys.stderr,
+                )
+                return messages
+            step_effort = "none"
 
     print(
         f"\033[33m[stopped after max_steps={max_steps}; ask me to continue if needed]\033[0m",
@@ -1258,8 +1404,14 @@ def run_agent(engine, args) -> None:
     )
     effort = args.effort
     show_thinking = bool(args.show_thinking)
-    max_tokens = args.tokens or 4096
-    history_tokens = args.history_tokens if args.history_tokens != 2048 else 6144
+    max_tokens = getattr(args, "agent_tokens", args.tokens) or 0
+    context_tokens = getattr(args, "max_context", None) or DEFAULT_AGENT_CONTEXT
+    history_tokens = (
+        args.history_tokens
+        if getattr(args, "history_tokens", None) not in (None, 2048)
+        else min(8192, context_tokens - 1536)
+    )
+    history_tokens = max(min(history_tokens, context_tokens - 1024), 1024)
     max_steps = args.max_steps
 
     sys_msg = {
@@ -1270,7 +1422,7 @@ def run_agent(engine, args) -> None:
 
     # Quick warmup so Metal pipelines & DynamicShortlist are hot before turn 1.
     print(
-        f"Loading & warming {args.mode} in {workdir} (effort={effort}, tokens={max_tokens})...",
+        f"Loading & warming {args.mode} in {workdir} (effort={effort}, {_limit_label(max_tokens, context_tokens)})...",
         file=sys.stderr,
     )
     warm_ids = encode_agent_messages(
@@ -1283,13 +1435,13 @@ def run_agent(engine, args) -> None:
         pass
 
     make_session = getattr(engine, "prefix_session", None)
-    prefix = make_session() if callable(make_session) else None
+    prefix = make_session(max_context=context_tokens) if callable(make_session) else None
     copy_seed = CopySeed(engine.rt.tokenizer) if prefix is not None else None
     try:
         _agent_loop(
             engine, args, tools, history, sys_msg, workdir,
             effort=effort, show_thinking=show_thinking, max_tokens=max_tokens,
-            history_tokens=history_tokens, max_steps=max_steps,
+            history_tokens=history_tokens, context_tokens=context_tokens, max_steps=max_steps,
             prefix=prefix, copy_seed=copy_seed,
         )
     finally:
@@ -1297,9 +1449,16 @@ def run_agent(engine, args) -> None:
             prefix.close()
 
 
+def _limit_label(max_tokens: int, context_tokens: int) -> str:
+    window = f"{context_tokens}-token context" if context_tokens > 0 else "no context cap"
+    if max_tokens > 0:
+        return f"replies <= {max_tokens} tokens, {window}"
+    return f"no reply cap, {window}"
+
+
 def _agent_loop(
     engine, args, tools, history, sys_msg, workdir, *, effort, show_thinking, max_tokens,
-    history_tokens, max_steps, prefix, copy_seed,
+    history_tokens, max_steps, prefix, copy_seed, context_tokens=0,
 ) -> None:
     """One-shot `--prompt` turn or the interactive REPL of `run_agent`."""
     if getattr(args, "agent_prompt", None):
@@ -1311,6 +1470,7 @@ def _agent_loop(
             mode=args.mode,
             max_tokens=max_tokens,
             history_tokens=history_tokens,
+            context_tokens=context_tokens,
             effort=effort,
             max_steps=max_steps,
             show_thinking=show_thinking,
@@ -1320,8 +1480,8 @@ def _agent_loop(
         return
 
     print(
-        f"Inkling Coding Agent ready ({args.mode}, workdir={workdir}, tokens={max_tokens}).\n"
-        "Commands: /clear  /effort none|minimal|low|medium|high  /tokens N  /thinking  /yes  /quit",
+        f"Inkling Coding Agent ready ({args.mode}, workdir={workdir}, {_limit_label(max_tokens, context_tokens)}).\n"
+        "Commands: /clear  /effort none|minimal|low|medium|high  /tokens N|off  /thinking  /yes  /quit",
         file=sys.stderr,
     )
     while True:
@@ -1365,11 +1525,17 @@ def _agent_loop(
             continue
         if prompt.startswith("/tokens"):
             parts = prompt.split()
-            if len(parts) == 2 and parts[1].isdigit() and int(parts[1]) >= 64:
+            if len(parts) == 2 and parts[1].lower() in ("off", "0", "auto"):
+                max_tokens = 0
+                print(_limit_label(max_tokens, context_tokens), file=sys.stderr)
+            elif len(parts) == 2 and parts[1].isdigit() and int(parts[1]) >= 64:
                 max_tokens = int(parts[1])
-                print(f"max_tokens = {max_tokens}", file=sys.stderr)
+                print(_limit_label(max_tokens, context_tokens), file=sys.stderr)
             else:
-                print(f"Usage: /tokens <N> (current: {max_tokens})", file=sys.stderr)
+                print(
+                    f"Usage: /tokens <N>|off (current: {_limit_label(max_tokens, context_tokens)})",
+                    file=sys.stderr,
+                )
             continue
         if prompt.startswith("/effort"):
             parts = prompt.split()
@@ -1388,6 +1554,7 @@ def _agent_loop(
             mode=args.mode,
             max_tokens=max_tokens,
             history_tokens=history_tokens,
+            context_tokens=context_tokens,
             effort=effort,
             max_steps=max_steps,
             show_thinking=show_thinking,

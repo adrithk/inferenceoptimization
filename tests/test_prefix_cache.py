@@ -345,6 +345,27 @@ class PrefixWiring(unittest.TestCase):
                 call = interactive("agent", "--weights-fast", "/w", "--mode", "fast-m5", "--chunk", "64")
                 self.assertEqual(call.args[1], 64)
 
+    def test_cli_agent_has_no_default_reply_cap(self):
+        from types import SimpleNamespace
+        from unittest import mock
+
+        from inkbench import agent, cli
+
+        seen = {}
+
+        def fake_run(engine, args):
+            seen["tokens"] = getattr(args, "agent_tokens", args.tokens) or 0
+
+        for argv, want in ((["agent"], 0), (["agent", "--tokens", "900"], 900)):
+            with (
+                mock.patch("sys.argv", ["inkling", *argv, "--weights-fast", "/w", "--mode", "fast-m5"]),
+                mock.patch.object(cli, "Engine", return_value=SimpleNamespace(require_ac=False)),
+                mock.patch.object(cli.host, "check_ac"),
+                mock.patch.object(agent, "run_agent", side_effect=fake_run),
+            ):
+                cli.main()
+            self.assertEqual(seen["tokens"], want, argv)
+
     def test_agent_turn_passes_session_and_seed(self):
         from inkbench import agent
         from test_agent_server import TOK_END_SAMPLING, FakeEngine, visible
@@ -368,6 +389,68 @@ class PrefixWiring(unittest.TestCase):
             )
         self.assertIs(calls[0]["prefix"], sess)
         self.assertIsNone(calls[0]["copy_seed"])
+
+    def test_reply_budget_uses_context_window(self):
+        from inkbench import agent
+
+        self.assertEqual(agent.reply_budget(3000, 0, 10240), 7240)
+        self.assertEqual(agent.reply_budget(3000, 4096, 10240), 4096)
+        self.assertEqual(agent.reply_budget(9000, 4096, 10240), 1240)
+        self.assertEqual(agent.reply_budget(10200, 0, 10240), agent.MIN_REPLY_TOKENS)
+        self.assertEqual(agent.reply_budget(3000, 100, 0), 100)
+        self.assertEqual(agent.reply_budget(3000, 0, 0), 4096)
+
+    def test_agent_turn_reply_fills_context_window(self):
+        from inkbench import agent
+        from test_agent_server import TOK_END_SAMPLING, FakeEngine, visible
+
+        budgets = []
+
+        class Engine(FakeEngine):
+            def stream(self, ids, n, mode, **kw):
+                budgets.append((len(ids), n))
+                return super().stream(ids, n, mode)
+
+        eng = Engine()
+        eng.script = visible("done") + [TOK_END_SAMPLING]
+        with tempfile.TemporaryDirectory() as td:
+            agent.run_agent_turn(
+                eng, agent.WorkspaceTools(Path(td)), [{"role": "user", "content": "hi"}],
+                mode="fast-m5", max_tokens=0, context_tokens=10240,
+            )
+        n_prompt, n = budgets[0]
+        self.assertEqual(n_prompt + n, 10240)
+        self.assertGreater(n, 4096)
+
+    def test_thinking_cap_closes_block_and_continues(self):
+        from inkbench import agent
+        from test_agent_server import TOK_END_SAMPLING, TOK_MODEL, TOK_THINKING, FakeEngine, b
+
+        prompts = []
+
+        class Engine(FakeEngine):
+            def stream(self, ids, n, mode, **kw):
+                prompts.append(list(ids))
+                if len(prompts) == 1:
+                    self.script = [TOK_MODEL, TOK_THINKING, *b("".join(f"idea {i}; " for i in range(600)))]
+                else:
+                    self.script = [agent.TOK_TEXT, *b("built it"), agent.TOK_END, TOK_END_SAMPLING]
+                return super().stream(ids, n, mode)
+
+        eng = Engine()
+        with tempfile.TemporaryDirectory() as td:
+            hist = agent.run_agent_turn(
+                eng, agent.WorkspaceTools(Path(td)), [{"role": "user", "content": "go"}],
+                mode="fast-m5", max_tokens=0, context_tokens=10240, effort="minimal",
+            )
+        self.assertEqual(len(prompts), 2)
+        first, second = prompts
+        self.assertEqual(second[-2:], [agent.TOK_END, agent.TOK_MODEL])
+        self.assertEqual(second[: len(first)], first)
+        n_think = len(second) - len(first) - 4  # model, thinking, end, model
+        self.assertGreaterEqual(n_think, agent.think_budget("minimal"))
+        self.assertLess(n_think, agent.think_budget("minimal") + eng.chunk_size)
+        self.assertEqual(hist[-1], {"role": "assistant", "content": "built it"})
 
     def test_copy_seed_tracks_written_files(self):
         from inkbench import agent

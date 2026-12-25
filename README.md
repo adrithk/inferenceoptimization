@@ -59,7 +59,7 @@ Inkling-2-Mini has native tool-calling tokens built into its chat template (`<|c
    #   Model:    inkling-2-mini
    ```
 
-With FastModel weights, both commands reuse prefilled KV across turns: each agent step or client request prefills only the messages it adds (the server reports them as `usage.prompt_tokens_details.cached_tokens`). On M5-class GPUs they also prefill in 128-token chunks on the GPU neural accelerators, about 2.3x the 32-token path. Snapshots that would exceed the memory budget go to a private temporary file instead of RAM. `--chunk 32` restores the benchmark prefill path. The agent runs up to 64 tool steps per request (`--max-steps 0` removes the limit).
+With FastModel weights, both commands reuse prefilled KV across turns: each agent step or client request prefills only the messages it adds (the server reports them as `usage.prompt_tokens_details.cached_tokens`). On M5-class GPUs they also prefill in 128-token chunks on the GPU neural accelerators, about 2.3x the 32-token path. Snapshots that would exceed the memory budget go to a private temporary file instead of RAM. `--chunk 32` restores the benchmark prefill path. The agent runs up to 64 tool steps per request (`--max-steps 0` removes the limit). Agent replies have no fixed token cap: each step may generate until the prompt plus reply fill a 10,240-token window (`--max-context` changes it; larger windows use more RAM, and `--tokens N` or `/tokens N` restores a fixed cap).
 
 For a resident session with serial decoding, use `./inkling chat --drafter none --tokens 512`. This is the reference path for exact greedy output. Type `/clear` to start over or `/quit` to exit.
 

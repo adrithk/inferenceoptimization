@@ -152,6 +152,13 @@ def _main():
         help="Agent: max tool-calling steps per user request (default 64; 0 = no limit)",
     )
     parser.add_argument(
+        "--max-context",
+        type=int,
+        default=None,
+        help="Agent: prompt + reply token window; replies have no fixed cap and "
+        "may use whatever room is left (default 10240). Raising it uses more RAM.",
+    )
+    parser.add_argument(
         "--yes",
         action="store_true",
         help="Agent: auto-approve file edits and shell commands",
@@ -168,7 +175,7 @@ def _main():
     if a.port is None:
         a.port = 8080 if cmd == "serve" else 8787
     if a.history_tokens is None:
-        a.history_tokens = 6144 if cmd in ("agent", "serve") else 2048
+        a.history_tokens = 8192 if cmd == "agent" else (6144 if cmd == "serve" else 2048)
     if cmd in ("agent", "serve") and a.mode is None:
         fast_dir = a.weights_fast or (LOCAL / "weights_fast")
         if (fast_dir / "meta.json").exists():
@@ -266,6 +273,8 @@ def _main():
         parser.error(
             f"{cmd} uses in-memory history and a positive --history-tokens limit"
         )
+    if a.max_context is not None and (cmd != "agent" or a.max_context < 2048):
+        parser.error("--max-context applies to agent and must be at least 2048")
     if a.direct and (cmd not in ("generate", "chat") or a.contexts):
         parser.error("--direct requires generate or chat without --context")
     if cmd == "frontier":
@@ -544,6 +553,8 @@ def _main():
             a.contexts = [512]
         else:
             a.contexts = [0]
+    # Agent: no --tokens means no fixed reply cap (bounded by --max-context).
+    a.agent_tokens = a.tokens
     if a.tokens is None:
         a.tokens = (
             4096

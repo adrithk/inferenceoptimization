@@ -337,6 +337,47 @@ class AgentProtocolTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             fit_agent_messages(msgs, self._char_encode, 100)
 
+    def test_fit_drops_atomic_intra_turn_steps_without_orphans(self):
+        msgs = [
+            {"role": "system", "content": "S" * 100},
+            {"role": "user", "content": "fix file"},
+            {"role": "assistant", "content": "a1", "tool_calls": [{"id": "c1", "function": {"name": "read_file", "arguments": {}}}]},
+            {"role": "tool", "tool_call_id": "c1", "name": "read_file", "content": "X" * 1000},
+            {"role": "assistant", "content": "a2", "tool_calls": [{"id": "c2", "function": {"name": "read_file", "arguments": {}}}]},
+            {"role": "tool", "tool_call_id": "c2", "name": "read_file", "content": "Y" * 1000},
+            {"role": "assistant", "content": "a3", "tool_calls": [{"id": "c3", "function": {"name": "read_file", "arguments": {}}}]},
+            {"role": "tool", "tool_call_id": "c3", "name": "read_file", "content": "Z" * 1000},
+        ]
+        # Budget forces dropping step 1 (and step 2 for headroom) while keeping latest step intact
+        # and NEVER leaving an orphaned 'tool' message immediately after 'user'.
+        out, ids, dropped = fit_agent_messages(msgs, self._char_encode, 2500)
+        self.assertGreaterEqual(dropped, 1)
+        self.assertLessEqual(len(ids), 2500)
+        self.assertEqual([m["role"] for m in out[:2]], ["system", "user"])
+        for i in range(2, len(out)):
+            if out[i]["role"] == "tool":
+                self.assertIn(out[i - 1]["role"], ("assistant", "tool"))
+        self.assertEqual(out[-1]["content"], "Z" * 1000)
+
+    def test_duplicate_readonly_tool_dedup_and_loop_guard(self):
+        from inkbench.agent import WorkspaceTools, run_agent_turn
+
+        with tempfile.TemporaryDirectory() as tmp:
+            (Path(tmp) / "a.txt").write_text("line1\nline2\n")
+            eng = FakeEngine(chunk_size=4)
+            # Repeat the exact same read_file call 6 times -> should dedup & exit early!
+            eng.script = tool("read_file", {"path": "a.txt"}) + [TOK_END_SAMPLING]
+            ws = WorkspaceTools(Path(tmp), auto_approve_edits=True)
+            hist = [{"role": "system", "content": "sys"}, {"role": "user", "content": "edit a.txt"}]
+            with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()):
+                out = run_agent_turn(eng, ws, hist, mode="fast-m5", max_tokens=100, max_steps=20)
+            tool_msgs = [m for m in out if m["role"] == "tool"]
+            # Stops at dup_reads == 5 (1 real read + 5 deduped = 6 steps, NOT 20!).
+            self.assertEqual(len(tool_msgs), 6)
+            self.assertIn("line1", tool_msgs[0]["content"])
+            for m in tool_msgs[1:]:
+                self.assertIn("Already ran read_file", m["content"])
+
 
 # ---------------------------------------------------------------------------
 # Workspace tools
@@ -391,6 +432,21 @@ class WorkspaceToolsTests(unittest.TestCase):
         full = self.tools.execute("read_file", {"path": "README.md"})
         self.assertIn("    1 | hello", full)
         self.assertIn("    2 | world", full)
+        import re
+
+        # Clean line-boundary truncation with accurate end line in header.
+        big = "\n".join(f"line_{i:03d}_" + "x" * 120 for i in range(1, 151)) + "\n"
+        (self.root / "big.txt").write_text(big)
+        trunc = self.tools.read_file("big.txt", start_line=1, end_line=150)
+        self.assertLessEqual(len(trunc), self.tools.MAX_OUTPUT_CHARS)
+        self.assertIn("start_line=", trunc)
+        # Header must NOT falsely claim lines 1-150 when truncated earlier!
+        self.assertNotIn("(lines 1-150 of 150)", trunc)
+        m = re.search(r"\(lines 1-(\d+) of 150\)", trunc)
+        self.assertIsNotNone(m)
+        actual_end = int(m.group(1))
+        self.assertIn(f"start_line={actual_end + 1}", trunc)
+        self.assertIn(f"{actual_end:5d} | line_{actual_end:03d}_", trunc)
 
     def test_read_file_binary_and_directory(self):
         (self.root / "blob.bin").write_bytes(b"\x00\x01\x02binary")
